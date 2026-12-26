@@ -34,7 +34,7 @@ it("counts only this series inside the published week, with GPUI integer roundin
       from,
       until,
     ),
-  ).toEqual({ count: "4 carreras", best: "2:01.384", mean: "P7 · +2 SR" });
+  ).toEqual({ count: "4 carreras", best: "2:01.384", mean: "P7, +2 SR" });
   expect(seriesHistory([], series.id, from, until)).toEqual({
     count: "Ninguna",
     best: "—",

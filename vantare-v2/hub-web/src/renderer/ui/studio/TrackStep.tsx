@@ -39,7 +39,9 @@ export function TrackStep({ item }: { item: OverlayInstance }) {
         <div className="v-studio-track-pair">
           <span>
             {t.visibleOnTrack}
-            <small id={visibleHelp}>{t.visibleOnTrackHelp}</small>
+            <small id={visibleHelp} className="v-sr-only">
+              {t.visibleOnTrackHelp}
+            </small>
           </span>
           <Switch
             hideLabel
@@ -94,7 +96,7 @@ export function TrackStep({ item }: { item: OverlayInstance }) {
         <div className="v-studio-track-pair">
           <span>
             {t.offTrack}
-            <small>{t.offTrackHelp}</small>
+            <small className="v-sr-only">{t.offTrackHelp}</small>
           </span>
           <Select
             hideLabel

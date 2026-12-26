@@ -1,0 +1,60 @@
+import { type DragEvent, useState } from "react";
+
+/** Un dato que no vale sacude el campo (200 ms); con menos movimiento, nada. */
+export function shake(field: HTMLElement) {
+  if (
+    document.documentElement.dataset.motion === "reduced" ||
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+  )
+    return;
+  field.animate?.(
+    [0, -6, 6, -3, 0].map((x) => ({ transform: `translateX(${x}px)` })),
+    { duration: 200, easing: "ease-out" },
+  );
+}
+
+/** Arrastrar para ordenar: las demás filas se apartan y dejan el hueco. */
+export function useRowDrag(
+  disabled: boolean,
+  onMove: (from: number, to: number) => void,
+) {
+  const [drag, setDrag] = useState<{ from: number; to: number }>();
+  return {
+    start: (from: number) => () => setDrag({ from, to: from }),
+    list: {
+      onDragOver: (event: DragEvent<HTMLElement>) => {
+        event.preventDefault();
+        const box = event.currentTarget.getBoundingClientRect();
+        const count = event.currentTarget.children.length;
+        if (!drag || !box.height || !count) return;
+        const to = Math.max(
+          0,
+          Math.min(
+            count - 1,
+            Math.floor((event.clientY - box.top) / (box.height / count)),
+          ),
+        );
+        if (to !== drag.to) setDrag({ ...drag, to });
+      },
+    },
+    row: (index: number) => ({
+      "data-drag":
+        drag === undefined
+          ? undefined
+          : index === drag.from
+            ? "moving"
+            : drag.from < index && index <= drag.to
+              ? "up"
+              : drag.to <= index && index < drag.from
+                ? "down"
+                : "rest",
+      onDrop: (event: DragEvent<HTMLElement>) => {
+        event.preventDefault();
+        if (!disabled && drag)
+          onMove(drag.from, drag.to === drag.from ? index : drag.to);
+        setDrag(undefined);
+      },
+      onDragEnd: () => setDrag(undefined),
+    }),
+  };
+}

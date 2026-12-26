@@ -60,7 +60,9 @@ export function FrequencyControls({
             ))}
             <SlidingMark />
           </fieldset>
-          <p id={help}>{preserved ? text.preserved : text.inheritHelp}</p>
+          <p id={help} className={preserved ? undefined : "v-sr-only"}>
+            {preserved ? text.preserved : text.inheritHelp}
+          </p>
         </>
       )}
     </section>

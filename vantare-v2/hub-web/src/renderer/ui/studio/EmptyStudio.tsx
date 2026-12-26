@@ -23,9 +23,6 @@ export function EmptyStudio({ model }: { model: ReturnTypeOfStudioFocus }) {
       className="v-studio-empty-stage"
       aria-labelledby="studio-first-widget"
     >
-      <span className="v-studio-empty-ring">
-        <Icon name="plus" />
-      </span>
       <h2 id="studio-first-widget">{t.firstWidget}</h2>
       <p>{t.emptyHelp}</p>
       <Button

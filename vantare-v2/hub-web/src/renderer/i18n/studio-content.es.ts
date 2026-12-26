@@ -8,7 +8,7 @@ export const studioContentText = {
   pedalGap: "Separaci\u00f3n entre barras",
   columns: "Columnas",
   sessions: "Columnas por sesión",
-  reset: "Restablecer preset",
+  reset: "Restablecer columnas",
   column: "Columna",
   columnFormat: "Formato de columna",
   name: "Nombre del piloto",

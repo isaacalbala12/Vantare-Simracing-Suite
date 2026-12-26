@@ -40,7 +40,9 @@ const status = () => screen.getByRole("status").textContent;
 
 async function compare(scene: string, title: string | RegExp) {
   const request = mount(scene);
-  fireEvent.click(await screen.findByRole("button", { name: "Comparar" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Comparar planes" }),
+  );
   const found = await heading(title);
   return { request, found };
 }
@@ -88,17 +90,17 @@ describe("comparar dos planes", () => {
 
   it("calculando se cancela y el foco vuelve a «Comparar»", async () => {
     await compare("plannedFujiCompareHold", "Comparando…");
-    fireEvent.click(button("Cancelar"));
+    fireEvent.click(button("Cancelar cálculo"));
     await heading("Cinco paradas y 236 vueltas.");
     await vi.waitFor(() =>
-      expect(document.activeElement).toBe(button("Comparar")),
+      expect(document.activeElement).toBe(button("Comparar planes")),
     );
   });
 
   it("un fallo lo dice y «Volver» deja el plan como estaba", async () => {
     await compare("plannedFujiCompareFail", "No se pudo comparar");
     screen.getByText("Tu plan no ha cambiado.");
-    fireEvent.click(button("Volver"));
+    fireEvent.click(button("Volver a mi plan"));
     await heading("Cinco paradas y 236 vueltas.");
   });
 
@@ -109,7 +111,7 @@ describe("comparar dos planes", () => {
     expect(request.mock.calls.map(([r]) => r)).toContainEqual(
       expect.objectContaining({ method: "strategy.useComparison", stops: 6 }),
     );
-    fireEvent.click(button("Restablecer"));
+    fireEvent.click(button("Restablecer plan"));
     await heading("Cinco paradas y 236 vueltas.");
   });
 

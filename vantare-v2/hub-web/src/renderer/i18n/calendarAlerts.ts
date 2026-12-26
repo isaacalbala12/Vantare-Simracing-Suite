@@ -13,14 +13,10 @@ export const calendarAlertsText = {
     `Puedes guardar hasta ${n} tandas. Quita una antes de añadir otra.`,
   defaultProfile: "Perfil",
   title: "Avisos",
-  subtitle: "Configura los avisos del Calendario antes de tu carrera.",
   close: "Cerrar (Esc)",
   lead: "Con cuánta antelación",
-  leadScope:
-    "Esta antelación gobierna la notificación de Windows y el recordatorio del calendario (.ics); no cambia los umbrales del aviso en pista del overlay.",
   where: "Dónde te llega",
   when: "Al avisar",
-  what: "Qué se avisa",
   sample: "Ejemplo del aviso de Windows",
   yours: "Tus avisos",
   windows: "Notificación de Windows",
@@ -35,19 +31,10 @@ export const calendarAlertsText = {
   windowsLoading: "Leyendo las notificaciones de Windows de Ajustes › General…",
   soundRequiresWindows: "Requiere la notificación de Windows",
   soundHint: "Sonido de los avisos de Windows, solo fuera del simulador.",
-  deliveryScope:
-    "Con el Hub abierto, recibes avisos según tus canales. En pista, las franjas se callan y las tandas explícitas pueden avisar en silencio.",
-  previewScope:
-    "El aviso usa tu hora local. Contiene texto, sin botones para lanzar ni posponer.",
   autoLegacyHint:
     "El lanzamiento automático no está disponible aquí; puedes desactivarlo.",
   autoHint:
     "Los avisos se guardan; el lanzamiento automático aún no está disponible.",
-  daily: "Series diarias:",
-  dailyHelp:
-    "por franja horaria («de 20:00 a 23:00»), desde su ficha o su página.",
-  events: "Eventos semanales y especiales:",
-  eventsHelp: "tanda a tanda.",
   save: "Guardar",
   test: "Probar aviso",
   testHint:
@@ -64,27 +51,25 @@ export const calendarAlertsText = {
   removeBand: "Quitar franja",
   removeSlot: "Quitar aviso",
   missing: (id: string) => `${id} (ya no está)`,
-  count: (bands: number, slots: number) =>
-    `${bands} franja${bands === 1 ? "" : "s"} · ${slots} tanda${slots === 1 ? "" : "s"}`,
   band: (from: string, to: string, days: string, mode: string) =>
-    `Franja ${from}–${to} · ${days} · ${mode}`,
+    `Franja ${from}–${to}, ${days}, ${mode}`,
   fromLess: "Empieza −30",
-  fromMore: "+30",
+  fromMore: "Empieza +30",
   toLess: "Termina −30",
-  toMore: "+30",
+  toMore: "Termina +30",
   starts: "Inicio de la franja",
   ends: "Fin de la franja",
   add: "Añadir franja 20:00–23:00",
   empty:
     "Aún no tienes avisos. Marca una serie diaria como favorita para añadir su franja, o pulsa la campana de una tanda.",
   slot: (day: string, time: string, notice: string) =>
-    `${day} ${time} · aviso a las ${notice}`,
+    `${day} ${time}, aviso a las ${notice}`,
   minute: (n: number) => `${n} min`,
   auto: (profile: string) => `Lanzar «${profile}» automáticamente`,
-  previewApp: "Vantare · Calendario",
+  previewApp: "Vantare Calendario",
   now: "ahora",
   previewTitle: (name: string, time: string) => `${name} sale a las ${time}`,
-  previewBand: (from: string, to: string) => ` · tu franja ${from}–${to}`,
+  previewBand: (from: string, to: string) => `, tu franja ${from}–${to}`,
   previewBody: (
     track: string,
     race: number,

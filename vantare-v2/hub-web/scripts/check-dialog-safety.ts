@@ -555,7 +555,7 @@ async function checkIsolatedDialogs(
             method === "calendar.launchCancel",
         ).length,
     );
-  await page.getByRole("button", { name: /^A las /u }).click();
+  await page.getByRole("button", { name: /^Abrir a las /u }).click();
   await until(
     async () => (await calendarIntents()) === 1,
     5000,

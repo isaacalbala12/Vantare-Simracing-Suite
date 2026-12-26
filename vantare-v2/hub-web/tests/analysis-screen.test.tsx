@@ -187,7 +187,7 @@ it.each([
 );
 it("opens on Vueltas and moves between the two tabs by keyboard", async () => {
   mount();
-  await screen.findByRole("button", { name: "Datos" });
+  await screen.findByRole("button", { name: "Ver datos" });
   const laps = screen.getByRole("tab", { name: "Vueltas" });
   expect(laps.getAttribute("aria-selected")).toBe("true");
   laps.focus();
@@ -519,7 +519,7 @@ it("shows the deletion notice again only when a new batch arrives", async () => 
       await screen.findAllByRole("button", { name: /Circuito sin identificar/ })
     )[1];
     await userEvent.click(row);
-    await screen.findByRole("button", { name: "Datos" });
+    await screen.findByRole("button", { name: "Ver datos" });
     await toList();
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
   };

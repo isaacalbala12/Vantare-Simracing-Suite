@@ -4,13 +4,13 @@ export const notices = {
   bell: "Avisos del Hub",
   all: "Todos",
   unread: "Sin leer",
-  launcher: "Launcher",
+  launcher: "Lanzador",
   beta: "Beta",
   report: "Informes",
   system: "Sistema",
   readAll: "Marcar todo como leído",
   read: "Marcar leído",
-  clear: "Limpiar",
+  clear: "Borrar avisos",
   full: "Ver todos los avisos",
   empty: "Todo al día",
   emptyHelp: "Aquí verás tus avisos y lanzamientos.",
@@ -18,7 +18,7 @@ export const notices = {
   filters: "Filtrar avisos",
   readState: "Leído",
   open: "Abrir",
-  openLauncher: "Ver Launcher",
+  openLauncher: "Ver Lanzador",
   openSettings: "Ver ajustes",
   openReport: "Ver informes",
   today: "Hoy",
@@ -33,15 +33,15 @@ export const notices = {
   unavailable: "Servicios no disponibles.",
   busy: "Vantare está ocupado.",
   failure: "No se pudo completar la acción.",
-  launchFailed: "Error del Launcher",
+  launchFailed: "Error del Lanzador",
   launchReady: "Programas listos",
   launchReadyBody: (profile?: string) =>
     profile
-      ? `${profile} · Programas listos`
+      ? `${profile}: programas listos`
       : "La cadena de lanzamiento ha terminado correctamente.",
   residentFailure:
-    "El residente del Launcher comunica un error. Revísalo en Launcher.",
-  launchFailure: "No se pudo completar el lanzamiento. Revisa el Launcher.",
+    "El residente del Lanzador comunica un error. Revísalo en el Lanzador.",
+  launchFailure: "No se pudo completar el lanzamiento. Revisa el Lanzador.",
   updateReady: "Actualización lista",
   updateReadyBody: (version: string) =>
     `La actualización ${version} está preparada.`,
@@ -54,5 +54,4 @@ export const notices = {
       ? `El informe se ha resuelto en ${version}.`
       : "El informe se ha resuelto.",
   count: (count: number) => `${count} sin leer`,
-  history: (limit: number) => `Historial de esta sesión · máximo ${limit}`,
 };

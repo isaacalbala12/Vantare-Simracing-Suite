@@ -65,6 +65,7 @@ export function AppMark({
     <span
       className={`v-launcher-app-mark${small ? " v-launcher-app-mark--small" : ""}`}
       data-app={app.id}
+      data-tint={app.id}
       aria-hidden="true"
     >
       {glyphs[app.id] ? <Icon name={glyphs[app.id]} /> : app.name.slice(0, 1)}
@@ -153,7 +154,6 @@ export function ProfileList({
             data-current={item.id === current || undefined}
             data-tint={profileTint(item.apps)}
           >
-            <Watermark apps={item.apps} />
             <button
               type="button"
               className="v-launcher-profile-play"
@@ -384,7 +384,7 @@ export function LauncherProfiles({
               ? text.emptyTitle
               : view.running
                 ? text.runningHeading(profile.name)
-                : text.heading(profile.name, profile.apps.length)
+                : profile.name
           }
           detail={
             !profile
@@ -494,7 +494,7 @@ export function LauncherProfiles({
                       onClick={() => onLaunch(profile)}
                     >
                       <Glyph name="play" size={15} />
-                      {text.launch}
+                      {text.launchProfile(profile.name)}
                       {profile.favorite && <kbd>{text.favoriteKey}</kbd>}
                     </Button>
                   </span>
@@ -545,8 +545,7 @@ export function LauncherProfiles({
               }
             >
               <header data-tint={profileTint(profile.apps)}>
-                <Watermark apps={profile.apps} />
-                <strong>{profile.name}</strong>
+                <strong>{resultsText.steps}</strong>
                 {cardActions}
                 <Button
                   size="sm"

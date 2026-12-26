@@ -56,7 +56,7 @@ it("shows each indexed final state, including duplicate applications, without tr
 it("submits the captured source and All scope without sending or deriving selected indices", () => {
   const { view, control, value } = setup();
   render(<ResidentResults view={view} control={control} />);
-  fireEvent.click(screen.getByRole("button", { name: "Repetir todo" }));
+  fireEvent.click(screen.getByRole("button", { name: "Abrir todo otra vez" }));
   expect(control.retry).toHaveBeenCalledExactlyOnceWith({
     instance: "b".repeat(64),
     accountGeneration: value.accountGeneration,
@@ -99,7 +99,9 @@ it("does not assign edited app names to an old revision", () => {
 it("keeps retry focus and its description while an order is pending, without a second activation", () => {
   const { view, control } = setup();
   const ui = render(<ResidentResults view={view} control={control} />);
-  const button = screen.getByRole("button", { name: "Reintentar" });
+  const button = screen.getByRole("button", {
+    name: "Reintentar lo que falló",
+  });
   button.focus();
   fireEvent.click(button);
   control.reason = () => "busy";
@@ -118,6 +120,6 @@ it("never enables retry before the known run has an outcome", () => {
   value.outcome = null;
   render(<ResidentResults view={view} control={control} />);
   expect(screen.getByText(/Todavía se está abriendo/)).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Repetir todo" }));
+  fireEvent.click(screen.getByRole("button", { name: "Abrir todo otra vez" }));
   expect(control.retry).not.toHaveBeenCalled();
 });

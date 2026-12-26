@@ -59,6 +59,6 @@ export function calendarStartNoticeText(
   );
   return {
     title: `${value.series} sale a las ${time}`,
-    body: `${value.track.split(" (")[0]} · carrera ${duration(value.raceMinutes)} · en ${minutes} min`,
+    body: `${value.track.split(" (")[0]}, carrera ${duration(value.raceMinutes)}, en ${minutes} min`,
   };
 }

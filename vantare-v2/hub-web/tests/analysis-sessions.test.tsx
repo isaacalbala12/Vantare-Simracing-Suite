@@ -108,7 +108,7 @@ it("shows the latest session identity but uses the older session's faster offici
   }
   const { unmount } = renderCatalog(state);
   const row = screen.getByRole("button", {
-    name: /^Ver Spa, Porsche.*GT3, \+1 sesión/,
+    name: /^Ver vueltas: Spa, Porsche.*GT3, \+1 sesión/,
   });
   const cells = row.closest("tr") as HTMLTableRowElement;
   expect(within(cells).getByText("+1 sesión").getAttribute("title")).toContain(

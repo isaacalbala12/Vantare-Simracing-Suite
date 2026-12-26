@@ -67,7 +67,7 @@ it("the visible rehearsal button submits its rendered profile and revision only"
   mount(control, view);
   expect(
     screen
-      .getByRole("button", { name: /^Lanzar\s*(Ctrl L)?$/u })
+      .getByRole("button", { name: /^Lanzar Creador de Contenido/u })
       .getAttribute("aria-describedby"),
   ).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Probar sin el juego" }));
@@ -84,7 +84,7 @@ it("cancel uses the active execution revision, not the current document revision
   view.running = true;
   view.revision = "e".repeat(64);
   mount(control, view);
-  fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancelar lanzamiento" }));
   expect(control.cancel).toHaveBeenCalledExactlyOnceWith(control.cancelTarget);
 });
 it("disabled capability has a keyboard-readable reason and never sends", () => {

@@ -7,11 +7,7 @@ import { Helmet } from "./Helmet";
 export function WelcomeArt({ reducedMotion }: { reducedMotion: boolean }) {
   return (
     <div className="v-ob-welcome-art">
-      <span className="v-ob-watermark" aria-hidden="true">
-        {t.helmet}
-      </span>
       <Helmet placement="welcome" width={330} reducedMotion={reducedMotion} />
-      <span className="v-ob-art-caption">{t.assistantCaption}</span>
     </div>
   );
 }

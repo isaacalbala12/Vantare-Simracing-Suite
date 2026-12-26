@@ -13,7 +13,7 @@ export const canvasText = {
   snap: "imán",
   fitShort: "Encajar",
   anchorShort: "Anclar",
-  done: "Listo",
+  done: "Volver al widget",
   note: "Dibujos orientativos: la vista previa real los sustituirá",
   emptyTitle: "Tu pantalla está vacía",
   emptyHelp:
@@ -33,7 +33,7 @@ export const canvasText = {
     "Puedes mirar la distribución, pero no moverla. Vuelve al garaje para editar.",
   proportions: "Proporción",
   center: "Centro",
-  dismiss: "Entendido",
+  dismiss: "Cerrar aviso",
   keyArrows: "←↑→↓",
   keyMove: "mover",
   keyAlt: "Alt",

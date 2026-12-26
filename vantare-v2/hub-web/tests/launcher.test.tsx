@@ -143,7 +143,7 @@ describe("launcher profile list", () => {
     Reflect.set(view.profiles[0], "imported", true);
     Reflect.set(view.profiles[1], "imported", false);
     mount(view);
-    const full = "Importado · origen no verificado";
+    const full = "Importado, origen no verificado";
     expect(
       screen.getByRole("region", { name: `Creador de Contenido, ${full}` }),
     ).toBeTruthy();
@@ -163,11 +163,13 @@ describe("launcher profile list", () => {
     const { onLaunch, onSelect } = mount();
     expect(
       screen
-        .getByRole("button", { name: /^Lanzar\s*(Ctrl L)?$/ })
+        .getByRole("button", { name: /^Lanzar Creador de Contenido\s*Ctrl L$/ })
         .getAttribute("aria-disabled"),
     ).toBe("true");
     fireEvent.click(
-      screen.getByRole("button", { name: /^Lanzar\s*(Ctrl L)?$/ }),
+      screen.getByRole("button", {
+        name: /^Lanzar Creador de Contenido\s*Ctrl L$/,
+      }),
     );
     expect(
       screen.getByText(
@@ -183,14 +185,10 @@ describe("launcher profile list", () => {
     view.profiles[0].launchable = true;
     const { onLaunch } = mount(view);
     fireEvent.click(
-      screen.getByRole("button", { name: /^Lanzar\s*(Ctrl L)?$/ }),
+      screen.getByRole("button", {
+        name: /^Lanzar Creador de Contenido\s*Ctrl L$/,
+      }),
     );
     expect(onLaunch).toHaveBeenCalledWith(view.profiles[0]);
   });
-});
-it("escribe en letra el número de la frase hasta diez", () => {
-  expect(text.heading("A", 1)).toBe("«A» abre una cosa.");
-  expect(text.heading("A", 4)).toBe("«A» abre cuatro cosas en orden.");
-  expect(text.heading("A", 10)).toBe("«A» abre diez cosas en orden.");
-  expect(text.heading("A", 11)).toBe("«A» abre 11 cosas en orden.");
 });

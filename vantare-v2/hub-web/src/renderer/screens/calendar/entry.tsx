@@ -415,7 +415,6 @@ export default function CalendarEntry() {
                   )
                 : hubText.mine.titleAlerts(count)
             }
-            detail={hubText.mine.detail}
             actions={
               <Button onClick={openIcs}>
                 <Glyph name="calendar" size={15} />

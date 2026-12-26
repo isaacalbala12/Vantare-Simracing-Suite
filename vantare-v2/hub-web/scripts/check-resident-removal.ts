@@ -26,7 +26,10 @@ export async function prepareResidentRemoval(page: Page, state: string) {
   if ((await toggle.getAttribute("aria-expanded")) === "true")
     await toggle.click();
   const dialog = await openProfileRemovalWithKeyboard(page);
-  const confirm = dialog.getByRole("button", { name: "Eliminar", exact: true });
+  const confirm = dialog.getByRole("button", {
+    name: "Eliminar perfil",
+    exact: true,
+  });
   if (["owned", "unknown", "unsupported"].includes(state)) {
     const reason =
       state === "owned"

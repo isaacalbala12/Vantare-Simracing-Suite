@@ -25,7 +25,6 @@ export function FocusHeader({
   onRemove: () => void;
   readOnly?: boolean;
 }) {
-  const info = view.catalog.find((value) => value.kind === item?.kind);
   const unavailable =
     !view.showing &&
     (view.state !== "ready" ||
@@ -46,14 +45,7 @@ export function FocusHeader({
             t.title
           )}
         </h1>
-        {(info || item) && (
-          <p>
-            {info?.about}
-            {item && (
-              <span>{t.stageSize(item.size.width, item.size.height)}</span>
-            )}
-          </p>
-        )}
+        {item && <p>{t.stageSize(item.size.width, item.size.height)}</p>}
       </div>
       <div className="v-focus-actions">
         <CanvasViewSwitch />

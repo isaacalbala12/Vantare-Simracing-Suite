@@ -93,8 +93,9 @@ try {
     "Full notification view fills the frame content height",
   );
   await page.getByRole("button", { name: "Marcar leído", exact: true }).click();
-  await page.getByText("0 sin leer", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "Limpiar", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Borrar avisos", exact: true })
+    .click();
   await page.getByText("Todo al día", { exact: true }).waitFor();
   const fullEmptyContentHeight: Record<string, number> = {};
   for (const scheme of ["dark", "light"]) {

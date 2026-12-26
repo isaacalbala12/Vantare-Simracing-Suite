@@ -185,7 +185,6 @@ function RaceEditor({
       <div ref={title}>
         <PageHead
           title={editing ? t.editing : t.dataTitle}
-          detail={editing ? t.editingDetail : t.dataDetail}
           actions={
             <>
               {menus}

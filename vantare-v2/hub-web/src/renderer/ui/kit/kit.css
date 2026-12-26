@@ -462,18 +462,15 @@
   grid-template-rows: minmax(0, 1fr);
 }
 
-/* la franja que se llena */
+/* Tarjeta de serie o de perfil: plana; el color queda en la barra de avance. */
 .h-fill {
   --h-tone: var(--h-gray);
-  --h-low: color-mix(in srgb, var(--h-tone) var(--h-fill-tint), var(--h-card));
-  --h-high: color-mix(in srgb, var(--h-tone) var(--h-fill), var(--h-card));
-  --h-soft: color-mix(in srgb, var(--h-tone) 45%, var(--h-fill-ink));
   position: relative;
   flex: none;
   overflow: hidden;
   border-radius: var(--h-radius-popup);
-  background: var(--h-low);
-  color: var(--h-fill-ink);
+  background: var(--h-card);
+  color: var(--h-text);
 }
 .h-fill[data-color="orange"] {
   --h-tone: var(--h-orange);
@@ -499,26 +496,18 @@
 }
 .h-fill-level {
   position: absolute;
-  z-index: -2;
-  inset: 0 auto 0 -60px;
-  width: calc(var(--h-part) + 60px);
-  background: var(--h-high);
-  transform: skewX(-16deg);
+  inset: auto auto 0 0;
+  width: var(--h-part);
+  height: 3px;
+  background: var(--h-tone);
   transition: width var(--h-medium) var(--h-enter);
-}
-.h-fill-level::after {
-  content: "";
-  position: absolute;
-  inset: 0 -11px 0 auto;
-  width: 5px;
-  background: color-mix(in srgb, var(--h-high) 60%, var(--h-low));
 }
 .h-fill[data-empty] .h-fill-level {
   display: none;
 }
 .h-fill small,
 .h .h-fill small {
-  color: var(--h-soft);
+  color: var(--h-text-2);
 }
 .h-fill-mark {
   position: absolute;
@@ -527,7 +516,7 @@
   top: 50%;
   height: min(104px, 82%);
   transform: translateY(-50%) rotate(-12deg);
-  color: color-mix(in srgb, var(--h-tone) var(--h-fill-icon), var(--h-card));
+  color: var(--h-muted);
   pointer-events: none;
 }
 .h .h-fill-mark svg {

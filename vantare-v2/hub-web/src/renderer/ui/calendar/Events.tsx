@@ -76,7 +76,6 @@ export function Events({
         title={
           first ? text.events.title(first.series.name, days) : text.events.none
         }
-        detail={first ? text.events.detail : undefined}
         actions={actions}
       />
       {notice}

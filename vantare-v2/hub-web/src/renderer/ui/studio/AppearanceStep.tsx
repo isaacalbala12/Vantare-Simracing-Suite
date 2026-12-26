@@ -147,7 +147,6 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
             void patch({ kind, tablePreset }, "preset")
           }
         />
-        <p>{t.tablePresetHelp}</p>
       </Group>
     );
   } else if (s.kind === "delta" && s.designSystem === "vantare") {

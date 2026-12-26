@@ -146,12 +146,10 @@ describe("profile editor", () => {
     fireEvent.click(screen.getByRole("button", { name: text.save }));
     await screen.findByText(text.conflict);
     fireEvent.click(screen.getByRole("button", { name: text.retry }));
-    await screen.findByRole("heading", {
-      level: 1,
-      name: /«Solo cambia el nombre»/,
-    });
+    const edit = await screen.findByRole("button", { name: "Editar perfil" });
+    screen.getByRole("heading", { level: 1, name: /Solo cambia el nombre/ });
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Editar perfil" }));
+    fireEvent.click(edit);
     await screen.findByRole("textbox", { name: text.name });
     fireEvent.click(screen.getByRole("button", { name: text.mode }));
     expect(screen.getAllByText(text.customArguments).length).toBeGreaterThan(0);
@@ -248,7 +246,7 @@ describe("profile editor", () => {
     fireEvent.click(screen.getByRole("button", { name: text.save }));
     await screen.findByRole("heading", {
       level: 1,
-      name: /«Borrador entre secciones»/,
+      name: /Borrador entre secciones/,
     });
   });
   it("expires an acknowledgment when no running transition is observed", async () => {
@@ -275,7 +273,7 @@ describe("profile editor", () => {
     try {
       await act(async () => {
         fireEvent.click(
-          screen.getByRole("button", { name: /^Lanzar\s*(Ctrl L)?$/ }),
+          screen.getByRole("button", { name: /^Lanzar Creador de Contenido/ }),
         );
         await sent;
         expect(response).toBeDefined();
@@ -292,7 +290,7 @@ describe("profile editor", () => {
       expect(screen.queryByText(launcherText.queued)).toBeNull();
       expect(
         screen
-          .getByRole("button", { name: /^Lanzar\s*(Ctrl L)?$/ })
+          .getByRole("button", { name: /^Lanzar Creador de Contenido/ })
           .hasAttribute("disabled"),
       ).toBe(false);
     } finally {
@@ -315,7 +313,7 @@ describe("profile editor", () => {
     fireEvent.click(screen.getByRole("button", { name: text.save }));
     await screen.findByRole("heading", {
       level: 1,
-      name: /«Perfil guardado QA»/,
+      name: /Perfil guardado QA/,
     });
   });
   it("keeps a draft after CAS conflict and saves only on explicit retry", async () => {
@@ -333,7 +331,7 @@ describe("profile editor", () => {
     fireEvent.click(screen.getByRole("button", { name: text.retry }));
     await screen.findByRole("heading", {
       level: 1,
-      name: /«Cambio conservado»/,
+      name: /Cambio conservado/,
     });
   });
   it("shows argument status and asks before Escape discards changes", async () => {
@@ -455,7 +453,7 @@ describe("profile editor", () => {
     );
     await screen.findByRole("heading", {
       level: 1,
-      name: /«Borrador tras conflicto»/,
+      name: /Borrador tras conflicto/,
     });
   });
   it("marks another favorite from the list without clearing the existing favorite", async () => {
@@ -498,7 +496,7 @@ describe("profile editor", () => {
       name: actionText.removeTitle,
     });
     fireEvent.click(
-      within(dialog).getByRole("button", { name: actionText.remove }),
+      within(dialog).getByRole("button", { name: removalText.confirm }),
     );
     await waitFor(
       () =>
@@ -557,7 +555,7 @@ describe("profile editor", () => {
     await user.clear(name);
     await user.type(name, "Copia revisada");
     await user.click(screen.getByRole("button", { name: text.save }));
-    await screen.findByRole("heading", { level: 1, name: /«Copia revisada»/ });
+    await screen.findByRole("heading", { level: 1, name: /Copia revisada/ });
     const saved = requests.mock.calls.find(
       ([r]) => r.method === "launcher.profile.save",
     )?.[0];

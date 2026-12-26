@@ -39,7 +39,7 @@ export const calendarHubText = {
     backup: "Horario de respaldo de RaceControl.",
   },
   actions: {
-    alerts: "Avisos",
+    alerts: "Configurar avisos",
     export: "Llevar a mi calendario",
     more: "Horario y horas",
     refresh: "Buscar horario nuevo",
@@ -98,10 +98,11 @@ export const calendarHubText = {
     mean: "Puesto medio",
     seriesPage: "Ver toda la semana",
     racing: "Lanzar",
+    racingProfile: (profile: string) => `Lanzar ${profile}`,
     pick: "Corro esta",
-    program: (time: string) => `A las ${time}`,
+    program: (time: string) => `Abrir a las ${time}`,
     programmed: (time: string) => `Se abre a las ${time}`,
-    strategy: "Estrategia",
+    strategy: "Preparar estrategia",
     fallback: "Respaldo de RaceControl",
   },
   agenda: {
@@ -113,9 +114,6 @@ export const calendarHubText = {
     full: "Pantalla completa",
     exitFull: "Salir de pantalla completa (Esc)",
     range: (from: string, to: string) => `${from} a ${to}`,
-    weekDetail: "De martes a lunes, como la publica LMU.",
-    dayDetail: "Todas las salidas del día. Las marcadas tienen aviso.",
-    monthDetail: "Semanas de LMU, de martes a lunes.",
     past: "Semana pasada, solo para repasar.",
     missingPast: "No guardamos ese horario, solo lo que corriste.",
     unpublished: "LMU todavía no ha publicado ese horario.",
@@ -147,13 +145,13 @@ export const calendarHubText = {
     all: "Todo",
     alerted: "Con aviso",
     nothing: "No hay salidas de tus series lo que queda de semana.",
-    sheet: "Ficha",
+    sheet: "Ver toda la semana",
     open: (every: number) => `Favorita, sale cada ${every} min`,
     bandEntry: (from: string, to: string, n: number) =>
       `Aviso de ${from} a ${to}, ${n === 1 ? "1 salida" : `${n} salidas`}`,
     event: (n: number) => (n === 1 ? "1 tanda" : `${n} tandas`),
     alerts: "Tus avisos",
-    settings: "Antelación y canales",
+    settings: "Configurar avisos",
     noAlerts: "Sin avisos. Ponlos desde la ficha de una serie.",
     remove: (name: string) => `Quitar el aviso de ${name}`,
     titleRuns: (n: number, best: number) =>
@@ -166,18 +164,15 @@ export const calendarHubText = {
         : n === 1
           ? "Tienes un aviso puesto."
           : `Tienes ${many(n).toLowerCase()} avisos puestos.`,
-    detail: "Lo que sigues y lo que te avisa.",
   },
   events: {
     title: (name: string, days: string) => `${name}: ${days}.`,
     none: "Esta semana no hay eventos",
-    detail:
-      "Pulsa una hora y te avisamos. Púlsala otra vez para quitar el aviso.",
     race: (duration: string) => `Carrera de ${duration}`,
     gone: (n: number) => (n === 1 ? "1 ya salió" : `${n} ya salieron`),
     nextSlot: (time: string) => `La tanda de las ${time}`,
     finished: "Terminado esta semana",
-    sheet: "Ver la ficha",
+    sheet: "Ver toda la semana",
     strategy: "Preparar estrategia",
     udp: "En Steam pide la opción +tracerudp=3. Añádela al perfil antes de lanzar.",
     classes: "Clases",

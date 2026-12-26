@@ -241,7 +241,8 @@
  * rgb. Se borra cuando no quede ninguna.
  */
 /* Lo antiguo pinta con los acentos de sus tokens: burdeos también. */
-[data-palette="vantare"] :is(.v-shell-column, .v-popup, .v-place) {
+[data-palette="vantare"]
+  :is(.v-shell-column, .v-popup, .v-place, .v-dialog, .v-calendar) {
   --accent: var(--h-start);
   --accent-fill: var(--h-start);
   --accent-bright: var(--h-accent-ink);
@@ -255,7 +256,9 @@
   --grad-brand: var(--grad-button);
 }
 [data-palette="vantare"][data-scheme="dark"]
-  :is(.v-shell-column, .v-popup, .v-place) {
+  :is(.v-shell-column, .v-popup, .v-place, .v-dialog, .v-calendar.v-calendar) {
+  /* el fondo de las vistas previas, sin tinte rojizo */
+  --ill-ground: hsl(240 1.9% 7.5%);
   --bg-base: hsl(240 3.3% 4.2%);
   --surface-1: hsl(240 1.9% 9.4%);
   --surface-2: hsl(240 1.6% 12.7%);
@@ -268,7 +271,9 @@
   );
 }
 [data-palette="vantare"][data-scheme="light"]
-  :is(.v-shell-column, .v-popup, .v-place) {
+  :is(.v-shell-column, .v-popup, .v-place, .v-dialog, .v-calendar.v-calendar) {
+  /* el fondo de las vistas previas, sin tinte rojizo */
+  --ill-ground: hsl(59 2.8% 92%);
   --bg-base: hsl(59 3.8% 96.1%);
   --surface-1: white;
   --surface-2: hsl(59 2.8% 94.6%);

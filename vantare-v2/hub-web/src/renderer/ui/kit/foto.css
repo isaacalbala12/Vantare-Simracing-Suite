@@ -23,6 +23,22 @@
 .h-foto[data-nivel="event"] {
   --h-foto-color: var(--calendar-tier-event);
 }
+/* Sin foto no se tiñe todo: el color de la serie es solo una marca. */
+.h-foto:not(:has(> img)) {
+  background: var(--h-card, var(--surface-1));
+  box-shadow: inset 3px 0 0 var(--h-foto-color);
+  color: var(--h-text);
+}
+.h-foto:not(:has(> img)) .h-foto-velo {
+  background: none;
+}
+.h .h-foto:not(:has(> img)) .h-foto-velo :is(h1, h2, h3, p, small, strong),
+.h .h-foto:not(:has(> img)) .h-foto-velo :is(h2 button) {
+  color: var(--h-text);
+}
+.h-foto:not(:has(> img)) > svg {
+  stroke: color-mix(in srgb, var(--h-text) 30%, transparent);
+}
 .h-foto > img {
   position: absolute;
   inset: 0;

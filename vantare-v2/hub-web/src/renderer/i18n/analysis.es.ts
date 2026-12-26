@@ -23,7 +23,6 @@ export const analysisText = {
   week: "Esta semana",
   older: "Antes",
   open: "Abrir",
-  intro: "Se guardan solas al salir a pista.",
   track: "Circuito sin identificar",
   car: "Coche sin identificar",
   moreSessions: (count: number) =>
@@ -49,8 +48,8 @@ export const analysisText = {
   when2: "Cuándo",
   vehicle: "Coche",
   session: "Sesión",
-  see: "Ver",
-  seeRecording: (name: string) => `Ver ${name}`,
+  see: "Ver vueltas",
+  seeRecording: (name: string) => `Ver vueltas: ${name}`,
   recordingsCount: (count: number) =>
     count === 1 ? "1 grabación" : `${count} grabaciones`,
   used: (size: string) => `Ocupan ${size}.`,
@@ -61,7 +60,7 @@ export const analysisText = {
   twoLaps: "Con dos vueltas ya puedes ver dónde pierdes tiempo.",
   pick: "Elegir grabación",
   all: "Todas las grabaciones",
-  data: "Datos",
+  data: "Ver datos",
   dataTitle: "Datos de la grabación",
   close: "Cerrar",
   liveNow: "Se está grabando ahora",
@@ -119,8 +118,7 @@ export const analysisText = {
   steps: "Sales a pista → se graba sola → al terminar la abres aquí.",
   loading: "Buscando grabaciones…",
   opening: "Leyendo vueltas…",
-  openingHelp:
-    "Con grabaciones largas puede tardar unos segundos. Puedes seguir usando el resto de Vantare.",
+  openingHelp: "Puede tardar unos segundos.",
   cancel: "Cancelar",
   retry: "Volver a intentar",
   back: "Volver a la lista",

@@ -343,7 +343,7 @@ function ColumnSettings({
                 }
               />
               {requiredColumn(settings, entry.metricId) && (
-                <small>{text.required}</small>
+                <small className="v-sr-only">{text.required}</small>
               )}
             </div>
           ))}

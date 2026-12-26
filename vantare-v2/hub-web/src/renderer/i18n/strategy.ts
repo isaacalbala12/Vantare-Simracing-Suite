@@ -31,7 +31,7 @@ export const strategy = {
   protected: "Este archivo es de una versión más nueva de Vantare",
   protectedDetail:
     "Para no estropearlo, no lo hemos abierto ni cambiado. Actualiza Vantare para usarlo. Mientras tanto no se guarda nada encima.",
-  understood: "Entendido",
+  understood: "Cerrar aviso",
   dirtySwitch: "Guarda o descarta antes de cambiar de carrera",
   dirtyRace: (current: string, target: string) =>
     `Tienes cambios sin guardar en «${current}». Para abrir «${target}», primero guárdalos o descártalos.`,
@@ -112,8 +112,6 @@ export const strategy = {
   create: "Crear carrera",
   edit: "Editar",
   editing: "Editando los datos de la carrera",
-  editingDetail:
-    "Los cambios no cuentan hasta que pulses «Confirmar datos» o «Confirmar y calcular». Mientras haya datos sin confirmar no puedes guardar el archivo ni cambiar de carrera.",
   cancelEdit: "Cancelar edición",
   confirm: "Confirmar datos",
   confirmed: "Datos confirmados.",
@@ -121,13 +119,12 @@ export const strategy = {
     count === 1 ? "1 dato sin confirmar" : `${count} datos sin confirmar`,
   noForm: "No se pueden mostrar los datos de esta carrera.",
   lapEstimate: (estimate: string) =>
-    `Vueltas ≈ duración ÷ ritmo: unas ${estimate} vueltas. El plan usa las vueltas que indiques.`,
+    `Por ritmo salen unas ${estimate} vueltas.`,
   before: (value: string) => `Antes: ${value}`,
   driverAndStrategy: "Piloto y estrategia",
   together: "Todo a la vez",
   editBlock: (block: string) => `Editar ${block.toLowerCase()}`,
   yourRace: "Tu carrera",
-  summaryHelp: "Se guarda al crear la carrera en el último paso.",
   race: "Carrera",
   car: "Coche",
   pits: "Boxes",
@@ -153,8 +150,6 @@ export const strategy = {
   pickTrack: "Elige circuito",
   writtenByHand: (track: string) => `${track} (escrito a mano)`,
   dataTitle: "Los datos de tu carrera",
-  dataDetail:
-    "El consumo y el ritmo los escribes tú. Cambia lo que quieras y confirma.",
   variant: "Estrategia",
   issue: (n: number) =>
     n === 1
@@ -212,15 +207,15 @@ export const strategy = {
   },
   reviewLabels: {
     name: "Nombre",
-    combo: "Circuito · clase",
-    duration: "Duración · vueltas",
+    combo: "Circuito y clase",
+    duration: "Duración y vueltas",
     laps: "Vueltas",
     lap: "vuelta",
-    fuel: "Depósito · consumo",
+    fuel: "Depósito y consumo",
     energy: "Energía virtual",
     tyres: "Neumáticos",
     transit: "Tránsito",
-    service: "Repostaje · recarga",
+    service: "Repostaje y recarga",
     wheels: "Ruedas",
     pace: "Ritmo",
     loads: "Cargas",
@@ -275,7 +270,7 @@ export const strategy = {
     },
     retry: "Reintentar",
     review: "Revisar datos",
-    cancel: "Cancelar",
+    cancel: "Cancelar cálculo",
     uncalculated: {
       heading: "Sin calcular",
       sub: "Aún no hay plan para esta estrategia.",
@@ -391,7 +386,7 @@ export const strategy = {
       pendingFromRace:
         "Tienes ajustes del plan sin recalcular. Ve a la pestaña Plan para recalcular o restablecer.",
       recalculate: "Recalcular",
-      reset: "Restablecer",
+      reset: "Restablecer plan",
       previous: "valor anterior",
       modified: "Plan modificado",
       moved: (stop: number, from: number, to: number) =>
@@ -403,7 +398,7 @@ export const strategy = {
       pending: {
         title: "Cambios pendientes de recalcular",
         detail:
-          "Las cifras de abajo son del plan anterior. Recalcula para actualizar tiempos y cargas y comprobar que el plan sigue siendo posible. «Restablecer» vuelve al último plan válido.",
+          "Las cifras de abajo son del plan anterior. Recalcula para actualizar tiempos y cargas y comprobar que el plan sigue siendo posible. «Restablecer plan» vuelve al último plan válido.",
         // with amounts fixed by hand: what recalculating does with them
         fixed:
           "Las cifras de abajo son del plan anterior. Al recalcular, Vantare respeta lo que fijaste y decide el resto.",
@@ -420,22 +415,22 @@ export const strategy = {
         invalidSchedule: {
           title: "Ese calendario no es válido",
           detail:
-            "Las paradas no se pueden colocar así. Mueve alguna parada o pulsa «Restablecer».",
+            "Las paradas no se pueden colocar así. Mueve alguna parada o pulsa «Restablecer plan».",
         },
         eventRulesConflict: {
           title: "Las reglas del evento no permiten este calendario",
           detail:
-            "El número de paradas choca con el mínimo o el máximo que pide el evento. Pulsa «Restablecer» para volver al plan calculado.",
+            "El número de paradas choca con el mínimo o el máximo que pide el evento. Pulsa «Restablecer plan» para volver al plan calculado.",
         },
         scheduleNotPreserved: {
           title: "El cálculo no ha respetado tus ajustes",
           detail:
-            "El resultado no coincide con las paradas que pediste, así que no se ha aplicado. Puedes recalcular otra vez o pulsar «Restablecer».",
+            "El resultado no coincide con las paradas que pediste, así que no se ha aplicado. Puedes recalcular otra vez o pulsar «Restablecer plan».",
         },
         failed: {
           title: "No se pudo recalcular",
           detail:
-            "Algo falló durante el recálculo. Tus ajustes siguen ahí. Prueba otra vez o pulsa «Restablecer».",
+            "Algo falló durante el recálculo. Tus ajustes siguen ahí. Prueba otra vez o pulsa «Restablecer plan».",
         },
       },
       stops: {
@@ -457,7 +452,7 @@ export const strategy = {
       },
     },
     versus: {
-      action: "Comparar",
+      action: "Comparar planes",
       calculating: "Comparando…",
       searching: "Buscando el mejor plan con otras paradas",
       failed: "No se pudo comparar",
@@ -466,7 +461,7 @@ export const strategy = {
       mine: "Tu plan",
       choose: "Comparar con un plan de",
       table: "Los dos planes, tramo a tramo",
-      back: "Volver",
+      back: "Volver a mi plan",
       use: (stops: number) => `Cambiar a ${timeText.stops(stops)}`,
       mineFaster: (amount: string) => `Tu plan es ${amount} más rápido`,
       otherFaster: (stops: number, amount: string) =>
@@ -487,7 +482,7 @@ export const strategy = {
           }[why]
         }`,
       used: (stops: number) =>
-        `Ahora ves el plan de ${timeText.stops(stops)}. Con «Restablecer» vuelves al anterior.`,
+        `Ahora ves el plan de ${timeText.stops(stops)}. Con «Restablecer plan» vuelves al anterior.`,
     },
     card: {
       view: "Ver plan",
@@ -551,9 +546,9 @@ export const strategy = {
       compare: {
         title: "Ya tienes un plan aceptado",
         accepted: (summary: string, day: string, outdated: boolean) =>
-          `Plan aceptado: ${summary}${outdated ? " · desactualizado" : ""} · aceptado el ${day}`,
+          `Plan aceptado: ${summary}${outdated ? ", desactualizado" : ""}, aceptado el ${day}`,
         proposal: (summary: string, difference: string, sameStops = false) =>
-          `Esta propuesta: ${summary}${sameStops ? " · mismas paradas" : ""}${difference ? ` · ${difference}` : ""}`,
+          `Esta propuesta: ${summary}${sameStops ? ", mismas paradas" : ""}${difference ? `, ${difference}` : ""}`,
         // the plan accepted is outdated and the proposal has its stops
         outdatedHint:
           "Los datos de la carrera han cambiado desde que lo aceptaste. Si aceptas esta propuesta, esta pasa a ser tu plan aceptado.",
@@ -623,7 +618,7 @@ export const strategy = {
     // Exportar el plan (E5d): copiarlo como texto o guardarlo como hoja de cálculo.
     // The renderer never sees a path: it only says the NAME of the file.
     export: {
-      action: "Exportar",
+      action: "Exportar plan",
       working: "Exportando…",
       menu: "Exportar el plan",
       proposalNote:

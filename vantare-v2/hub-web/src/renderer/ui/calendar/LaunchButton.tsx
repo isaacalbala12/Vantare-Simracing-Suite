@@ -26,7 +26,9 @@ export function LaunchButton({
         onClick={race.start}
       >
         <Glyph name="play" size={15} />
-        {text.panel.racing}
+        {race.profile
+          ? text.panel.racingProfile(race.profile.name)
+          : text.panel.racing}
         {shortcut && race.profile?.favorite && (
           <kbd>{calendarText.launchShortcut}</kbd>
         )}

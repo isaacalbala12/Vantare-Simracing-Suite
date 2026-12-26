@@ -357,8 +357,8 @@
   width: 40px;
   height: 40px;
   border-radius: 10px;
-  background: var(--launcher-app-fallback-bg);
-  color: var(--launcher-app-fallback-ink);
+  background: var(--h-muted);
+  color: var(--h-text);
   font-size: 17px;
   font-weight: 600;
   flex: none;
@@ -376,6 +376,15 @@
 .v-launcher-app-mark--small svg {
   width: 14px;
   height: 14px;
+}
+
+/* Los iconos de programa, en color plano. */
+.v-launcher-app-mark[data-app][data-tint] {
+  background: color-mix(in srgb, var(--app-color) 72%, black);
+}
+.v-launcher-app-mark[data-app="obs"] {
+  background: var(--h-muted);
+  color: var(--h-text);
 }
 
 /* diálogos */
@@ -432,40 +441,17 @@
 }
 .v-launcher-profile-row[data-tint],
 .v-launcher-card > header[data-tint] {
-  background: color-mix(
-    in srgb,
-    var(--app-color) var(--h-fill-tint),
-    var(--h-card)
-  );
-}
-.v-launcher-profile-row[data-tint] :is(small, .v-launcher-star),
-.v-launcher-card > header[data-tint] .v-button--ghost {
-  color: var(--h-text);
-}
-.v-launcher-profile-row[data-tint] .v-launcher-profile-play:not(:disabled) {
-  background: color-mix(in srgb, var(--app-color) 65%, black);
-  color: white;
+  box-shadow: inset 3px 0 0 var(--app-color);
 }
 .v-launcher-watermark {
   position: absolute;
-  z-index: -1;
-  top: 50%;
-  right: 30px;
-  height: 80%;
   aspect-ratio: 1;
-  translate: 0 -50%;
-  rotate: -12deg;
   color: var(--app-color);
-  opacity: 0.22;
   pointer-events: none;
 }
 .v-launcher-watermark svg {
   width: 100%;
   height: 100%;
-}
-.v-launcher-card > header .v-launcher-watermark {
-  right: 180px;
-  height: 120%;
 }
 .v-launcher-grip::before {
   content: "⠿";
@@ -498,7 +484,7 @@
   position: relative;
   isolation: isolate;
   display: block;
-  height: clamp(120px, 27vh, 270px);
+  height: clamp(84px, 12vh, 120px);
   margin-bottom: 10px;
 }
 .v-launcher-summary-photo .h-foto {
@@ -513,10 +499,9 @@
 }
 .v-launcher-summary-photo .v-launcher-watermark {
   z-index: 1;
-  right: 24px;
-  height: 56%;
-  color: color-mix(in srgb, white 55%, transparent);
-  opacity: 1;
+  left: 18px;
+  bottom: 16px;
+  height: 40px;
 }
 .v-launcher-summary-photo:has(img) .v-launcher-watermark {
   display: none;
@@ -547,4 +532,18 @@
 }
 .v-launcher-summary-star[aria-pressed="true"] svg {
   fill: currentColor;
+}
+
+/* Arrastrando, las demás filas se apartan y dejan el hueco. */
+:is(.v-launcher-chain li, .v-profile-step)[data-drag] {
+  transition: transform var(--h-medium) var(--h-enter);
+}
+:is(.v-launcher-chain li, .v-profile-step)[data-drag="moving"] {
+  opacity: 0.35;
+}
+:is(.v-launcher-chain li, .v-profile-step)[data-drag="up"] {
+  transform: translateY(-100%);
+}
+:is(.v-launcher-chain li, .v-profile-step)[data-drag="down"] {
+  transform: translateY(100%);
 }

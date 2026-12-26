@@ -487,10 +487,10 @@ describe("the amounts of a stop", () => {
     await heading("Plan modificado");
     expect(
       screen.getByText(
-        /«Restablecer» vuelve al último plan válido, con lo que tuviera fijado/,
+        /«Restablecer plan» vuelve al último plan válido, con lo que tuviera fijado/,
       ),
     ).toBeTruthy();
-    click("Restablecer");
+    click("Restablecer plan");
     await waitFor(() => expect(status()).toBe("Ajustes restablecidos."));
     expect(calls(request, "strategy.resetEdit")).toHaveLength(1);
     expect(screen.queryByText("fijado por ti")).toBeNull();
@@ -617,7 +617,7 @@ describe("a recalculation with something fixed", () => {
     // back to automatic, it can be recalculated
     await waitFor(() => expect(button("Recalcular")).toBeTruthy());
     expect(screen.queryByText("Ningún plan cumple lo que fijaste")).toBeNull();
-    click("Restablecer");
+    click("Restablecer plan");
     await waitFor(() => expect(status()).toBe("Ajustes restablecidos."));
   });
 
@@ -941,7 +941,7 @@ describe("the plan with no plan and what was fixed", () => {
     fireEvent.click(tab("Plan"));
     await heading("Sin plan con lo que fijaste");
     expect(button("Recalcular")).toBeTruthy();
-    expect(button("Restablecer")).toBeTruthy();
+    expect(button("Restablecer plan")).toBeTruthy();
   });
 
   it("keeps the stop selector on the one the host points at, also when it changes", async () => {
@@ -1217,7 +1217,7 @@ describe("the focus asked for Recalcular", () => {
   });
 });
 
-describe("«Restablecer» when the last valid plan had amounts fixed", () => {
+describe("«Restablecer plan» when the last valid plan had amounts fixed", () => {
   it("goes back to what that plan had fixed", async () => {
     const request = await stops();
     pick(5, 212);
@@ -1228,7 +1228,7 @@ describe("«Restablecer» when the last valid plan had amounts fixed", () => {
     pick(2, 85);
     await fix("Combustible", 2, "75");
     await heading("Plan modificado");
-    click("Restablecer");
+    click("Restablecer plan");
     await waitFor(() => expect(status()).toBe("Ajustes restablecidos."));
     const fixed = (await lastView(request)).plan.edit?.stops.map(
       (stop) => stop.fixed,

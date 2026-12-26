@@ -87,15 +87,15 @@ export function Wizard({
     else create(toForm(v));
   }
 
-  const lapDuration = `${v.durationMinutes} min · ${v.raceLaps} vueltas`;
-  const fuelUsage = `${v.fuelCapacityLiters} L · ${v.fuelPerLapLiters} L/v`;
+  const lapDuration = `${v.durationMinutes} min, ${v.raceLaps} vueltas`;
+  const fuelUsage = `${v.fuelCapacityLiters} L, ${v.fuelPerLapLiters} L/v`;
   const review = [
     [
       t.race,
       2,
       [
         [t.reviewLabels.name, v.name],
-        [t.reviewLabels.combo, `${v.track} · ${v.class}`],
+        [t.reviewLabels.combo, `${v.track}, ${v.class}`],
         [t.reviewLabels.duration, lapDuration],
         [t.labels.startAt, v.startAt],
       ],
@@ -107,12 +107,12 @@ export function Wizard({
         [t.reviewLabels.fuel, fuelUsage],
         [
           t.reviewLabels.energy,
-          `${v.veCapacityPercent} % · ${v.vePerLapPercent} %/v`,
+          `${v.veCapacityPercent} %, ${v.vePerLapPercent} %/v`,
         ],
         [t.labels.reserveLaps, v.reserveLaps],
         [
           t.reviewLabels.tyres,
-          `${v.tyreLifeLaps} vueltas · ${v.degradationSeconds} s/vuelta`,
+          `${v.tyreLifeLaps} vueltas, ${v.degradationSeconds} s/vuelta`,
         ],
       ],
     ],
@@ -121,7 +121,7 @@ export function Wizard({
       2,
       [
         [t.reviewLabels.transit, `${v.pitTransitSeconds} s`],
-        [t.reviewLabels.service, `${v.refuelRate} L/s · ${v.veRate} %/s`],
+        [t.reviewLabels.service, `${v.refuelRate} L/s, ${v.veRate} %/s`],
         [t.reviewLabels.wheels, `${v.tyreServiceSeconds} s`],
         [t.service, v.serviceMode === "parallel" ? t.parallel : t.sequential],
       ],
@@ -166,7 +166,6 @@ export function Wizard({
       </ol>
       <div className="strategy-wizard-body">
         <div className="strategy-wizard-main">
-          <div className="strategy-kicker">{t.stepHeading(step + 1)}</div>
           <h2 key={step} ref={focusTitle} tabIndex={-1}>
             {t.headings[step]}
           </h2>
@@ -271,7 +270,7 @@ export function Wizard({
             rows={[
               [t.labels.track, v.track],
               [t.labels.class, v.class],
-              [t.race, v.name ? `${v.name} · ${v.durationMinutes} min` : ""],
+              [t.race, v.name ? `${v.name}, ${v.durationMinutes} min` : ""],
               [t.reviewLabels.laps, v.raceLaps],
               [
                 t.labels.fuelCapacityLiters,
@@ -279,11 +278,10 @@ export function Wizard({
               ],
               [
                 t.driver,
-                v.driverName ? `${v.driverName} · ${v.basePaceSeconds} s` : "",
+                v.driverName ? `${v.driverName}, ${v.basePaceSeconds} s` : "",
               ],
             ]}
           />
-          <p className="strategy-summary-note">{t.summaryHelp}</p>
         </aside>
       </div>
       <div className="strategy-wizard-foot">
@@ -295,7 +293,6 @@ export function Wizard({
         >
           {t.back}
         </button>
-        <span>{t.step(step + 1)}</span>
         <button
           className="v-button v-button--primary"
           type="submit"

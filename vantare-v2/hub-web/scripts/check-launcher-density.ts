@@ -13,7 +13,7 @@ export async function checkLauncherOrigin(
 ) {
   const viewport = page.viewportSize();
   const results = [];
-  const full = "Importado · origen no verificado";
+  const full = "Importado, origen no verificado";
   try {
     for (const [width, height] of [
       [1280, 800],
@@ -152,7 +152,9 @@ async function checkReorder(page: Page, base: string) {
     .focus();
   await page.keyboard.press("Enter");
   assert.deepEqual(await names(), [before[1], before[0], before[2]]);
-  await page.getByRole("button", { name: "Guardar", exact: true }).waitFor();
+  await page
+    .getByRole("button", { name: "Guardar perfil", exact: true })
+    .waitFor();
 }
 
 /** Sobre el color de cada perfil el texto se sigue leyendo. */

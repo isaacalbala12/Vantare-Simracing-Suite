@@ -1,0 +1,345 @@
+{
+  "host": [
+    {
+      "id": 1,
+      "kind": "response",
+      "result": {
+        "method": "engineer.get",
+        "value": {
+          "keyState": "waiting",
+          "missingVoices": [
+            "it"
+          ],
+          "muted": false,
+          "phrases": [
+            {
+              "family": "spotter",
+              "intent": "spotter.car_left",
+              "text": "Coche a la izquierda"
+            },
+            {
+              "family": "flags",
+              "intent": "flags.yellow",
+              "text": "Bandera amarilla"
+            },
+            {
+              "family": "fuel",
+              "intent": "fuel.low_2l",
+              "text": "Quedan dos litros"
+            },
+            {
+              "family": "pitstops",
+              "intent": "pitstops.engage_limiter",
+              "text": "Activa el limitador de velocidad"
+            },
+            {
+              "family": "laps",
+              "intent": "laps.completed",
+              "text": "Vuelta completada"
+            }
+          ],
+          "revision": "0123456789abcdef",
+          "running": true,
+          "settings": {
+            "enabled": true,
+            "flags": true,
+            "fuel": true,
+            "laps": false,
+            "locale": "es",
+            "muteKey": "f8",
+            "pitstops": true,
+            "spotter": true,
+            "volume": 70
+          },
+          "unreadable": false
+        }
+      }
+    },
+    {
+      "id": 1,
+      "kind": "response",
+      "result": {
+        "method": "engineer.save",
+        "rejected": {
+          "name": "Carrera",
+          "reason": "profile"
+        },
+        "value": {
+          "keyState": "waiting",
+          "missingVoices": [
+            "it"
+          ],
+          "muted": false,
+          "phrases": [
+            {
+              "family": "spotter",
+              "intent": "spotter.car_left",
+              "text": "Coche a la izquierda"
+            },
+            {
+              "family": "flags",
+              "intent": "flags.yellow",
+              "text": "Bandera amarilla"
+            },
+            {
+              "family": "fuel",
+              "intent": "fuel.low_2l",
+              "text": "Quedan dos litros"
+            },
+            {
+              "family": "pitstops",
+              "intent": "pitstops.engage_limiter",
+              "text": "Activa el limitador de velocidad"
+            },
+            {
+              "family": "laps",
+              "intent": "laps.completed",
+              "text": "Vuelta completada"
+            }
+          ],
+          "revision": "0123456789abcdef",
+          "running": true,
+          "settings": {
+            "enabled": true,
+            "flags": true,
+            "fuel": true,
+            "laps": false,
+            "locale": "es",
+            "muteKey": "f8",
+            "pitstops": true,
+            "spotter": true,
+            "volume": 70
+          },
+          "unreadable": false
+        }
+      }
+    },
+    {
+      "id": 1,
+      "kind": "response",
+      "result": {
+        "method": "engineer.preview",
+        "result": "played"
+      }
+    },
+    {
+      "id": 1,
+      "kind": "response",
+      "result": {
+        "method": "engineer.history.list",
+        "races": [
+          {
+            "alerts": 1,
+            "id": "1-1",
+            "incomplete": false,
+            "kind": "race",
+            "startedMs": 1000,
+            "track": "Sebring",
+            "voiced": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": 1,
+      "kind": "response",
+      "result": {
+        "method": "engineer.history.get",
+        "value": {
+          "alerts": [
+            {
+              "clockS": 12,
+              "family": "spotter",
+              "lap": 1,
+              "sound": "voice",
+              "text": "Coche a la derecha"
+            }
+          ],
+          "gaps": [
+            {
+              "fromS": 560,
+              "toS": 700
+            }
+          ],
+          "race": {
+            "alerts": 1,
+            "id": "1-1",
+            "incomplete": false,
+            "kind": "race",
+            "startedMs": 1000,
+            "track": "Sebring",
+            "voiced": 1
+          }
+        }
+      }
+    },
+    {
+      "error": {
+        "current": {
+          "keyState": "waiting",
+          "missingVoices": [
+            "it"
+          ],
+          "muted": false,
+          "phrases": [
+            {
+              "family": "spotter",
+              "intent": "spotter.car_left",
+              "text": "Coche a la izquierda"
+            },
+            {
+              "family": "flags",
+              "intent": "flags.yellow",
+              "text": "Bandera amarilla"
+            },
+            {
+              "family": "fuel",
+              "intent": "fuel.low_2l",
+              "text": "Quedan dos litros"
+            },
+            {
+              "family": "pitstops",
+              "intent": "pitstops.engage_limiter",
+              "text": "Activa el limitador de velocidad"
+            },
+            {
+              "family": "laps",
+              "intent": "laps.completed",
+              "text": "Vuelta completada"
+            }
+          ],
+          "revision": "0123456789abcdef",
+          "running": true,
+          "settings": {
+            "enabled": true,
+            "flags": true,
+            "fuel": true,
+            "laps": false,
+            "locale": "es",
+            "muteKey": "f8",
+            "pitstops": true,
+            "spotter": true,
+            "volume": 70
+          },
+          "unreadable": false
+        },
+        "kind": "engineerConflict"
+      },
+      "id": 1,
+      "kind": "failure"
+    },
+    {
+      "event": {
+        "topic": "engineer",
+        "value": {
+          "keyState": "waiting",
+          "missingVoices": [
+            "it"
+          ],
+          "muted": false,
+          "phrases": [
+            {
+              "family": "spotter",
+              "intent": "spotter.car_left",
+              "text": "Coche a la izquierda"
+            },
+            {
+              "family": "flags",
+              "intent": "flags.yellow",
+              "text": "Bandera amarilla"
+            },
+            {
+              "family": "fuel",
+              "intent": "fuel.low_2l",
+              "text": "Quedan dos litros"
+            },
+            {
+              "family": "pitstops",
+              "intent": "pitstops.engage_limiter",
+              "text": "Activa el limitador de velocidad"
+            },
+            {
+              "family": "laps",
+              "intent": "laps.completed",
+              "text": "Vuelta completada"
+            }
+          ],
+          "revision": "0123456789abcdef",
+          "running": true,
+          "settings": {
+            "enabled": true,
+            "flags": true,
+            "fuel": true,
+            "laps": false,
+            "locale": "es",
+            "muteKey": "f8",
+            "pitstops": true,
+            "spotter": true,
+            "volume": 70
+          },
+          "unreadable": false
+        }
+      },
+      "kind": "event"
+    }
+  ],
+  "ui": [
+    {
+      "id": 1,
+      "kind": "request",
+      "request": {
+        "method": "engineer.get"
+      }
+    },
+    {
+      "id": 1,
+      "kind": "request",
+      "request": {
+        "baseRevision": "0123456789abcdef",
+        "method": "engineer.save",
+        "settings": {
+          "enabled": true,
+          "flags": true,
+          "fuel": true,
+          "laps": false,
+          "locale": "es",
+          "muteKey": "f8",
+          "pitstops": true,
+          "spotter": true,
+          "volume": 70
+        }
+      }
+    },
+    {
+      "id": 1,
+      "kind": "request",
+      "request": {
+        "intent": "spotter.car_left",
+        "method": "engineer.preview"
+      }
+    },
+    {
+      "id": 1,
+      "kind": "request",
+      "request": {
+        "method": "engineer.history.list"
+      }
+    },
+    {
+      "id": 1,
+      "kind": "request",
+      "request": {
+        "id": "1-1",
+        "method": "engineer.history.get"
+      }
+    },
+    {
+      "kind": "subscribe",
+      "topic": "engineer"
+    },
+    {
+      "kind": "unsubscribe",
+      "topic": "engineer"
+    }
+  ]
+}

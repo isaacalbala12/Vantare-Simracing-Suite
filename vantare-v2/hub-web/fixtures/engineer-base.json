@@ -1,0 +1,26 @@
+{
+  "revision": "0123456789abcdef",
+  "unreadable": false,
+  "settings": {
+    "enabled": true,
+    "locale": "es",
+    "volume": 70,
+    "muteKey": "f8",
+    "spotter": true,
+    "flags": true,
+    "fuel": true,
+    "pitstops": true,
+    "laps": false
+  },
+  "running": true,
+  "muted": false,
+  "keyState": "waiting",
+  "missingVoices": ["it"],
+  "phrases": [
+    { "family": "spotter", "intent": "spotter.car_left", "text": "Coche a la izquierda" },
+    { "family": "flags", "intent": "flags.yellow", "text": "Bandera amarilla" },
+    { "family": "fuel", "intent": "fuel.low_2l", "text": "Quedan dos litros" },
+    { "family": "pitstops", "intent": "pitstops.engage_limiter", "text": "Activa el limitador de velocidad" },
+    { "family": "laps", "intent": "laps.completed", "text": "Vuelta completada" }
+  ]
+}

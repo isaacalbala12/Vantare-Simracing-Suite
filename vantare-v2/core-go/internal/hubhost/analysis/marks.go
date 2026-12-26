@@ -69,8 +69,8 @@ type marksRead struct {
 type Marks struct {
 	analysis *Module
 	path     string
-	// Pausa entre grabaciones, cada cuánto se mira la carpeta y cuándo se
-	// reintenta una que falló sin culpa suya (bloqueada, ayudante caído).
+	// Pausa más larga entre grabaciones, cada cuánto se mira la carpeta y cuándo
+	// se reintenta una que falló sin culpa suya (bloqueada, ayudante caído).
 	pause, rescan, retry time.Duration
 
 	entries map[string]entry // nil hasta cargar el archivo
@@ -79,8 +79,9 @@ type Marks struct {
 	nextGo  time.Time
 	nextSee time.Time
 
-	stop context.CancelFunc
-	read chan marksRead // no nil mientras hay una lectura en marcha
+	started time.Time
+	stop    context.CancelFunc
+	read    chan marksRead // no nil mientras hay una lectura en marcha
 
 	// Lo último mandado, y con qué: sin cambios no se vuelve a montar la lista.
 	sent    []byte
@@ -133,7 +134,7 @@ func (m *Marks) Tick(h module.Host) error {
 		select {
 		case out := <-m.read:
 			m.read = nil
-			m.nextGo = now.Add(m.pause)
+			m.nextGo = now.Add(rest(now.Sub(m.started), m.pause))
 			m.store(out, now)
 		default:
 		}
@@ -143,9 +144,16 @@ func (m *Marks) Tick(h module.Host) error {
 			m.nextSee = now.Add(m.rescan)
 			m.scan(now)
 		}
+		m.started = now
 		m.next(owner)
 	}
 	return m.publish(h, false)
+}
+
+// rest es la pausa tras una lectura: cuatro veces lo que tardó, para no pasar de
+// una quinta parte del tiempo leyendo, y como mucho limit.
+func rest(took, limit time.Duration) time.Duration {
+	return min(4*took, limit)
 }
 
 func (m *Marks) load() {

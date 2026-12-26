@@ -335,3 +335,28 @@ func TestMarksSubscribeAlwaysAnswers(t *testing.T) {
 		t.Fatal(err, r.h.sent)
 	}
 }
+
+// Con cientos de grabaciones sin leer, una pausa fija dejaba Inicio sin tu mejor
+// vuelta veinte minutos. Sigue siendo como mucho una quinta parte del tiempo.
+func TestMarksRestInProportionToTheReading(t *testing.T) {
+	for _, c := range []struct{ took, want time.Duration }{
+		{0, 0},
+		{65 * time.Millisecond, 260 * time.Millisecond},
+		{500 * time.Millisecond, 2 * time.Second},
+		{time.Minute, 2 * time.Second},
+	} {
+		if got := rest(c.took, 2*time.Second); got != c.want {
+			t.Errorf("%s: %s, esperaba %s", c.took, got, c.want)
+		}
+	}
+	r := marksSetup(t)
+	r.m.pause = time.Hour
+	for i := range 5 {
+		r.write(fmt.Sprintf("%d.duckdb", i), session(1, "Spa", "GT3", 1000+i, 2, "137500"))
+	}
+	r.settle()
+	if r.reads != 5 {
+		t.Fatalf("lecturas: %d", r.reads)
+	}
+	r.expect("Spa|LMGT3|137500|1004")
+}

@@ -1,14 +1,8 @@
-import { reportSendingAvailable } from "../screens/testing/report-sending";
-import { perMonth, perYear } from "./plan-price";
-
 export const accountText = {
   title: "Cuenta",
   navigationLabel: (letters: string) =>
     letters ? `${letters}, cuenta` : "Cuenta",
   connected: "Cuenta conectada",
-  signedOut: "Sin sesión",
-  privateEmail: "Correo oculto por privacidad",
-  sessionHelp: "Tu sesión de Vantare",
   active: "Acceso verificado · activo",
   testerAccess: "Tester · acceso gratuito durante la beta",
   testerTitle: "Tester",
@@ -16,7 +10,6 @@ export const accountText = {
   verified: "Acceso verificado",
   unverified: "Acceso sin verificar",
   photo: "Cambiar foto",
-  refreshPhoto: "Actualizar foto",
   check: "Comprobar acceso",
   checking: "Comprobando…",
   logout: "Cerrar sesión",
@@ -25,42 +18,20 @@ export const accountText = {
   waiting: "Esperando…",
   checkoutNotice: "Se abrirá tu navegador en la página de pago de Polar",
   purchaseWaiting: "Ya hay una compra en espera de comprobación.",
-  foundersOwned: "Tu cuenta ya tiene Founders; no necesitas otra compra.",
   notConfigured: "El acceso no está configurado en esta versión.",
-  buySignedOut: "Inicia sesión para comprar",
   busy: "Operación en curso",
   beta: "Acceso beta",
   betaHelp: "La sesión valida tu acceso; no muestra ni copia claves privadas.",
   betaHelpTester:
     "Como tester, usas Vantare gratis durante la beta. No tienes que comprar nada.",
-  contribution: "Informes",
-  contributionTester: "Informes y cuestionarios",
-  contributionHelp: reportSendingAvailable
-    ? "Con el acceso verificado, puedes escribir y enviar informes en la sección Informes."
-    : "Con el acceso verificado, puedes escribir un borrador en la sección Informes. El envío de informes todavía no está disponible.",
-  contributionHelpTester: reportSendingAvailable
-    ? "En Testing Center puedes responder cuestionarios y enviar informes."
-    : "En Testing Center puedes responder cuestionarios y escribir un borrador de informe. El envío de informes todavía no está disponible.",
   modules: "Módulos",
-  modulesHelp:
-    "Acceso gratuito durante la beta. Estrategia e Ingeniero estarán disponibles próximamente.",
-  modulesHelpTester:
-    "Gratis durante la beta. Análisis y Estrategia están en pruebas: actívalos en Ajustes › Privacidad › Funciones en pruebas. Ingeniero llegará más adelante.",
   included: "Incluido",
   soon: "Próximamente",
-  inTesting: "En pruebas",
   news: "Novedades de la beta",
-  newsFailed: "No se pudieron cargar las novedades. Vuelve a intentarlo.",
-  newsLoading: "Cargando novedades…",
-  noNews: "Sin notas publicadas para este canal",
   failed: "No se pudo cargar la cuenta.",
   reload: "Volver a cargar",
-  sessionTitle: "Estado de la cuenta",
   state: "Estado",
   reauthenticate: "Vuelve a iniciar sesión",
-  sessionConnected: "Conectada",
-  accessKind: "Tipo de acceso",
-  testerKind: "Tester, gratis durante la beta",
   validUntil: "Válido hasta",
   renewsOnline: "Se renueva solo cuando el Hub tiene conexión.",
   // El host ya eligió `status`; la pantalla solo escribe la fecha.
@@ -69,29 +40,11 @@ export const accountText = {
   grace: (time: string) =>
     `Estás en carrera: el acceso sigue hasta que acabe la sesión, como mucho hasta las ${time}.`,
   channel: "Canal",
-  devices: "Dispositivos",
-  device: "Este dispositivo",
-  deviceVerified: "Acceso verificado en este equipo",
-  deviceUnverified: "Acceso sin verificar",
-  deviceHelp:
-    "Restablecer libera la activación de este equipo (una vez cada 24 h). La lista de otros dispositivos no está disponible aquí.",
   reset: "Restablecer dispositivo",
-  resetSignIn: "Inicia sesión para restablecer este dispositivo.",
-  resetConfirm: "Restablecer",
   cancel: "Cancelar",
-  resetDescription:
-    "Restablecer libera la activación de este equipo y solo se puede hacer una vez cada 24 h. ¿Quieres continuar?",
   mail: "Avisos por email",
-  mailSoon: "Preferencias de email · Próximamente",
   data: "Tus datos",
-  dataSoon:
-    "Perfiles y ajustes locales. Exportación y borrado de cuenta · Próximamente",
-  stopPurchase: "Dejar de comprobar",
-  pc: "PC",
-  demoDisabled: "Datos de demostración; acciones deshabilitadas",
   // Fuente: docs/vantare-program/product-contract.md:81,102,170 y native/hub/src/services/view/founders.rs:26,151-152.
-  monthly: `Pro · ${perMonth("5,99 €")}`,
-  annual: `Pro · ${perYear("59,99 €")}`,
 } as const;
 // Ms Unix del host, en la zona del equipo; `timeZone` solo lo fijan los tests.
 export const licenseDate = (ms: number, timeZone?: string) =>
@@ -102,33 +55,6 @@ export const licenseDate = (ms: number, timeZone?: string) =>
   }).format(ms);
 export const licenseTime = (ms: number, timeZone?: string) =>
   new Intl.DateTimeFormat("es-ES", { timeStyle: "short", timeZone }).format(ms);
-export const accountModules = {
-  studio: {
-    title: "Editor de overlays",
-    description: "Editor de diseños y widgets",
-    icon: "v-studio",
-  },
-  launcher: {
-    title: "Lanzador",
-    description: "Perfiles y aplicaciones",
-    icon: "v-launch",
-  },
-  calendar: {
-    title: "Carreras y recordatorios",
-    description: "Horario y recordatorios para testers",
-    icon: "v-calendar",
-  },
-  strategy: {
-    title: "Estrategia",
-    description: "Plan de paradas y combustible",
-    icon: "v-strategy",
-  },
-  engineer: {
-    title: "Ingeniero",
-    description: "Ingeniero de radio con voz",
-    icon: "v-engineer",
-  },
-} as const;
 // Precios y copia: native/hub/src/services/view/founders.rs; catálogo futuro en el contrato.
 export const foundersCopy = {
   ES: {

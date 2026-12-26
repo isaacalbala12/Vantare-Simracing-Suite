@@ -72,10 +72,6 @@
   padding-inline: 12px 10px;
   font-size: 13.5px;
 }
-.v-studio-track-group .v-field-label {
-  font-size: 13px;
-  color: var(--text-2);
-}
 .v-studio-track-sessions {
   border: 0;
   padding: 0;

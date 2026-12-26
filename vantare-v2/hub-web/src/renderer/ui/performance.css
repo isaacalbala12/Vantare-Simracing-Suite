@@ -1,43 +1,7 @@
-.v-performance {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  overflow: hidden;
-  padding-bottom: 14px;
-}
-.v-performance-card,
 .v-performance-level {
   border: 1px solid var(--line-1);
   border-radius: 10px;
   background: var(--surface-1);
-}
-.v-performance-card {
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.v-performance-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-.v-performance-header h2 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0;
-  font: 600 15px / 15px var(--font-sans);
-}
-.v-performance-header h2 svg {
-  width: 16px;
-  height: 16px;
-  color: var(--text-3);
-}
-.v-performance-header > span {
-  font: 400 12px / 18px var(--font-sans);
-  color: var(--text-3);
 }
 .v-performance-levels {
   display: grid;
@@ -108,35 +72,6 @@
   cursor: default;
   opacity: 0.45;
 }
-.v-frequency-table {
-  width: 100%;
-  table-layout: fixed;
-  border-collapse: collapse;
-  border: 0;
-}
-.v-frequency-table th,
-.v-frequency-table td {
-  padding: 8px;
-  height: 48px;
-  border: 0;
-  background: transparent;
-  text-align: center;
-  font: 500 12px / 18px var(--font-sans);
-  color: var(--text-1);
-}
-.v-frequency-table th[scope="row"] {
-  text-align: left;
-  font-weight: 600;
-  color: var(--text-2);
-}
-.v-frequency-table [data-current] {
-  background: color-mix(in srgb, var(--accent-bright) 8%, transparent);
-}
-.v-performance-note {
-  margin: 0;
-  color: var(--text-3);
-  font: 400 12px / 18px var(--font-sans);
-}
 
 @media (max-height: 819px) {
   .v-performance-levels {
@@ -151,29 +86,11 @@
     gap: 4px;
   }
   .v-performance-cadence,
-  .v-performance-custom small,
-  .v-performance-table-card {
+  .v-performance-custom small {
     display: none;
   }
 }
 
 /* orbit::meta uses its font size as line height and tracks characters. */
-.v-performance .v-performance-level-title > span {
-  line-height: 16px;
-}
-.v-performance .v-frequency-table [data-current] {
-  background: color-mix(in srgb, var(--accent-bright) 7.843137%, transparent);
-}
 
 /* GPUI settings/view.rs:1174 keeps current cadences when the table is omitted. */
-.v-performance-compact-summary {
-  display: none;
-  margin: 0;
-  color: var(--text-2);
-  font: 400 12px / 18px var(--font-sans);
-}
-@media (max-height: 819px) {
-  .v-performance-compact-summary {
-    display: block;
-  }
-}

@@ -168,18 +168,6 @@
   line-height: 17px;
   color: var(--text-3);
 }
-.v-calendar-alerts-help {
-  font-size: 12px;
-  line-height: 17px;
-  color: var(--text-caption);
-}
-.v-calendar-alerts-help b {
-  font-weight: 700;
-  color: var(--text-2);
-}
-.v-calendar-alerts-help p {
-  margin: 2px 0 0;
-}
 .v-calendar-alerts-preview {
   flex: none;
   padding: 18px;

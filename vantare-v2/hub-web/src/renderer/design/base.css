@@ -15,14 +15,6 @@ body {
   font-variant-numeric: tabular-nums;
   font-kerning: normal;
 }
-.v-app-header {
-  height: var(--topbar-h);
-  padding-inline: var(--space-9);
-  display: flex;
-  align-items: center;
-  background: var(--bg-sidebar);
-  -webkit-app-region: drag;
-}
 main {
   padding: var(--space-9);
 }

@@ -20,7 +20,7 @@ func TestDefaultsCoverEveryKindAndMatchNative(t *testing.T) {
 	}
 	want, err := os.ReadFile("../../../../native/hub-host/data/widget-defaults.json")
 	if err != nil {
-		t.Skip("native retirado")
+		t.Fatal(err)
 	}
 	if !bytes.Equal(bytes.ReplaceAll(want, []byte("\r"), nil), bytes.ReplaceAll(defaultsJSON, []byte("\r"), nil)) {
 		t.Fatal("widget-defaults.json distinto")

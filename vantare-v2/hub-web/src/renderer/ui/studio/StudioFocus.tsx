@@ -157,14 +157,13 @@ export function StudioFocus() {
                 hidden={state.canvasMode}
                 inert={state.canvasMode || undefined}
               >
-                {selected &&
-                  (view.state === "protected" ? (
-                    <ReadonlyStudio>
-                      <StudioInspector item={selected} readOnly />
-                    </ReadonlyStudio>
-                  ) : (
-                    <StudioInspector item={selected} />
-                  ))}
+                {view.state === "protected" ? (
+                  <ReadonlyStudio>
+                    <StudioInspector item={selected} readOnly />
+                  </ReadonlyStudio>
+                ) : (
+                  <StudioInspector item={selected} />
+                )}
               </div>
             )}
           </div>

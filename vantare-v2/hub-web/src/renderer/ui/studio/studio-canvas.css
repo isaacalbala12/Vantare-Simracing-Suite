@@ -38,9 +38,6 @@
 .v-studio-view-switch [aria-pressed="true"] {
   font-weight: 600;
 }
-.v-studio-view-switch :where([aria-pressed="true"]) .v-icon {
-  color: var(--accent-bright);
-}
 .v-focus-strip footer button {
   color: var(--text-1);
   text-decoration: underline;
@@ -303,10 +300,6 @@
   font: 12px var(--font-sans);
   min-inline-size: 40px;
   text-align: center;
-}
-.v-studio-canvas-zoom .v-icon-button {
-  inline-size: 30px;
-  padding: 0;
 }
 .v-canvas-grow {
   flex: 1;

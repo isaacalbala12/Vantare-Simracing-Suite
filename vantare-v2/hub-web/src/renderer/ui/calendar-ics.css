@@ -120,10 +120,6 @@
 .v-calendar-ics-alarm {
   margin-top: 12px;
 }
-.v-calendar-ics-subscription {
-  margin-bottom: 8px;
-  opacity: 0.7;
-}
 .v-calendar-ics-file-dot {
   flex: none;
   display: flex;

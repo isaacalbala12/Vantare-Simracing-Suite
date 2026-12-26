@@ -37,7 +37,7 @@ func TestCorpus(t *testing.T) {
 func TestEmbeddedNewsMatchNative(t *testing.T) {
 	want, err := os.ReadFile("../../../../native/resources/customer-news.json")
 	if err != nil {
-		t.Skip("native retirado")
+		t.Fatal(err)
 	}
 	if !bytes.Equal(bytes.ReplaceAll(want, []byte("\r"), nil), bytes.ReplaceAll(customerNews, []byte("\r"), nil)) {
 		t.Fatal("customer-news.json distinto")

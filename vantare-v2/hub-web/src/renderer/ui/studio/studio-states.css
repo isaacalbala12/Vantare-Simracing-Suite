@@ -78,20 +78,6 @@
 .v-studio-empty-stage > * {
   position: relative;
 }
-.v-studio-empty-ring {
-  width: 64px;
-  height: 64px;
-  border-radius: var(--radius-pill);
-  display: grid;
-  place-items: center;
-  background: var(--accent-tint);
-  color: var(--accent-bright);
-  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
-}
-.v-studio-empty-ring svg {
-  width: 28px;
-  height: 28px;
-}
 .v-studio-empty-stage h2 {
   font-size: var(--h-title);
   font-weight: 650;
@@ -271,9 +257,6 @@
 .v-studio-focus-layout[data-state="loading"] .v-studio-list > .v-skeleton {
   height: 56px;
   flex: none;
-}
-.v-studio-temporary[aria-busy="true"] > .v-studio-inspector-fields {
-  opacity: 0.7;
 }
 
 .v-studio-unavailable {

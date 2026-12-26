@@ -788,8 +788,7 @@ textarea.v-input:read-only {
   }
 }
 
-.v-sr-only,
-.v-settings-search label {
+.v-sr-only {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -803,28 +802,6 @@ textarea.v-input:read-only {
 
 /* The title block must shrink with the header so the subtitle clips inside it
    instead of painting under the search field. */
-
-.v-settings-search {
-  width: 300px;
-  flex: none;
-}
-.v-settings-search .v-input {
-  width: 100%;
-  height: 39px;
-  min-height: 39px;
-}
-.v-settings-search .v-field {
-  gap: 0;
-}
-
-.v-settings-search .v-field {
-  flex: 1;
-  min-width: 0;
-  width: 100%;
-}
-.v-settings-search .v-search {
-  width: 100%;
-}
 
 /* Native Settings groups: captions sit outside an unpadded card. */
 .v-setting-group-title {
@@ -1256,15 +1233,6 @@ textarea.v-input:read-only {
   .v-preview-spinner {
     animation-duration: 2.4s;
   }
-}
-.v-step-save-photo {
-  display: none;
-}
-.v-focus-column:has(.v-preview-stage[data-photo="true"]) .v-step-save-drawing {
-  display: none;
-}
-.v-focus-column:has(.v-preview-stage[data-photo="true"]) .v-step-save-photo {
-  display: inline;
 }
 
 .v-preview-stage > header {

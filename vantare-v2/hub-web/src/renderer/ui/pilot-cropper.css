@@ -66,11 +66,6 @@
 .v-pilot-crop-actions > .v-pilot-crop-confirm {
   margin-top: auto;
 }
-.v-pilot-photo-card {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
 
 .v-pilot-crop-veil {
   position: absolute;

@@ -162,57 +162,6 @@ export function ProfileCardActions({
     </Menu.Root>
   );
 }
-export function RemoveProfileDialog({
-  name,
-  duplicate = false,
-  pending,
-  onCancel,
-  onConfirm,
-}: {
-  name?: string;
-  duplicate?: boolean;
-  pending: boolean;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  const cancel = useRef<HTMLButtonElement>(null);
-  return (
-    <Dialog.Root
-      open={name !== undefined}
-      disablePointerDismissal
-      onOpenChange={(open) => {
-        if (!open && !pending) onCancel();
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Backdrop className="v-backdrop" />
-        <Dialog.Popup className="v-launcher-removal" initialFocus={cancel}>
-          <Dialog.Title>
-            {duplicate ? text.duplicateTitle : text.removeTitle}
-          </Dialog.Title>
-          <Dialog.Description>
-            {duplicate
-              ? text.duplicateMessage(name ?? "")
-              : text.removeMessage(name ?? "")}
-          </Dialog.Description>
-          <div className="v-launcher-actions">
-            <Button ref={cancel} disabled={pending} onClick={onCancel}>
-              {text.cancel}
-            </Button>
-            <Button
-              variant={duplicate ? "primary" : "danger"}
-              busy={pending}
-              onClick={onConfirm}
-            >
-              {duplicate ? text.duplicate : text.remove}
-            </Button>
-          </div>
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
-}
-
 export function ProfileActionFeedback({
   conflict,
   canRetry,

@@ -339,16 +339,6 @@
 .v-studio-temporary[hidden] {
   display: none;
 }
-.v-focus-empty {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 16px;
-  padding: 40px;
-  color: var(--h-text-2);
-}
 /* A la derecha si cabe; si no, debajo. */
 @container studio-focus (min-width: 720px) {
   .v-studio-work {

@@ -997,6 +997,8 @@
 /* «Antes de salir»: las dos filas en paralelo, para no quitar sitio a la tabla */
 .strategy-before {
   flex: none;
+  /* la sombra de la tarjeta no se corta contra el borde de la pantalla */
+  padding-bottom: 4px;
 }
 .strategy-before .h-apartado-card {
   display: flex;

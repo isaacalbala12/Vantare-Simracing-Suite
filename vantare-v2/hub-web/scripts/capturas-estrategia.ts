@@ -38,6 +38,8 @@ const compare = (title: RegExp) => async (page: Page) => {
 const states: Record<string, [string, ((page: Page) => Promise<void>)?]> = {
   "plan-calculado": ["plannedFuji"],
   "plan-aceptado": ["acceptedFuji"],
+  // sin «Llego o no llego» en ningún diseño (se quita de la respuesta)
+  "plan-aceptado-sin-overlay": ["acceptedFuji"],
   "plan-desactualizado": ["acceptedFujiStale"],
   "plan-no-llega": ["acceptedFujiUnreachable"],
   "plan-distinto": ["acceptedFujiNew"],
@@ -167,22 +169,34 @@ async function shoot(
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const failures = collectPageFailures(page);
-  await page.addInitScript((scheme) => {
-    const post = MessagePort.prototype.postMessage;
-    MessagePort.prototype.postMessage = function (
-      message: HostToUi | UiToHost,
-      transfer?: StructuredSerializeOptions | Transferable[],
-    ) {
-      if (message?.kind === "hello" && "theme" in message)
-        message = { ...message, theme: { ...message.theme, scheme } };
-      if (
-        message?.kind === "response" &&
-        message.result.method === "settings.get"
-      )
-        message.result.value.appearance.scheme = scheme;
-      Reflect.apply(post, this, [message, transfer]);
-    };
-  }, scheme);
+  await page.addInitScript(
+    ({ scheme, noOverlay }) => {
+      const post = MessagePort.prototype.postMessage;
+      MessagePort.prototype.postMessage = function (
+        message: HostToUi | UiToHost,
+        transfer?: StructuredSerializeOptions | Transferable[],
+      ) {
+        if (message?.kind === "hello" && "theme" in message)
+          message = { ...message, theme: { ...message.theme, scheme } };
+        if (
+          message?.kind === "response" &&
+          message.result.method === "settings.get"
+        )
+          message.result.value.appearance.scheme = scheme;
+        if (
+          noOverlay &&
+          message?.kind === "response" &&
+          message.result.method === "studio.get"
+        )
+          message.result.value.instances =
+            message.result.value.instances.filter(
+              (item) => item.kind !== "fuel-strategy",
+            );
+        Reflect.apply(post, this, [message, transfer]);
+      };
+    },
+    { scheme, noOverlay: state.endsWith("sin-overlay") },
+  );
   try {
     const [scene, act] = states[state];
     await page.goto(`${base}?escena=strategy-${scene}`);

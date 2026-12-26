@@ -126,9 +126,8 @@ type Local struct {
 	save          func(data []byte) error
 	published     []byte
 	last          report // de lo que salió published: igual, no se vuelve a montar
-	clips         string
+	packs         Packs
 	scanAt        time.Time
-	stamps        []stamp
 	status        ipc.EngineerStatus
 	settingsError string
 	publishError  string
@@ -147,15 +146,12 @@ type report struct {
 
 // NewLocal usa settings mientras no exista el documento.
 func NewLocal(path string, settings ipc.EngineerSettings2, clips string) *Local {
-	assets := map[string]bool{}
-	for _, code := range localeCodes {
-		assets[code] = false
-	}
+	packs := NewPacks(clips)
 	l := &Local{
 		document: settingsDocument{path: path, settings: settings},
 		path:     filepath.Join(filepath.Dir(path), "engineer-status.json"),
-		clips:    clips,
-		status: ipc.EngineerStatus{Version: 1, Active: true, PID: uint32(os.Getpid()), Settings: settings, Assets: assets,
+		packs:    packs,
+		status: ipc.EngineerStatus{Version: 1, Active: true, PID: uint32(os.Getpid()), Settings: settings, Assets: packs.Complete,
 			Mute: ipc.EngineerMute{State: ipc.MuteKeyNone}},
 	}
 	l.save = func(data []byte) error {
@@ -208,7 +204,7 @@ func (l *Local) Poll(radio *Radio, output io.Writer) error {
 		}
 	}
 	if l.scanAt.IsZero() || now.Sub(l.scanAt) >= time.Second {
-		l.scan()
+		l.packs.Scan()
 		l.scanAt = now
 	}
 	return nil
@@ -241,13 +237,28 @@ func (l *Local) answer(radio *Radio, r request, granted bool, now time.Duration,
 	l.status.Request = &ipc.EngineerAnswer{ID: r.ID, Result: result}
 }
 
-// scan valida los packs solo cuando cambian sus archivos, no cada segundo en pista.
-func (l *Local) scan() {
+// Packs dice qué idiomas tienen su voz completa en una carpeta de clips.
+type Packs struct {
+	clips    string
+	stamps   []stamp
+	Complete map[string]bool // por código de idioma, con los cuatro
+}
+
+func NewPacks(clips string) Packs {
+	complete := map[string]bool{}
+	for _, code := range localeCodes {
+		complete[code] = false
+	}
+	return Packs{clips: clips, Complete: complete}
+}
+
+// Scan valida los packs solo cuando cambian sus archivos, no cada segundo en pista.
+func (p *Packs) Scan() {
 	var stamps []stamp
-	if l.clips != "" {
+	if p.clips != "" {
 		// Listar las carpetas son cinco llamadas; preguntar por cada archivo, 170.
 		for _, dir := range append([]string{"."}, localeCodes[:]...) {
-			entries, _ := os.ReadDir(filepath.Join(l.clips, dir)) // sin carpeta no hay clips
+			entries, _ := os.ReadDir(filepath.Join(p.clips, dir)) // sin carpeta no hay clips
 			for _, entry := range entries {
 				if info, err := entry.Info(); err == nil && !info.IsDir() {
 					stamps = append(stamps, stamp{dir, info.Name(), info.ModTime(), info.Size()})
@@ -255,13 +266,13 @@ func (l *Local) scan() {
 			}
 		}
 	}
-	if slices.Equal(l.stamps, stamps) {
+	if slices.Equal(p.stamps, stamps) {
 		return
 	}
-	l.stamps = stamps
+	p.stamps = stamps
 	for locale, code := range localeCodes {
-		l.status.Assets[code] = l.clips != "" && !slices.ContainsFunc(Intents, func(intent Intent) bool {
-			_, _, _, err := resolveClip(l.clips, Locale(locale), intent, mp3Duration)
+		p.Complete[code] = p.clips != "" && !slices.ContainsFunc(Intents, func(intent Intent) bool {
+			_, _, _, err := resolveClip(p.clips, Locale(locale), intent, mp3Duration)
 			return err != nil
 		})
 	}

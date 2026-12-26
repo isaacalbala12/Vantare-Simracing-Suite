@@ -69,6 +69,27 @@ type worker struct {
 	done    chan error
 }
 
+// switchOn guarda los ajustes de quien lo ha encendido.
+func switchOn(t *testing.T) {
+	t.Helper()
+	root, err := ipc.RootFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := engineer.DefaultSettings()
+	settings.Enabled = true
+	data, err := jsonx.Marshal(settings)
+	if err == nil {
+		err = os.MkdirAll(root.Native(), 0o700)
+	}
+	if err == nil {
+		err = os.WriteFile(ipc.EngineerSettings2Path(root.Engineer()), data, 0o600)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func lapPhoto(sequence uint64, laps uint32) *domain.Snapshot {
 	s := &domain.Snapshot{Epoch: 1, Sequence: sequence}
 	s.State.SourceState = domain.SourceStateLive
@@ -77,8 +98,17 @@ func lapPhoto(sequence uint64, laps uint32) *domain.Snapshot {
 	return s
 }
 
-// startWorker publica con accept y arranca el consumidor esperando coreImage.
+// startWorker publica con accept y arranca el consumidor, ya encendido,
+// esperando coreImage.
 func startWorker(t *testing.T, coreImage string, accept func(pipe.Peer) bool) *worker {
+	t.Helper()
+	t.Setenv("VANTARE_NATIVE_DATA_ROOT", t.TempDir())
+	switchOn(t)
+	return workerWithSettings(t, coreImage, accept)
+}
+
+// workerWithSettings lo arranca con los ajustes que haya en la raíz de datos.
+func workerWithSettings(t *testing.T, coreImage string, accept func(pipe.Peer) bool) *worker {
 	t.Helper()
 	name := fmt.Sprintf("vantare-test-pipe-%d-%s", os.Getpid(), rand.Text())
 	host, err := flows.StartEventHost(flows.EventPipeName(name), 1, "", accept)
@@ -88,7 +118,6 @@ func startWorker(t *testing.T, coreImage string, accept func(pipe.Peer) bool) *w
 	w := &worker{t: t, host: host, journal: flows.NewJournal(host.Base()), done: make(chan error, 1),
 		cursor: filepath.Join(t.TempDir(), "cursor.json")}
 	w.publish(0)
-	t.Setenv("VANTARE_NATIVE_DATA_ROOT", t.TempDir())
 	input, stdin := io.Pipe()
 	w.stdin = stdin
 	go func() {
@@ -312,6 +341,36 @@ func TestPipeModeStopsTheRadioWhenRevoked(t *testing.T) {
 	if strings.Contains(after, `{"version":"vantare.radio.status.v1","clear":true}`) {
 		t.Fatal("la radio siguió tras revocar", w.out.String())
 	}
+}
+
+// Sin ajustes, o con el v1 que nacía encendido, no dice nada aunque haya derecho.
+func TestPipeModeIsSilentUntilSomeoneSwitchesItOn(t *testing.T) {
+	f := &fakeRights{answered: true}
+	f.granted.Store(true)
+	grant(t, f)
+	t.Setenv("VANTARE_NATIVE_DATA_ROOT", t.TempDir())
+	root, err := ipc.RootFromEnv()
+	if err == nil {
+		err = os.MkdirAll(root.Native(), 0o700)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(root.Engineer(), []byte(`{"version":1,"enabled":true,"locale":"es","voice":true,"families":{"fuel":true,"flags":true,"pitstops":true,"laps":true}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w := workerWithSettings(t, self(t), own)
+	w.confirmed()
+	w.publish(1)
+	eventually(t, "hecho sin procesar", func() bool { return strings.Contains(w.out.String(), handled) })
+	time.Sleep(3 * poll)
+	if strings.Contains(w.out.String(), message) {
+		t.Fatal("habló sin que nadie lo encendiera", w.out.String())
+	}
+	switchOn(t)
+	time.Sleep(3 * poll)
+	w.publish(2)
+	eventually(t, "encendido no habla", func() bool { return strings.Contains(w.out.String(), spoken) })
 }
 
 // El buzón llega al bucle de verdad y se contesta en el estado. Sin concesión no

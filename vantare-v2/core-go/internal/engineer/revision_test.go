@@ -38,7 +38,7 @@ func TestPreviewSurvivesPhotosWithoutTheGame(t *testing.T) {
 // Fuera de pista la tecla es del resto de programas.
 func TestMuteKeyIsHeldOnlyWithTheGame(t *testing.T) {
 	r := radio(t, LocaleEs, "fixture")
-	local := NewLocal(filepath.Join(t.TempDir(), "engineer.json"), DefaultSettings(), "")
+	local := NewLocal(filepath.Join(t.TempDir(), "engineer.json"), switchedOn(), "")
 	keys := &fakeKeyboard{}
 	local.mute.keys = keys
 	configure(t, r, func(c *ipc.EngineerSettings2) { c.MuteKey = "f5" })

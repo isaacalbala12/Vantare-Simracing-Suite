@@ -159,6 +159,7 @@ func execute(args []string, stdin io.Reader, stdout, stderr io.Writer, stop chan
 	}
 	seed := engineer.DefaultSettings()
 	seed.Locale = o.locale.Code()
+	seed.Enabled = o.stream // el banco se pide a mano; el producto espera a sus ajustes
 	// El banco solo suena si se le dan clips: no toca la caché del producto.
 	if o.stream && o.clips == "" {
 		seed.Volume = 0

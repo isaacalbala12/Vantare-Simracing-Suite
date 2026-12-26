@@ -14,6 +14,8 @@ pub enum Request {
         settings: crate::engineer::EngineerPrefs,
         base_revision: String,
     },
+    #[serde(rename = "engineer.restart")]
+    EngineerRestart {},
     #[serde(rename = "engineer.preview")]
     EngineerPreview { intent: String },
     #[serde(rename = "engineer.history.list")]
@@ -33,6 +35,10 @@ pub enum Reply {
     EngineerSave {
         value: crate::engineer::EngineerView,
         rejected: Option<crate::engineer::EngineerKeyRejection>,
+    },
+    #[serde(rename = "engineer.restart")]
+    EngineerRestart {
+        value: crate::engineer::EngineerView,
     },
     #[serde(rename = "engineer.preview")]
     EngineerPreview {

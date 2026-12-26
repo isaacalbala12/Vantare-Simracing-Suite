@@ -143,17 +143,11 @@ func runHelper(role string, args, all []string) {
 			os.Exit(127)
 		}
 		config.Installation = args[0]
+		wiring.EngineerAllowed = accessFile()
 		os.Exit(result(wiring.Run(config)))
 	case "launcher":
 		wiring := Wiring{Version: "0.0.0", Channel: "test", StartResident: StartResident}
-		if access := os.Getenv(accessEnv); access != "" {
-			wiring.EngineerAllowed = func(string, string) (func() bool, error) {
-				return func() bool {
-					raw, err := os.ReadFile(access)
-					return err == nil && string(raw) == "allow"
-				}, nil
-			}
-		}
+		wiring.EngineerAllowed = accessFile()
 		os.Exit(wiring.Execute(args))
 	case "ctrl-break":
 		pid, _ := strconv.Atoi(args[0])
@@ -169,6 +163,20 @@ func runHelper(role string, args, all []string) {
 		os.Exit(0)
 	}
 	os.Exit(105)
+}
+
+// accessFile es el derecho del Engineer que escribe la prueba; nil sin él.
+func accessFile() func(string, string) (func() bool, error) {
+	access := os.Getenv(accessEnv)
+	if access == "" {
+		return nil
+	}
+	return func(string, string) (func() bool, error) {
+		return func() bool {
+			raw, err := os.ReadFile(access)
+			return err == nil && string(raw) == "allow"
+		}, nil
+	}
 }
 
 func startOwn(role string, args ...string) int {

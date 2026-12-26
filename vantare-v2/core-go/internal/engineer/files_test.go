@@ -184,7 +184,7 @@ func TestSettingsPollKeepsLastValid(t *testing.T) {
 	factory := ipc.DefaultEngineerSettings()
 	factory.Voice = true
 	changed := factory
-	changed.Enabled = false
+	changed.Locale = "en"
 	check(t, os.WriteFile(path, settingsJSON(t, factory), 0o600))
 	check(t, d.poll(now))
 	stamp := modified(path)
@@ -194,7 +194,7 @@ func TestSettingsPollKeepsLastValid(t *testing.T) {
 	}
 	write(settingsJSON(t, changed))
 	check(t, d.poll(now.Add(999*ms)))
-	if !d.settings.Enabled {
+	if d.settings.Locale != "es" {
 		t.Fatal("releyó antes de 1 s sin cambio de mtime")
 	}
 	check(t, d.poll(now.Add(time.Second)))
@@ -231,7 +231,7 @@ func TestStatusReportWritesOnlyOnChange(t *testing.T) {
 	clips := filepath.Join(root, "clips")
 	check(t, os.Mkdir(clips, 0o700))
 	r := radio(t, LocaleEs, clips)
-	seed := DefaultSettings()
+	seed := switchedOn()
 	seed.Volume = 100
 	local := NewLocal(filepath.Join(root, "engineer.json"), seed, clips)
 	var out bytes.Buffer

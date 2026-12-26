@@ -41,7 +41,7 @@ func BenchmarkCycle(b *testing.B) {
 	b.Run("packs", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			l.scan()
+			l.packs.Scan()
 		}
 	})
 }

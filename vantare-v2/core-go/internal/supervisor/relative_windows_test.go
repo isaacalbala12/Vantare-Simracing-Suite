@@ -20,7 +20,7 @@ const (
 	relativeMode = "VANTARE_TEST_RELATIVE"
 )
 
-var optionalExes = map[string]string{relativeExe: "relative", motorExe: "motor"}
+var optionalExes = map[string]string{relativeExe: "relative", motorExe: "motor", engineerExe: "engineer"}
 
 // optionals: cada opcional, el entorno que lo enciende y su nombre en el registro.
 var optionals = []struct{ exe, name, env, service string }{

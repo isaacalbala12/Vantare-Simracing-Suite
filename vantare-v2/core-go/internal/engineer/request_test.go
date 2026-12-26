@@ -28,7 +28,7 @@ func TestRequestsPlayOnceOrSayWhy(t *testing.T) {
 	r := radio(t, LocaleEs, "fixture")
 	voice := &countedVoice{}
 	r.voice = voice
-	local := NewLocal(filepath.Join(root, "engineer.json"), DefaultSettings(), "")
+	local := NewLocal(filepath.Join(root, "engineer.json"), switchedOn(), "")
 	wall := time.Now()
 	ask := func(id, intent string, age time.Duration, granted bool) ipc.PreviewResult {
 		t.Helper()

@@ -135,7 +135,11 @@ lectura ni resuelve una ACL, sesión o nivel de integridad incompatibles.
 La autenticación por SID/PID/imagen de `ipc` sigue sin cambios.
 
 Hub figura en Inicio; Runtime está oculto y se activa por AUMID con argumentos
-explícitos. No añadir `--live` implícito, replay ficticio ni Engineer automático.
+explícitos. No añadir `--live` implícito ni replay ficticio.
+El Ingeniero viene apagado: el supervisor solo lo arranca en el producto
+instalado si `Vantare/native/engineer-2.json` dice `"enabled": true` y hay
+derecho, y lo para en cuanto falta una de las dos cosas. `vantare-engineer.exe`
+ya va en `bin`; el paquete no lleva voces y sin ellas los avisos quedan escritos.
 Hub debe conservar el flujo de producto aprobado para entrar a carrera.
 
 ## Verificación reproducible

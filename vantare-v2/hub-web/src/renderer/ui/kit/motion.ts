@@ -19,23 +19,27 @@ export function useRowDrag(
   onMove: (from: number, to: number) => void,
 ) {
   const [drag, setDrag] = useState<{ from: number; to: number }>();
+  const over = (event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    const box = event.currentTarget.getBoundingClientRect();
+    const count = event.currentTarget.children.length;
+    if (!drag || !box.height || !count) return;
+    const to = Math.max(
+      0,
+      Math.min(
+        count - 1,
+        Math.floor((event.clientY - box.top) / (box.height / count)),
+      ),
+    );
+    if (to !== drag.to) setDrag({ ...drag, to });
+  };
   return {
     start: (from: number) => () => setDrag({ from, to: from }),
     list: {
-      onDragOver: (event: DragEvent<HTMLElement>) => {
-        event.preventDefault();
-        const box = event.currentTarget.getBoundingClientRect();
-        const count = event.currentTarget.children.length;
-        if (!drag || !box.height || !count) return;
-        const to = Math.max(
-          0,
-          Math.min(
-            count - 1,
-            Math.floor((event.clientY - box.top) / (box.height / count)),
-          ),
-        );
-        if (to !== drag.to) setDrag({ ...drag, to });
-      },
+      // Al apartarse una fila cambia lo que hay bajo el puntero: eso llega como
+      // «entrar», y sin aceptarlo soltar no vale.
+      onDragEnter: over,
+      onDragOver: over,
       // En la lista, no en la fila: la de destino se ha apartado y bajo el
       // puntero queda el hueco.
       onDrop: (event: DragEvent<HTMLElement>) => {

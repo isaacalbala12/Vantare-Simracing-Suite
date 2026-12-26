@@ -23,6 +23,7 @@ import (
 const (
 	statusVersion = 2
 	controlLimit  = 64 * 1024
+	requestPoll   = 50 * time.Millisecond
 )
 
 // saveControl escribe solo si el archivo sigue como se leyó (nil: no existe).
@@ -133,6 +134,8 @@ type Local struct {
 	publishError  string
 	heartbeatAt   time.Time
 	heartbeatMs   uint64
+	requests      <-chan request // nil sin Background: no hay buzón
+	lastRequest   string
 }
 
 // report es todo lo que sale en engineer-status.json.
@@ -173,7 +176,10 @@ func (l *Local) Background() (stop func()) {
 		}
 	})
 	l.save = func(data []byte) error { writer.Put(data); return nil }
+	requests, stopRequests := watchRequests(filepath.Join(filepath.Dir(l.path), "engineer-request.json"), requestPoll)
+	l.requests = requests
 	return func() {
+		stopRequests()
 		if !writer.Close(time.Now().Add(launcher.WriterClose)) {
 			fmt.Fprintln(os.Stderr, "estado local Engineer: sin escribir al cerrar")
 		}
@@ -204,6 +210,33 @@ func (l *Local) Poll(radio *Radio, output io.Writer) error {
 		l.scanAt = now
 	}
 	return nil
+}
+
+// Serve atiende lo que haya llegado al buzón, sin esperar; granted es la
+// concesión vigente y now el reloj de la radio. La contestación sale en Publish.
+func (l *Local) Serve(radio *Radio, granted bool, now time.Duration) {
+	select {
+	case r := <-l.requests:
+		l.answer(radio, r, granted, now, time.Now())
+	default:
+	}
+}
+
+func (l *Local) answer(radio *Radio, r request, granted bool, now time.Duration, wall time.Time) {
+	if r.ID == l.lastRequest {
+		return // repetida: ya está contestada
+	}
+	l.lastRequest = r.ID
+	var result ipc.PreviewResult
+	switch age := wall.Sub(r.at); {
+	case age > requestAge || age < -requestAge:
+		result = ipc.PreviewOld
+	case !granted:
+		result = ipc.PreviewNoAccess
+	default:
+		result = radio.Preview(r.Intent, now)
+	}
+	l.status.Request = &ipc.EngineerAnswer{ID: r.ID, Result: result}
 }
 
 // scan valida los packs solo cuando cambian sus archivos, no cada segundo en pista.

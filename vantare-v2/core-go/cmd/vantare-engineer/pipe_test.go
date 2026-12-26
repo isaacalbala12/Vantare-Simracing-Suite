@@ -310,3 +310,27 @@ func TestPipeModeStopsTheRadioWhenRevoked(t *testing.T) {
 		t.Fatal("la radio siguió tras revocar", w.out.String())
 	}
 }
+
+// El buzón llega al bucle de verdad y se contesta en el estado. Sin concesión no
+// hay nada que pueda sonar.
+func TestPipeModeAnswersTheMailbox(t *testing.T) {
+	grant(t, &fakeRights{answered: true})
+	w := startWorker(t, self(t), own)
+	w.confirmed()
+	native := filepath.Join(os.Getenv("VANTARE_NATIVE_DATA_ROOT"), "Vantare", "native")
+	eventually(t, "sin estado", func() bool {
+		_, err := os.Stat(filepath.Join(native, "engineer-status.json"))
+		return err == nil
+	})
+	request := filepath.Join(native, "engineer-request.json")
+	if err := os.WriteFile(request, []byte(`{"id":"prueba-1","intent":"fuel.low_1l"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "sin contestar", func() bool {
+		data, _ := os.ReadFile(filepath.Join(native, "engineer-status.json"))
+		return strings.Contains(string(data), `"id": "prueba-1"`) && strings.Contains(string(data), `"result": "no_access"`)
+	})
+	if _, err := os.Stat(request); !os.IsNotExist(err) {
+		t.Fatal("la petición sigue en el buzón", err)
+	}
+}

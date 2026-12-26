@@ -442,6 +442,9 @@ func (c *consumer) pipe(stdout io.Writer, stop <-chan struct{}) (err error) {
 		if err != nil {
 			return err
 		}
+		if c.local != nil {
+			c.local.Serve(c.radio, granted.Engineer(), c.now())
+		}
 		if sourceLost {
 			c.publish("fuente ausente/obsoleta; esperando fotos y eventos")
 		} else {

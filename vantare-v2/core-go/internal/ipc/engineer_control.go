@@ -94,6 +94,28 @@ type EngineerStatus struct {
 	Assets      map[string]bool   `json:"assets" required:"true"`
 	LastMessage *EngineerMessage  `json:"last_message"`
 	Error       *string           `json:"error"`
+	Request     *EngineerAnswer   `json:"request"`
+}
+
+// PreviewResult dice si sonó la última petición del buzón y, si no, por qué.
+type PreviewResult string
+
+const (
+	PreviewPlayed   PreviewResult = "played"
+	PreviewNoAccess PreviewResult = "no_access"
+	PreviewDisabled PreviewResult = "disabled"
+	PreviewNoVolume PreviewResult = "volume_zero"
+	PreviewBusy     PreviewResult = "busy" // está sonando un aviso de verdad
+	PreviewOld      PreviewResult = "old"
+	PreviewUnknown  PreviewResult = "unknown_intent"
+	PreviewMissing  PreviewResult = "missing"
+	PreviewFailed   PreviewResult = "failed"
+)
+
+// EngineerAnswer es la contestación a una petición del buzón.
+type EngineerAnswer struct {
+	ID     string        `json:"id" required:"true"`
+	Result PreviewResult `json:"result" required:"true"`
 }
 
 type EngineerConnection string

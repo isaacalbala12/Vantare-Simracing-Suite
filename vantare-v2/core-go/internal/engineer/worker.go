@@ -277,6 +277,12 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 // Tick caduca lo presentado, retira lo congelado y entrega lo pendiente.
 func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 	if r.revision != nil && now-r.latestAt >= staleAfter {
+		// Sin fotos solo puede sonar una prueba de voz: también hay que cerrarla.
+		if r.sourceStale {
+			if _, err := r.voice.tick(now); err != nil {
+				return err
+			}
+		}
 		if !r.sourceStale {
 			if err := r.Clear(); err != nil {
 				return err

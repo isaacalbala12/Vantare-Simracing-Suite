@@ -62,7 +62,14 @@ export function useEngineer() {
       setNotice(undefined);
       await cache.cancelQueries({ queryKey: key, exact: true });
       const before = cache.getQueryData<EngineerView>(key);
-      if (before) cache.setQueryData(key, { ...before, settings });
+      if (before)
+        cache.setQueryData<EngineerView>(key, {
+          ...before,
+          settings,
+          // Recién encendido aún no ha podido fallar.
+          starting:
+            settings.enabled && (!before.settings.enabled || before.starting),
+        });
       return { before };
     },
     onSuccess: (reply, { rejected }) => {
@@ -83,6 +90,18 @@ export function useEngineer() {
     },
   });
 
+  const restart = useMutation({
+    mutationFn: async () => {
+      const reply = await client?.request({ method: "engineer.restart" });
+      if (reply?.method !== "engineer.restart")
+        throw new Error("Engineer not restarted");
+      return reply.value;
+    },
+    onMutate: () => setNotice(undefined),
+    onSuccess: (value) => cache.setQueryData(key, value),
+    onError: () => setNotice(text.notRestarted),
+  });
+
   const view = query.data;
   return {
     view,
@@ -90,6 +109,8 @@ export function useEngineer() {
     reload: () => void query.refetch(),
     notice,
     saving: save.isPending,
+    restart: () => restart.mutate(),
+    restarting: restart.isPending,
     change(
       patch: Partial<EngineerPrefs>,
       rejected?: (why: EngineerKeyRejection) => void,

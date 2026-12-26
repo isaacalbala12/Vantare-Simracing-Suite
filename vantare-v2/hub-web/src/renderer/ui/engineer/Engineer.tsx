@@ -1,11 +1,15 @@
+import { useQuery } from "@tanstack/react-query";
 import { useDraft } from "../../app/drafts";
+import { coreKey, offline } from "../../app/Host";
 import { SectionChrome, SectionPanel } from "../../app/SectionChrome";
+import { useUi } from "../../app/UiState";
 import { engineer as text } from "../../i18n/engineer.es";
+import { Button } from "../Button";
 import { Page } from "../kit/Page";
 import { Failure, Loading } from "../kit/State";
 import { useEngineer } from "./data";
 import { Said } from "./Said";
-import { Voice } from "./Voice";
+import { Alone, Voice } from "./Voice";
 import "./engineer.css";
 
 const tabs = [
@@ -16,6 +20,12 @@ const tabs = [
 export default function Engineer() {
   const [tab, setTab] = useDraft("engineer.tab", "voice");
   const state = useEngineer();
+  const navigate = useUi((ui) => ui.navigate);
+  const { data: { access } = offline } = useQuery({
+    queryKey: coreKey,
+    enabled: false,
+    queryFn: async () => offline,
+  });
   const active = tab === "said" ? "said" : "voice";
   return (
     <>
@@ -34,6 +44,14 @@ export default function Engineer() {
           <div className="h-eng">
             {active === "said" ? (
               <Said voice={() => setTab("voice")} />
+            ) : !access.engineer ? (
+              <Alone
+                title={access.verified ? text.noAccess : text.unknownAccess}
+              >
+                <Button variant="primary" onClick={() => navigate("account")}>
+                  {text.account}
+                </Button>
+              </Alone>
             ) : state.view ? (
               <Voice
                 state={{ ...state, view: state.view }}

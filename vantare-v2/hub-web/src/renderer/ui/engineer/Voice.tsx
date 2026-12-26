@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   type EngineerFamily,
   type EngineerKeyRejection,
@@ -84,11 +84,36 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
       list.every((family) => settings[family]),
   )?.[0];
   const key = settings.muteKey ? shown(settings.muteKey) : "";
-  const missing = view.running && view.missingVoices.includes(settings.locale);
-  const [big, help] = !settings.enabled
-    ? [text.off, text.offHelp]
-    : !view.running
-      ? [text.notRunning, text.notRunningHelp]
+  const missing = view.missingVoices.includes(settings.locale);
+  const warning =
+    state.notice ??
+    (preview.result
+      ? text.results[preview.result]
+      : view.unreadable
+        ? text.unreadable
+        : undefined);
+  if (!settings.enabled)
+    return (
+      <Alone
+        title={missing ? text.offWritten : text.offVoice}
+        warning={warning}
+      >
+        <Button
+          variant="primary"
+          busy={state.saving}
+          onClick={() => state.change({ enabled: true })}
+        >
+          <Glyph name="headphones" />
+          {text.turnOn}
+        </Button>
+      </Alone>
+    );
+  const [big, help] = !view.running
+    ? view.starting
+      ? [text.starting]
+      : [text.notRunning, text.notRunningHelp]
+    : missing
+      ? [text.writtenOnly, text.missingVoice(text.voices[settings.locale])]
       : preview.sounding
         ? [`«${preview.sounding}»`, text.soundsSo]
         : view.muted
@@ -99,15 +124,8 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
                 ? text.mutedWaiting
                 : text.mutedHelp(key),
             ]
-          : [
-              text.on,
-              missing
-                ? text.missingVoice(text.voices[settings.locale])
-                : settings.volume === 0
-                  ? text.volumeZero
-                  : text.onHelp,
-            ];
-  const canHear = settings.enabled && view.running && !preview.pending;
+          : [text.on, settings.volume === 0 ? text.volumeZero : text.onHelp];
+  const canHear = view.running && !preview.pending;
   const test = view.phrases.find((phrase) => phrase.family === "spotter");
   return (
     <>
@@ -120,36 +138,33 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
           >
             {big}
           </p>
-          <p className="h-eng-cap">{help}</p>
-          {(state.notice || view.unreadable || preview.result) && (
+          {help && <p className="h-eng-cap">{help}</p>}
+          {warning && (
             <p className="h-eng-warn" role="alert">
-              {state.notice ??
-                (preview.result
-                  ? text.results[preview.result]
-                  : text.unreadable)}
+              {warning}
             </p>
           )}
           <div className="h-eng-actions">
-            {!settings.enabled ? (
-              <Button
-                variant="primary"
-                onClick={() => state.change({ enabled: true })}
-              >
-                <Glyph name="headphones" />
-                {text.turnOn}
-              </Button>
-            ) : (
-              <>
-                {missing && settings.locale !== "es" ? (
+            {!view.running
+              ? !view.starting && (
                   <Button
                     variant="primary"
-                    onClick={() => state.change({ locale: "es" })}
+                    busy={state.restarting}
+                    onClick={state.restart}
                   >
-                    {text.useSpanish}
+                    {text.restart}
                   </Button>
-                ) : (
-                  view.running &&
-                  test && (
+                )
+              : missing
+                ? !view.missingVoices.includes("es") && (
+                    <Button
+                      variant="primary"
+                      onClick={() => state.change({ locale: "es" })}
+                    >
+                      {text.useSpanish}
+                    </Button>
+                  )
+                : test && (
                     <Button
                       variant="primary"
                       busy={preview.pending}
@@ -158,16 +173,13 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
                       <Glyph name="play" />
                       {preview.sounding ? text.testing : text.test}
                     </Button>
-                  )
-                )}
-                <Button onClick={() => state.change({ enabled: false })}>
-                  {text.turnOff}
-                </Button>
-              </>
-            )}
+                  )}
+            <Button onClick={() => state.change({ enabled: false })}>
+              {text.turnOff}
+            </Button>
           </div>
         </div>
-        <Sound state={state} />
+        <Sound state={state} missing={missing} />
       </section>
       <div className="h-eng-low">
         <Apartado
@@ -199,14 +211,16 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
             const phrase = view.phrases.find((item) => item.family === family);
             return (
               <Fila key={family} title={title} detail={detail}>
-                <Button
-                  variant="ghost"
-                  aria-label={text.hearName(title)}
-                  disabled={!canHear || !phrase}
-                  onClick={() => phrase && preview.play(phrase)}
-                >
-                  {text.hear}
-                </Button>
+                {!missing && (
+                  <Button
+                    variant="ghost"
+                    aria-label={text.hearName(title)}
+                    disabled={!canHear || !phrase}
+                    onClick={() => phrase && preview.play(phrase)}
+                  >
+                    {text.hear}
+                  </Button>
+                )}
                 <Switch
                   label={title}
                   hideLabel
@@ -220,14 +234,41 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
             );
           })}
         </Apartado>
-        <Last said={said} />
+        <Last said={said} missing={missing} />
       </div>
     </>
   );
 }
 
-/** Voz, volumen y la tecla para callarlo. */
-function Sound({ state }: { state: State }) {
+/** Un solo mensaje y qué hacer: apagado, o sin derecho. */
+export function Alone({
+  title,
+  warning,
+  children,
+}: {
+  title: string;
+  warning?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="h-eng-hero h-eng-empty" aria-label={text.title}>
+      <div className="h-eng-now">
+        <p className="h-eng-big" data-long="true" role="status">
+          {title}
+        </p>
+        {warning && (
+          <p className="h-eng-warn" role="alert">
+            {warning}
+          </p>
+        )}
+        <div className="h-eng-actions">{children}</div>
+      </div>
+    </section>
+  );
+}
+
+/** Voz, volumen y la tecla para callarlo. Sin voz, solo el idioma. */
+function Sound({ state, missing }: { state: State; missing: boolean }) {
   const { settings, keyState } = state.view;
   const [volume, setVolume] = useState<number>();
   const [problem, setProblem] = useState<string>();
@@ -261,10 +302,10 @@ function Sound({ state }: { state: State }) {
   const note = problem ?? stuck;
   return (
     <div className="h-eng-sound">
-      <h2>{text.sound}</h2>
-      <Fila title={text.voice}>
+      {!missing && <h2>{text.sound}</h2>}
+      <Fila title={missing ? text.writtenIn : text.voice}>
         <Segmented
-          label={text.voice}
+          label={missing ? text.writtenIn : text.voice}
           value={settings.locale}
           options={engineerLocales.map((value) => ({
             value,
@@ -275,77 +316,85 @@ function Sound({ state }: { state: State }) {
           }
         />
       </Fila>
-      <Fila title={text.volume}>
-        <Slider
-          label={text.volume}
-          hideLabel
-          min={0}
-          max={100}
-          value={volume ?? settings.volume}
-          onChange={setVolume}
-          onValueCommitted={(value) => {
-            setVolume(undefined);
-            state.change({ volume: value });
-          }}
-        />
-      </Fila>
-      <div ref={keyRow}>
-        <Fila
-          title={text.muteKey}
-          bad={!!note}
-          detail={
-            note ? (
-              <span role="alert">{note}</span>
-            ) : listening ? (
-              text.keyListening
-            ) : chosen ? (
-              text.keyTaken
-            ) : (
-              text.muteKeyHelp
-            )
-          }
-        >
-          <Tecla
-            name={text.muteKeyName}
-            value={key || undefined}
-            functionKeys={{ help: text.keyNeeds, f12: text.keyF12 }}
-            onListening={(value) => {
-              setListening(value);
-              if (value) setChosen(false);
-            }}
-            onProblem={(message) =>
-              message ? fail(message) : setProblem(undefined)
-            }
-            // Los atajos del Hub se miran aquí; perfiles y Windows, el anfitrión.
-            taken={(chord) => {
-              if (reserved(chord)) return keysText.windows(chordText(chord));
-              const set = chords();
-              const action = rebindable.find((item) =>
-                sameChord(set[item], chord),
-              );
-              if (action)
-                return keysText.used(chordText(chord), keysText.taken[action]);
-              if (resetsZoom(chord))
-                return keysText.used(chordText(chord), keysText.taken.zoom);
-            }}
-            onChange={(chord) => {
-              const value = hotkey(chord);
-              setChosen(true);
-              state.change({ muteKey: value }, rejected(shown(value)));
-            }}
-            onRemove={() => {
-              setChosen(false);
-              state.change({ muteKey: "" });
-            }}
-          />
-        </Fila>
-      </div>
+      {!missing && (
+        <>
+          <Fila title={text.volume}>
+            <Slider
+              label={text.volume}
+              hideLabel
+              min={0}
+              max={100}
+              value={volume ?? settings.volume}
+              onChange={setVolume}
+              onValueCommitted={(value) => {
+                setVolume(undefined);
+                state.change({ volume: value });
+              }}
+            />
+          </Fila>
+          <div ref={keyRow}>
+            <Fila
+              title={text.muteKey}
+              bad={!!note}
+              detail={
+                note ? (
+                  <span role="alert">{note}</span>
+                ) : listening ? (
+                  text.keyListening
+                ) : chosen ? (
+                  text.keyTaken
+                ) : (
+                  text.muteKeyHelp
+                )
+              }
+            >
+              <Tecla
+                name={text.muteKeyName}
+                value={key || undefined}
+                functionKeys={{ help: text.keyNeeds, f12: text.keyF12 }}
+                onListening={(value) => {
+                  setListening(value);
+                  if (value) setChosen(false);
+                }}
+                onProblem={(message) =>
+                  message ? fail(message) : setProblem(undefined)
+                }
+                // Los atajos del Hub se miran aquí; perfiles y Windows, el anfitrión.
+                taken={(chord) => {
+                  if (reserved(chord))
+                    return keysText.windows(chordText(chord));
+                  const set = chords();
+                  const action = rebindable.find((item) =>
+                    sameChord(set[item], chord),
+                  );
+                  if (action)
+                    return keysText.used(
+                      chordText(chord),
+                      keysText.taken[action],
+                    );
+                  if (resetsZoom(chord))
+                    return keysText.used(chordText(chord), keysText.taken.zoom);
+                }}
+                onChange={(chord) => {
+                  const value = hotkey(chord);
+                  setChosen(true);
+                  state.change({ muteKey: value }, rejected(shown(value)));
+                }}
+                onRemove={() => {
+                  setChosen(false);
+                  state.change({ muteKey: "" });
+                }}
+              />
+            </Fila>
+          </div>
+        </>
+      )}
     </div>
   );
 }
 
 /** Lo último que dijo o, si aún no ha dicho nada, cómo es. */
-function Last({ said }: { said: () => void }) {
+function Last({ said, missing }: { said: () => void; missing: boolean }) {
   const races = useRaces();
   const last = races.data?.[0];
   const race = useRace(last?.id);
@@ -358,6 +407,10 @@ function Last({ said }: { said: () => void }) {
   if (races.data && !last)
     return (
       <Apartado title={text.how}>
+        <Fila
+          title={text.howPhrases}
+          detail={missing ? text.howWritten : text.howVoice}
+        />
         {text.howRows.map(([title, detail]) => (
           <Fila key={title} title={title} detail={detail} />
         ))}

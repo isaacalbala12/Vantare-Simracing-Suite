@@ -22,9 +22,14 @@ revision: string,
  */
 unreadable: boolean, settings: EngineerPrefs, 
 /**
- * El Ingeniero ha dado señales hace poco. Sin él no se sabe lo demás.
+ * El Ingeniero ha dado señales hace poco.
  */
-running: boolean, muted: boolean, keyState: EngineerKeyState, 
+running: boolean, 
+/**
+ * Encendido, con derecho y aún sin señales. Encendido y ni esto ni
+ * `running`: no arranca.
+ */
+starting: boolean, muted: boolean, keyState: EngineerKeyState, 
 /**
  * Idiomas sin su voz completa en este PC.
  */
@@ -55,10 +60,10 @@ export const engineerKeyStates = ["none","waiting","registered","inUse","invalid
 export const engineerPreviewResults = ["played","noAccess","disabled","volumeZero","muted","busy","old","unknownIntent","missing","failed","notRunning","noAnswer"] as const;
 export const engineerRaceKinds = ["practice","qualifying","race","other","unknown"] as const;
 export const engineerSounds = ["voice","text","muted"] as const;
-export type EngineerRequest = { "method": "engineer.get", } | { "method": "engineer.save", settings: EngineerPrefs, baseRevision: string, } | { "method": "engineer.preview", intent: string, } | { "method": "engineer.history.list", } | { "method": "engineer.history.get", id: string, };
-export type EngineerReply = { "method": "engineer.get", value: EngineerView, } | { "method": "engineer.save", value: EngineerView, rejected: EngineerKeyRejection | null, } | { "method": "engineer.preview", result: EngineerPreviewResult, } | { "method": "engineer.history.list", races: Array<EngineerRace>, } | { "method": "engineer.history.get", value: EngineerRaceDetail, };
+export type EngineerRequest = { "method": "engineer.get", } | { "method": "engineer.save", settings: EngineerPrefs, baseRevision: string, } | { "method": "engineer.restart", } | { "method": "engineer.preview", intent: string, } | { "method": "engineer.history.list", } | { "method": "engineer.history.get", id: string, };
+export type EngineerReply = { "method": "engineer.get", value: EngineerView, } | { "method": "engineer.save", value: EngineerView, rejected: EngineerKeyRejection | null, } | { "method": "engineer.restart", value: EngineerView, } | { "method": "engineer.preview", result: EngineerPreviewResult, } | { "method": "engineer.history.list", races: Array<EngineerRace>, } | { "method": "engineer.history.get", value: EngineerRaceDetail, };
 export type EngineerHostError = { "kind": "engineerConflict", current: EngineerView, };
 export type EngineerTopic = "engineer";
 export type EngineerEvent = { "topic": "engineer", value: EngineerView, };
-export const engineerMethods = ["engineer.get","engineer.history.get","engineer.history.list","engineer.preview","engineer.save"] as const;
+export const engineerMethods = ["engineer.get","engineer.history.get","engineer.history.list","engineer.preview","engineer.restart","engineer.save"] as const;
 export const engineerTopics = ["engineer"] as const;

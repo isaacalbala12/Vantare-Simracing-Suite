@@ -76,7 +76,7 @@ export function create(context: MockContext): MockHandler {
       blocked: false,
       tester: true,
       calendar: true,
-      engineer: true,
+      engineer: sceneName !== "ingeniero-sinderecho",
       strategy: true,
       analysis: true,
     };

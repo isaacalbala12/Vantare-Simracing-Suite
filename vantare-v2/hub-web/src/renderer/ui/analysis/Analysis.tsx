@@ -265,7 +265,6 @@ export function AnalysisCatalog({
       <PageHead
         title={known ? t.recordingsCount(state.rows.length) : t.recordings}
         detail={[
-          enabled ? t.intro : "",
           known ? t.used(size(total)) : "",
           known && limits && limits.maxRecordings > 0
             ? recordingStatusText.quota(limits.maxRecordings, limits.maxBytes)

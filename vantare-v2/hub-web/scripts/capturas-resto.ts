@@ -85,7 +85,9 @@ const states: [string, string, Act?][] = [
     "analysis-qa-sessions",
     async (page) => {
       await analysis(page);
-      await page.getByRole("button", { name: "Datos", exact: true }).click();
+      await page
+        .getByRole("button", { name: "Ver datos", exact: true })
+        .click();
     },
   ],
   ["analisis-bloqueada", "analysis-qa-locked"],

@@ -96,11 +96,11 @@ const selectRow = async (index = 1) => {
   );
 };
 const openData = async () =>
-  userEvent.click(await screen.findByRole("button", { name: "Datos" }));
+  userEvent.click(await screen.findByRole("button", { name: "Ver datos" }));
 it("opens on Vueltas with the newest recording and both tabs live", async () => {
   const request = bridge();
   mount(request);
-  await screen.findByRole("button", { name: "Datos" });
+  await screen.findByRole("button", { name: "Ver datos" });
   expect(
     screen.getByRole("tab", { name: "Vueltas" }).getAttribute("aria-selected"),
   ).toBe("true");
@@ -206,7 +206,7 @@ it("shows no invented zero for missing speed and no best lap for incomplete data
     }),
   );
   await selectRow();
-  await screen.findByRole("button", { name: "Datos" });
+  await screen.findByRole("button", { name: "Ver datos" });
   expect(
     screen.getByText("Velocidad máx.", { selector: "dt" }).nextElementSibling
       ?.textContent,

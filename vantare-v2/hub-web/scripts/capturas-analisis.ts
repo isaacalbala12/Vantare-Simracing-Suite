@@ -72,7 +72,7 @@ const states: [string, string, ((page: Page) => Promise<void>)?][] = [
     "sectors-con",
     async (page) => {
       await drawn(page);
-      await press(page.getByRole("button", { name: "Datos", exact: true }));
+      await press(page.getByRole("button", { name: "Ver datos", exact: true }));
       await visible(page.locator(".h-an-dialog .v-an-laps"));
     },
   ],
@@ -130,7 +130,9 @@ const states: [string, string, ((page: Page) => Promise<void>)?][] = [
     "status-limit",
     async (page) => {
       await list(page);
-      await press(page.getByRole("button", { name: "Ver cuáles" }));
+      await press(
+        page.getByRole("button", { name: "Ver grabaciones borradas" }),
+      );
     },
   ],
   ["grabaciones-parada", "status-stopped", list],

@@ -119,7 +119,7 @@ afterEach(() => {
 });
 async function open() {
   // La pantalla abre sola la grabación más nueva y la compara.
-  await screen.findByRole("button", { name: "Datos" });
+  await screen.findByRole("button", { name: "Ver datos" });
 }
 const choice = (side: string, lap: number) =>
   screen.getByRole("button", { name: t.select(side, lap) });

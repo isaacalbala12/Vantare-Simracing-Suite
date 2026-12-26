@@ -35,7 +35,11 @@ type Installer struct {
 	// NotifyBusy avisa de que otro programa tiene archivos cogidos; sin él solo
 	// se anota.
 	NotifyBusy func() error
+	// GameOpen dice si LMU está abierto: entonces no se baja ni se instala.
+	GameOpen func() bool
 }
+
+func (i *Installer) gameOpen() bool { return i.GameOpen != nil && i.GameOpen() }
 
 func (i *Installer) instance() string { return "native-" + i.Channel }
 

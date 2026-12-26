@@ -17,73 +17,104 @@ import (
 // Stage consulta el feed y, si hay una versión nueva válida, la deja lista en
 // staging/pending.json. La activa no se toca.
 func (i *Installer) Stage(ctx context.Context, root string) error {
+	_, err := i.stage(ctx, root, false)
+	return err
+}
+
+// stage devuelve held cuando hay una versión nueva que espera a que se cierre
+// LMU. force la baja aunque esté abierto: lo ha pedido la persona.
+func (i *Installer) stage(ctx context.Context, root string, force bool) (held bool, err error) {
 	view, _, err := i.active(root)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if view.Channel != "beta" {
-		return errors.New("Feed requiere canal beta")
+		return false, errors.New("Feed requiere canal beta")
 	}
 	staging, err := CheckedPath(filepath.Join(root, "staging"))
 	if err != nil {
-		return err
+		return false, err
 	}
 	pending := filepath.Join(staging, "pending.json")
 	for _, path := range []string{pending, filepath.Join(root, "boot-pending.json")} {
 		if exists, err := pathExists(path); err != nil || exists {
-			return err
+			return false, err
 		}
 	}
 	status := filepath.Join(root, "update-status.json")
 	rejected, err := rejectedVersion(status)
 	if err != nil {
-		return err
+		return false, err
 	}
 	skip := failedVersions(root)
 	if rejected != nil {
 		skip = append(skip, *rejected)
 	}
-	found, err := i.Feed.Check(ctx, view.Version, staging, skip...)
+	progress := progressFile(filepath.Join(root, "update-progress.json"))
+	progress.write("searching", nil)
+	defer func() {
+		if err != nil {
+			progress.write("failed", nil)
+		}
+	}()
+	feed := i.Feed
+	feed.before = func(offer Offer) bool {
+		if !force && i.gameOpen() {
+			return false
+		}
+		progress.write("downloading", &offer)
+		return true
+	}
+	found, err := feed.Check(ctx, view.Version, staging, skip...)
 	if err != nil {
-		return err
+		return false, err
+	}
+	if found != nil && found.Held {
+		progress.write("available", &found.Offer)
+		return true, nil
 	}
 	if ctx.Err() != nil {
-		return nil
+		return false, nil
 	}
 	lock, err := ExclusiveFile(filepath.Join(root, ".operation.lock"))
 	if errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
-		return errors.Join(ErrBusy, err)
+		return false, errors.Join(ErrBusy, err)
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer lock.Close()
 	fresh, err := i.Engine.Active(root)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if fresh.Generation != view.Generation {
-		return errors.New("La generación cambió durante la consulta")
+		return false, errors.New("La generación cambió durante la consulta")
 	}
 	if found == nil {
+		progress.write("current", nil)
 		if rejected != nil {
-			return nil
+			return false, nil
 		}
-		return publishJSON(status, map[string]any{
+		return false, publishJSON(status, map[string]any{
 			"schema": 1, "state": "current", "message": "Estás al día",
 			"version": view.Version, "notes": "", "rejectedVersion": nil,
 		})
 	}
 	if err := i.validatePackage(root, staging, found.Offer); err != nil {
-		return err
+		return false, err
 	}
 	if err := replaceFile(pending, found.Signed); err != nil {
-		return err
+		return false, err
 	}
-	return publishJSON(status, map[string]any{
+	if err := publishJSON(status, map[string]any{
 		"schema": 1, "state": "ready", "message": "Actualización lista; se aplicará al reiniciar",
 		"version": found.Offer.Version, "notes": found.Offer.Notes, "rejectedVersion": rejected,
-	})
+	}); err != nil {
+		return false, err
+	}
+	progress.write("ready", &found.Offer)
+	return false, nil
 }
 
 // validatePackage extrae el ZIP a una carpeta desechable y comprueba su
@@ -150,6 +181,10 @@ func rejectedVersion(status string) (*string, error) {
 // generación nueva; cualquier rechazo deja la versión que había.
 func (i *Installer) Apply(root string) (int, error) {
 	pending := filepath.Join(root, "staging", "pending.json")
+	// Instalar corta la sesión y compite con el juego: queda para más tarde.
+	if i.gameOpen() {
+		return 0, nil
+	}
 	raw, err := ReadLimited(pending, documentLimit)
 	if err != nil {
 		return 1, err
@@ -223,9 +258,76 @@ func (i *Installer) StartFeed(root string) *FeedWorker {
 	worker := &FeedWorker{cancel, make(chan struct{})}
 	guard.Go("feed de actualizaciones", func() {
 		defer close(worker.done)
-		followFeed(ctx, func() error { return i.Stage(ctx, root) }, sleep)
+		request := filepath.Join(root, "update-request.json")
+		var force, held bool
+		followFeed(ctx, func() (err error) {
+			held, err = i.stage(ctx, root, force)
+			return err
+		}, func(ctx context.Context, pause time.Duration) {
+			force = false
+			for waited := time.Duration(0); waited < pause && ctx.Err() == nil; waited += requestPeriod {
+				sleep(ctx, requestPeriod)
+				if action := takeRequest(request); action != "" {
+					force = action == "download"
+					return
+				}
+				if held && waited%gamePeriod == 0 && !i.gameOpen() {
+					return
+				}
+			}
+		})
 	})
 	return worker
+}
+
+// Cada cuánto se mira si la pantalla ha pedido algo, y si LMU sigue abierto.
+const (
+	requestPeriod = time.Second
+	gamePeriod    = 15 * time.Second
+)
+
+// takeRequest consume lo que pide la pantalla: "search", "download" o nada.
+func takeRequest(path string) string {
+	raw, err := ReadLimited(path, documentLimit)
+	if err != nil {
+		return ""
+	}
+	if err := os.Remove(path); err != nil {
+		return ""
+	}
+	var request struct{ Action string }
+	if json.Unmarshal(raw, &request) != nil ||
+		(request.Action != "search" && request.Action != "download") {
+		return ""
+	}
+	return request.Action
+}
+
+// progressFile es lo que la pantalla lee mientras se busca y se baja. No lo lee
+// el instalador: si no se puede escribir, la actualización sigue.
+type progressFile string
+
+func (p progressFile) write(state string, offer *Offer) {
+	document := map[string]any{"schema": 1, "state": state}
+	switch state {
+	case "searching", "downloading":
+		// La última búsqueda es la anterior hasta que esta termine.
+		var previous struct{ CheckedAt int64 }
+		if raw, err := ReadLimited(string(p), documentLimit); err == nil &&
+			json.Unmarshal(raw, &previous) == nil && previous.CheckedAt > 0 {
+			document["checkedAt"] = previous.CheckedAt
+		}
+	default:
+		document["checkedAt"] = time.Now().UnixMilli()
+	}
+	if offer != nil {
+		document["version"] = offer.Version
+		document["total"] = offer.CompressedBytes
+		document["sha256"] = offer.SHA256
+	}
+	if err := publishJSON(string(p), document); err != nil {
+		logf("progreso de la actualización: %v", err)
+	}
 }
 
 func sleep(ctx context.Context, pause time.Duration) {

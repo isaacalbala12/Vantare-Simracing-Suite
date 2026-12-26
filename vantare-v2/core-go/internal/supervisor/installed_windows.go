@@ -1,6 +1,9 @@
 package supervisor
 
-import "vantare/core/internal/updates"
+import (
+	"vantare/core/internal/launcher"
+	"vantare/core/internal/updates"
+)
 
 // UseInstaller conecta el producto instalado con la supervisión; el motor de
 // instalación es el vantare-motor.exe de cada raíz.
@@ -10,6 +13,10 @@ func (w *Wiring) UseInstaller() {
 		Engine: engine, Feed: updates.NewFeed(), Channel: w.Channel, Version: w.Version,
 		Signal: Signal, OfferRepair: offerRepair, NotifyBusy: notifyBusy,
 		AskPrevious: askPrevious, NotifyBack: notifyBack,
+		GameOpen: func() bool {
+			open, err := launcher.LMUOpen(launcher.DefaultDocument())
+			return err == nil && open
+		},
 		Session: func(root string, args []string, binDir string) (int, error) {
 			config, err := Parse(args, binDir)
 			if err != nil {

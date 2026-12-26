@@ -34,12 +34,16 @@ type Feed struct {
 	verify func([]byte) ([]byte, error)
 	query  func(ctx context.Context, url string, limit int64) ([]byte, error)
 	fetch  func(ctx context.Context, offer Offer, target string) error
+	// before se llama con la oferta ya autenticada; falso la deja sin bajar.
+	before func(Offer) bool
 }
 
 // Downloaded es una oferta con su paquete ya en staging.
 type Downloaded struct {
 	Signed []byte
 	Offer  Offer
+	// Held: hay versión nueva pero todavía no se ha bajado.
+	Held bool
 }
 
 // NewFeed usa la autoridad y el transporte de distribución: solo HTTPS.
@@ -183,6 +187,9 @@ func (f Feed) Check(ctx context.Context, current, staging string, rejected ...st
 			return nil, err
 		} else if err != nil {
 			continue
+		}
+		if f.before != nil && !f.before(offer) {
+			return &Downloaded{Signed: signed, Offer: offer, Held: true}, nil
 		}
 		// Todo lo autenticado se comprueba antes de crear carpetas o pedir el ZIP.
 		if err := os.MkdirAll(staging, 0o700); err != nil {

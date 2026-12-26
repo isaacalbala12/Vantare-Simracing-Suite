@@ -15,6 +15,7 @@ import (
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/strict"
 	"vantare/core/internal/ipc/files"
+	"vantare/core/internal/launcher"
 )
 
 const (
@@ -120,23 +121,17 @@ func readRegistration(root string) *string {
 //go:embed customer-news.json
 var customerNews []byte
 
-func news(channel string) []ReleaseNote {
+// news son todas las notas con su canal: qué canales se enseñan depende de si
+// quien mira es tester, y eso lo sabe la pantalla.
+func news() []ReleaseNote {
 	var all []ReleaseNote
 	out := []ReleaseNote{}
 	if json.Unmarshal(customerNews, &all) != nil {
 		return out
 	}
 	for _, n := range all {
-		var visible bool
-		switch channel {
-		case "nightly":
-			visible = n.Channel == "master" || n.Channel == "testers" || n.Channel == "nightly"
-		case "testers", "beta":
-			visible = n.Channel == "master" || n.Channel == "testers"
-		default:
-			visible = n.Channel == "master"
-		}
-		if visible && len(out) < maxNews && n.SchemaVersion == 1 && (n.Kind == "Nuevo" || n.Kind == "Mejora" || n.Kind == "Arreglo") &&
+		if (n.Channel == "master" || n.Channel == "testers" || n.Channel == "nightly") &&
+			len(out) < maxNews && n.SchemaVersion == 1 && (n.Kind == "Nuevo" || n.Kind == "Mejora" || n.Kind == "Arreglo") &&
 			len(n.Tag) <= maxTag && len(n.Title) <= maxTitle && len(n.Summary) <= maxStatusText {
 			out = append(out, n)
 		}
@@ -162,7 +157,7 @@ func NewReader(executable, betaRoot, version, channel string) *Reader {
 	} else {
 		r.inspect(executable)
 	}
-	r.view.News = news(r.view.Channel)
+	r.view.News = news()
 	return r
 }
 
@@ -228,14 +223,19 @@ type accepted struct {
 type Module struct {
 	// Open crea el lector; se llama la primera vez que hace falta y otra vez
 	// justo antes de pedir el reinicio.
-	Open   func() *Reader
-	reader *Reader
-	last   time.Time
+	Open func() *Reader
+	// GameOpen dice si LMU está abierto: entonces no se reinicia para instalar.
+	GameOpen func() bool
+	reader   *Reader
+	last     time.Time
 }
 
 // New usa el ejecutable en curso y VANTARE_BETA_ROOT.
 func New(version, channel string) *Module {
-	return &Module{Open: func() *Reader {
+	return &Module{GameOpen: func() bool {
+		open, err := launcher.LMUOpen(launcher.DefaultDocument())
+		return err == nil && open
+	}, Open: func() *Reader {
 		executable, err := os.Executable()
 		if err != nil {
 			executable = ""
@@ -264,7 +264,8 @@ func (m *Module) Request(h module.Host, _ uint32, method string, params json.Raw
 	// Se vuelve a comprobar la generación activa y lo preparado justo antes.
 	// El anfitrión dice si ya hay un cierre pendiente (puede cancelarse).
 	// Reiniciar corta la sesión del simulador: tampoco en el garaje.
-	ok := !h.Closing() && !h.Status().Session && m.Open().View().RestartAvailable
+	ok := !h.Closing() && !h.Status().Session && (m.GameOpen == nil || !m.GameOpen()) &&
+		m.Open().View().RestartAvailable
 	if ok {
 		h.Post(func(h module.Host) error { return h.RequestClose(module.CloseRestart) })
 	} else {

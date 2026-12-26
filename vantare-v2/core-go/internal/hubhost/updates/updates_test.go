@@ -57,22 +57,14 @@ func TestReadyOnlyForAnotherVersion(t *testing.T) {
 	}
 }
 
-func TestNewsRespectTheChannel(t *testing.T) {
-	if len(news("nightly")) == 0 {
+func TestNewsKeepTheirChannel(t *testing.T) {
+	all := news()
+	if len(all) == 0 {
 		t.Fatal("sin noticias")
 	}
-	for _, channel := range []string{"master", "development", "unknown"} {
-		for _, n := range news(channel) {
-			if n.Channel != "master" {
-				t.Fatal(channel)
-			}
-		}
-	}
-	for _, channel := range []string{"testers", "beta"} {
-		for _, n := range news(channel) {
-			if n.Channel == "nightly" {
-				t.Fatal(channel)
-			}
+	for _, n := range all {
+		if n.Channel != "master" && n.Channel != "testers" && n.Channel != "nightly" {
+			t.Fatal(n.Channel)
 		}
 	}
 }

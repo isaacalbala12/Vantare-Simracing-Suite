@@ -49,6 +49,44 @@ export function reconciliationEvent(
   return minimizePolarWebhookEvent({ type, data });
 }
 
+const MISSING_ORDER = "order_refund_ledger_missing_order";
+function missingOrder(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === MISSING_ORDER;
+}
+
+/** Deja constancia de un elemento que no se pudo aplicar. */
+async function recordItemFailure(
+  supabase: SupabaseClient,
+  environment: BillingEnvironment,
+  resource: Resource,
+  item: Record<string, unknown>,
+): Promise<boolean> {
+  try {
+    const resourceId = typeof item.id === "string" && item.id.length > 0 &&
+        item.id.length <= 200
+      ? item.id
+      : null;
+    // Stable across retries. An unidentified item keeps only a digest,
+    // never its raw payload or provider error message.
+    const itemKey = await computeWebhookPayloadHash(
+      resourceId === null ? JSON.stringify(item) : resourceId,
+    );
+    const { error } = await supabase.rpc(
+      "billing_reconciliation_item_failed",
+      {
+        p_environment: environment,
+        p_resource: resource,
+        p_item_key: itemKey,
+        p_resource_id: resourceId,
+      },
+    );
+    return !error;
+  } catch {
+    /* The retained cursor retries the item and its incident on outage. */
+    return false;
+  }
+}
+
 export async function reconcilePage(args: {
   cursor: Cursor;
   page: Page;
@@ -104,6 +142,15 @@ export async function reconcilePage(args: {
           args.environment,
           item,
         );
+        if (
+          result === "missing_order" &&
+          !await recordItemFailure(
+            args.supabase,
+            args.environment,
+            "disputes",
+            item,
+          )
+        ) throw new Error("dispute_without_order_not_recorded");
         if (result === "missing_order" || result === "account_deleted") {
           quarantined++;
         }
@@ -153,10 +200,27 @@ export async function reconcilePage(args: {
         await args.resolveCheckoutOrder?.(item, result);
       }
       if (result.status === "quarantined") quarantined++;
+      if (
+        args.cursor.resource === "refunds" && result.status === "deferred" &&
+        result.reason === "retry_scheduled"
+      ) {
+        // Aún en espera del intento anterior: importa por qué falló aquel.
+        const { data: row, error } = await args.supabase.from(
+          "billing_webhook_inbox",
+        ).select("last_error_code").eq("provider", "polar").eq(
+          "environment",
+          args.environment,
+        ).eq("provider_event_id", id).maybeSingle();
+        if (!error && missingOrder({ code: row?.last_error_code })) {
+          throw Object.assign(new Error("Order awaiting delivery"), {
+            code: MISSING_ORDER,
+          });
+        }
+      }
       if (result.status === "deferred") {
         throw new Error("reconciliation_retry_pending");
       }
-    } catch {
+    } catch (error) {
       let recorded = false;
       if (args.cursor.resource === "orders" && typeof item.id === "string") {
         try {
@@ -170,30 +234,20 @@ export async function reconcilePage(args: {
         }
       }
       if (args.cursor.resource !== "orders") {
-        try {
-          const resourceId =
-            typeof item.id === "string" && item.id.length > 0 &&
-              item.id.length <= 200
-              ? item.id
-              : null;
-          // Stable across retries. An unidentified item keeps only a digest,
-          // never its raw payload or provider error message.
-          const itemKey = await computeWebhookPayloadHash(
-            resourceId === null ? JSON.stringify(item) : resourceId,
-          );
-          const { error } = await args.supabase.rpc(
-            "billing_reconciliation_item_failed",
-            {
-              p_environment: args.environment,
-              p_resource: args.cursor.resource,
-              p_item_key: itemKey,
-              p_resource_id: resourceId,
-            },
-          );
-          recorded = !error;
-        } catch {
-          /* The retained cursor retries the item and its incident on outage. */
-        }
+        recorded = await recordItemFailure(
+          args.supabase,
+          args.environment,
+          args.cursor.resource,
+          item,
+        );
+      }
+      // Un reembolso cuyo pedido no tenemos (compra sin cuenta) no se arregla
+      // reteniendo la página: queda apuntado y cada vuelta lo vuelve a probar.
+      if (
+        args.cursor.resource === "refunds" && recorded && missingOrder(error)
+      ) {
+        quarantined++;
+        continue;
       }
       failed.push({
         resource_id: typeof item.id === "string" ? item.id : null,

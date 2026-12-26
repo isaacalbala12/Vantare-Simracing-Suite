@@ -1479,7 +1479,8 @@ $$;
    'billing_webhook_inbox.test.sql','billing_commercial_projection.test.sql',
    'billing_reconciliation.test.sql','billing_subscription_lifecycle.test.sql',
    'billing_observability.test.sql','operational_access.test.sql','billing_order_refund_ledger.test.sql',
-   'canonical_device_claim.test.sql','visual_roadmap_clickup.test.sql']
+   'canonical_device_claim.test.sql','visual_roadmap_clickup.test.sql',
+   'native_account_deletion.test.sql']
   if not legacy_writers_enabled: suites.append('native_admin.test.sql')
   if admin_report_root_applied and owner_policy_previous is None: suites.append('native_admin_characterization.test.sql')
   if legacy_writers_enabled:

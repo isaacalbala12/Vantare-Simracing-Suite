@@ -33,7 +33,7 @@ func noMP3(string) (time.Duration, error) { return 0, errBadWav }
 
 func kind(t *testing.T, root string, locale Locale) string {
 	t.Helper()
-	_, _, err := resolveClip(root, locale, FuelOne, noMP3)
+	_, _, _, err := resolveClip(root, locale, FuelOne, noMP3)
 	if err == nil {
 		return ""
 	}
@@ -91,11 +91,11 @@ func TestClipResolutionIsExactAndReadOnly(t *testing.T) {
 	}
 	check(t, os.Mkdir(filepath.Join(root, "es"), 0o700))
 	check(t, os.WriteFile(legacy, wav(1), 0o600))
-	if path, duration, err := resolveClip(root, LocaleEs, FuelOne, noMP3); err != nil || path != legacy || duration != time.Second {
+	if path, _, duration, err := resolveClip(root, LocaleEs, FuelOne, noMP3); err != nil || path != legacy || duration != time.Second {
 		t.Fatal(path, duration, err)
 	}
 	check(t, os.WriteFile(wavPath, wavBytes(320), 0o600))
-	if path, duration, err := resolveClip(root, LocaleEs, FuelOne, noMP3); err != nil || path != wavPath || duration != 10*time.Millisecond {
+	if path, _, duration, err := resolveClip(root, LocaleEs, FuelOne, noMP3); err != nil || path != wavPath || duration != 10*time.Millisecond {
 		t.Fatal(path, duration, err)
 	}
 	if kind(t, root, LocaleEn) != "NotFound" {
@@ -108,7 +108,7 @@ func TestClipResolutionIsExactAndReadOnly(t *testing.T) {
 	}
 	check(t, os.Remove(wavPath))
 	mp3 := func(string) (time.Duration, error) { return time.Second, nil }
-	if path, _, err := resolveClip(root, LocaleEs, FuelOne, mp3); err != nil || path != mp3Path {
+	if path, _, _, err := resolveClip(root, LocaleEs, FuelOne, mp3); err != nil || path != mp3Path {
 		t.Fatal(path, err)
 	}
 	check(t, os.Remove(mp3Path))
@@ -143,7 +143,7 @@ func TestPCMContract(t *testing.T) {
 func TestVoiceWithoutClips(t *testing.T) {
 	silent, err := newVoice("")
 	check(t, err)
-	if played, err := silent.play(LocaleEs, FuelOne, 0); played || err != nil {
+	if played, err := silent.play(LocaleEs, FuelOne, 100, 0); played || err != nil {
 		t.Fatal(played, err)
 	}
 	root := t.TempDir()

@@ -226,7 +226,7 @@ func (l *Local) scan() {
 	l.stamps = stamps
 	for locale, code := range localeCodes {
 		l.status.Assets[code] = l.clips != "" && !slices.ContainsFunc(Intents, func(intent Intent) bool {
-			_, _, err := resolveClip(l.clips, Locale(locale), intent, mp3Duration)
+			_, _, _, err := resolveClip(l.clips, Locale(locale), intent, mp3Duration)
 			return err != nil
 		})
 	}

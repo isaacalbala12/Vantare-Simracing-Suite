@@ -321,7 +321,7 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		case !r.clipsConfigured:
 			playErr = clipError{"NotFound", "sin carpeta de clips; indicar --clips"}
 		default:
-			played, playErr = r.voice.play(message.Locale, message.Intent, now)
+			played, playErr = r.voice.play(message.Locale, message.Intent, r.settings.Volume, now)
 		}
 		audio := ipc.AudioOutcomeDisabled
 		switch {

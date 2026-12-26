@@ -676,7 +676,7 @@ func TestStatusConnectionHistoryAndMissingVoice(t *testing.T) {
 // fakeVoice no abre ningún dispositivo de audio.
 type fakeVoice struct{ until time.Duration }
 
-func (v *fakeVoice) play(_ Locale, _ Intent, now time.Duration) (bool, error) {
+func (v *fakeVoice) play(_ Locale, _ Intent, _ uint8, now time.Duration) (bool, error) {
 	v.until = now + 4*time.Second
 	return true, nil
 }

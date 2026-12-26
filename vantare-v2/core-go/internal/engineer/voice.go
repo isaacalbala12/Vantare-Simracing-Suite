@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -64,10 +65,11 @@ func clipNames(locale Locale, intent Intent) [3]string {
 
 // resolveClip no admite clips que salgan de la carpeta ni medios irregulares. Si
 // un candidato existe pero está mal, no se prueba otro.
-func resolveClip(root string, locale Locale, intent Intent, mp3 func(string) (time.Duration, error)) (string, time.Duration, error) {
+// De un WAV devuelve además sus bytes, ya validados: son los que suenan.
+func resolveClip(root string, locale Locale, intent Intent, mp3 func(string) (time.Duration, error)) (string, []byte, time.Duration, error) {
 	dir, err := os.OpenRoot(root)
 	if err != nil {
-		return "", 0, err
+		return "", nil, 0, err
 	}
 	defer dir.Close()
 	for _, name := range clipNames(locale, intent) {
@@ -79,38 +81,38 @@ func resolveClip(root string, locale Locale, intent Intent, mp3 func(string) (ti
 			if strings.Contains(err.Error(), "escapes") {
 				err = clipError{"InvalidInput", "clip fuera de carpeta o irregular"}
 			}
-			return "", 0, err
+			return "", nil, 0, err
 		}
 		if !info.Mode().IsRegular() {
-			return "", 0, clipError{"InvalidInput", "clip fuera de carpeta o irregular"}
+			return "", nil, 0, clipError{"InvalidInput", "clip fuera de carpeta o irregular"}
 		}
 		if info.Size() == 0 || info.Size() > maxClipBytes {
-			return "", 0, clipError{"InvalidData", "clip vacío o mayor que 4 MiB"}
+			return "", nil, 0, clipError{"InvalidData", "clip vacío o mayor que 4 MiB"}
 		}
 		path, err := filepath.Abs(filepath.Join(root, name))
 		if err != nil {
-			return "", 0, err
+			return "", nil, 0, err
 		}
 		if strings.HasSuffix(name, ".mp3") {
 			duration, err := mp3(path)
-			return path, duration, err
+			return path, nil, duration, err
 		}
 		file, err := dir.Open(name)
 		if err != nil {
-			return "", 0, err
+			return "", nil, 0, err
 		}
 		defer file.Close()
 		data, err := io.ReadAll(io.LimitReader(file, maxClipBytes+1))
 		if err != nil {
-			return "", 0, err
+			return "", nil, 0, err
 		}
 		if len(data) > maxClipBytes {
-			return "", 0, errBadWav
+			return "", nil, 0, errBadWav
 		}
 		duration, err := pcmDuration(data)
-		return path, duration, err
+		return path, data, duration, err
 	}
-	return "", 0, clipError{"NotFound", "clip Kokoro ausente"}
+	return "", nil, 0, clipError{"NotFound", "clip Kokoro ausente"}
 }
 
 // pcmDuration exige RIFF/WAVE PCM de 16 bits con cabecera canónica de 44 bytes.
@@ -119,10 +121,14 @@ func pcmDuration(b []byte) (time.Duration, error) {
 		return 0, errBadWav
 	}
 	u16, u32 := binary.LittleEndian.Uint16, binary.LittleEndian.Uint32
+	// El volumen multiplica muestras de 16 bits: otra anchura se dice tal cual.
+	if bits := u16(b[34:]); bits != 16 {
+		return 0, clipError{"InvalidData", fmt.Sprintf("clip de %d bits: solo se admite PCM de 16", bits)}
+	}
 	channels, rate, size := u16(b[22:]), u32(b[24:]), u32(b[40:])
 	block := uint32(channels) * 2
 	if u32(b[16:]) != 16 || u16(b[20:]) != 1 || channels < 1 || channels > 2 || rate < 16000 || rate > 48000 ||
-		u16(b[34:]) != 16 || uint32(u16(b[32:])) != block || u32(b[28:]) != rate*block || size == 0 ||
+		uint32(u16(b[32:])) != block || u32(b[28:]) != rate*block || size == 0 ||
 		size%block != 0 || uint64(size)+44 != uint64(len(b)) || uint64(u32(b[4:]))+8 != uint64(len(b)) {
 		return 0, errBadWav
 	}
@@ -133,10 +139,22 @@ func pcmDuration(b []byte) (time.Duration, error) {
 	return duration, nil
 }
 
+// attenuate baja en el sitio las muestras de un WAV ya validado; volume es de 0
+// a 100, así que no puede desbordar.
+func attenuate(wav []byte, volume uint8) {
+	if volume >= 100 {
+		return
+	}
+	for i := 44; i+1 < len(wav); i += 2 {
+		sample := int32(int16(binary.LittleEndian.Uint16(wav[i:])))
+		binary.LittleEndian.PutUint16(wav[i:], uint16(int16(sample*int32(volume)/100)))
+	}
+}
+
 // speaker es la voz que usa la radio.
 type speaker interface {
 	// play devuelve false si no hay carpeta: la voz está desactivada.
-	play(Locale, Intent, time.Duration) (bool, error)
+	play(_ Locale, _ Intent, volume uint8, now time.Duration) (bool, error)
 	stop() error
 	// tick devuelve true al terminar el clip en curso.
 	tick(time.Duration) (bool, error)
@@ -159,19 +177,19 @@ func newVoice(root string) (*cachedVoice, error) {
 }
 
 // play true significa que WinMM aceptó el inicio, no que se haya oído.
-func (v *cachedVoice) play(locale Locale, intent Intent, now time.Duration) (bool, error) {
+func (v *cachedVoice) play(locale Locale, intent Intent, volume uint8, now time.Duration) (bool, error) {
 	if v.root == "" {
 		return false, nil
 	}
 	calledAt := time.Now()
-	path, duration, err := resolveClip(v.root, locale, intent, mp3Duration)
+	path, wav, duration, err := resolveClip(v.root, locale, intent, mp3Duration)
 	if err != nil {
 		return false, err
 	}
 	if err := v.stop(); err != nil {
 		return false, err
 	}
-	if v.stopper, err = playClip(path); err != nil {
+	if v.stopper, err = playClip(path, wav, volume); err != nil {
 		return false, err
 	}
 	// Abrir el medio no recorta el clip recién iniciado; el TTL sigue mandando.

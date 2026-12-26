@@ -21,17 +21,43 @@ var (
 const (
 	sndAsync     = 0x0001
 	sndNodefault = 0x0002
-	sndFilename  = 0x00020000
+	sndMemory    = 0x0004
 )
 
-// playClip inicia un WAV o MP3 ya validado y devuelve cómo pararlo.
-func playClip(path string) (func() error, error) {
+// sounding es el WAV que WinMM está leyendo de memoria: vive aquí hasta que
+// suene otro, también después de pararlo. Solo desde el hilo de la radio.
+var sounding []byte
+
+// playMemory toca un WAV en memoria; nil para lo que suene. Las pruebas lo
+// sustituyen: no abren el dispositivo.
+var playMemory = func(wav []byte) bool {
+	var data unsafe.Pointer
+	var flags uintptr
+	if wav != nil {
+		data, flags = unsafe.Pointer(&wav[0]), sndMemory|sndAsync|sndNodefault
+	}
+	ok, _, _ := playSound.Call(uintptr(data), 0, flags)
+	return ok != 0
+}
+
+// playClip inicia un WAV (sus bytes) o un MP3 (su ruta), ya validados, al
+// volumen pedido y sin tocar el de Windows; devuelve cómo pararlo.
+func playClip(path string, wav []byte, volume uint8) (func() error, error) {
 	if strings.HasSuffix(path, ".mp3") {
 		alias, err := mciOpen(path)
 		if err != nil {
 			return nil, err
 		}
-		if _, err := mci("play " + alias + " from 0"); err != nil {
+		start := func() error {
+			if volume < 100 { // MCI va de 0 a 1000; sin poder bajarlo, no suena
+				if _, err := mci(fmt.Sprintf("setaudio %s volume to %d", alias, int(volume)*10)); err != nil {
+					return err
+				}
+			}
+			_, err := mci("play " + alias + " from 0")
+			return err
+		}
+		if err := start(); err != nil {
 			_, closeErr := mci("close " + alias)
 			return nil, errors.Join(err, closeErr)
 		}
@@ -41,22 +67,20 @@ func playClip(path string) (func() error, error) {
 			return errors.Join(stopped, closed)
 		}, nil
 	}
-	name, err := windows.UTF16PtrFromString(path)
-	if err != nil {
-		return nil, err
-	}
-	if ok, _, _ := playSound.Call(uintptr(unsafe.Pointer(name)), 0, sndFilename|sndAsync|sndNodefault); ok == 0 {
+	attenuate(wav, volume)
+	if !playMemory(wav) {
 		return nil, errors.New("WinMM no pudo iniciar el clip")
 	}
+	sounding = wav // el anterior ya está parado por este
 	return func() error {
-		if ok, _, _ := playSound.Call(0, 0, 0); ok == 0 {
+		if !playMemory(nil) {
 			return errors.New("WinMM no pudo detener el clip")
 		}
 		return nil
 	}, nil
 }
 
-func mci(command string) (string, error) {
+var mci = func(command string) (string, error) {
 	text, err := windows.UTF16PtrFromString(command)
 	if err != nil {
 		return "", err

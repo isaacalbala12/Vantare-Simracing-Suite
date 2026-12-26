@@ -49,7 +49,7 @@ export const analysisText = {
   vehicle: "Coche",
   session: "Sesión",
   see: "Ver vueltas",
-  seeRecording: (name: string) => `Ver ${name}`,
+  seeRecording: (name: string) => `Ver vueltas: ${name}`,
   recordingsCount: (count: number) =>
     count === 1 ? "1 grabación" : `${count} grabaciones`,
   used: (size: string) => `Ocupan ${size}.`,

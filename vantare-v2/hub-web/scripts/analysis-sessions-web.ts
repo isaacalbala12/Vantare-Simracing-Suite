@@ -51,7 +51,7 @@ export async function checkAnalysisSessions(
         );
         await toRecordings(page);
         const real = page.getByRole("button", {
-          name: /^Ver Spa, Porsche.*GT3, \+1 sesión/,
+          name: /^Ver vueltas: Spa, Porsche.*GT3, \+1 sesión/,
         });
         await visible(real);
         const legacy = page

@@ -29,8 +29,10 @@ export type StrategyAction =
       : never)
   | Cancel;
 // How often the screen asks the host for the end of a calculation. The host
-// only moves a calculation on when asked, and never pushes the result.
+// only moves a calculation on when asked, and never pushes the result. Most
+// take under a tenth of a second: it asks soon at first and then settles.
 export const calculationPollMs = 250;
+const firstPollMs = 20;
 // Read errors in a row the screen puts up with while it asks; then it stops
 // and lets the person retry or cancel.
 export const calculationPollFailures = 3;
@@ -145,6 +147,7 @@ export function useStrategy(client: StrategyClient) {
     if (!calculating || computeId == null || pollFailed) return;
     const token = session.current;
     let failures = 0;
+    let pause = firstPollMs;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
     async function poll() {
@@ -173,7 +176,9 @@ export function useStrategy(client: StrategyClient) {
           }
         }
       }
-      timer = setTimeout(poll, calculationPollMs);
+      // after an error, the usual pace: the retries must outlast a hiccup
+      timer = setTimeout(poll, failures ? calculationPollMs : pause);
+      pause = Math.min(pause * 2, calculationPollMs);
     }
     timer = setTimeout(poll, 0);
     return () => {

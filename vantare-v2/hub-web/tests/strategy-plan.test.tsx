@@ -350,6 +350,21 @@ describe("states of the plan", () => {
     expect(views(request)).toBe(after);
   });
 
+  it("asks soon at first, so a short calculation shows at once, and then settles", async () => {
+    vi.useFakeTimers();
+    const request = mount("calculating");
+    await openPlanSimulated();
+    click("Calcular plan");
+    await advance(0);
+    const before = views(request);
+    await advance(100);
+    expect(views(request) - before).toBeGreaterThanOrEqual(2);
+    await advance(900);
+    const settled = views(request);
+    await advance(1000);
+    expect(views(request) - settled).toBe(4);
+  });
+
   it("keeps asking after a transient read error and ends the calculation when the host answers", async () => {
     vi.useFakeTimers();
     let armed = false;

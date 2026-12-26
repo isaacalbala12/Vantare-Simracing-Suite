@@ -5,6 +5,7 @@ package strategy
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -34,9 +35,14 @@ func TestRevision8ALateSaveIsNotSomeoneElsesChange(t *testing.T) {
 		t.Fatal(got)
 	}
 	free()
-	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(string(away.read("equipo.json")), "Carrera del domingo"); {
+	for deadline := time.Now().Add(10 * time.Second); ; {
+		// Mientras el guardado escribe, Windows puede negar la lectura: se vuelve a mirar.
+		saved, err := os.ReadFile(away.file("equipo.json"))
+		if err == nil && strings.Contains(string(saved), "Carrera del domingo") {
+			break
+		}
 		if time.Now().After(deadline) {
-			t.Fatal("el guardado tardío no llega al disco: el caso no se da")
+			t.Fatal("el guardado tardío no llega al disco: el caso no se da: ", err)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

@@ -11,8 +11,8 @@ import {
   licenseTime,
   cuentaText as text,
 } from "../../i18n/account.es";
-import { Button } from "../../ui/Button";
-import { Apartado, Fila } from "../../ui/kit/Apartado";
+import { Button } from "../Button";
+import { Apartado, Fila } from "../kit/Apartado";
 
 /** El plan que se puede afirmar: el del servidor y, sin él, lo que firma la licencia. */
 export function planKind(value: AccountView): CloudPlanKind | undefined {

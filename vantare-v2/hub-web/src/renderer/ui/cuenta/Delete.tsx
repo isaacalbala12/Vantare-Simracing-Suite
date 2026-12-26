@@ -5,10 +5,10 @@ import type {
 } from "../../../contract/generated/account";
 import { accountLimits } from "../../../contract/generated/account";
 import { cuentaText as text } from "../../i18n/account.es";
-import { Button } from "../../ui/Button";
-import { HoldButton } from "../../ui/HoldButton";
-import { Apartado, Fila } from "../../ui/kit/Apartado";
-import { WindowAlertDialog as Dialog } from "../../ui/WindowDialog";
+import { Button } from "../Button";
+import { HoldButton } from "../HoldButton";
+import { Apartado, Fila } from "../kit/Apartado";
+import { WindowAlertDialog as Dialog } from "../WindowDialog";
 import { planKind } from "./Plan";
 
 /**

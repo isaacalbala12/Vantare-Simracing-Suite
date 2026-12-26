@@ -4,14 +4,15 @@ import {
   pilotEditorLimits,
 } from "../../../contract/generated/contract";
 import { usePilot } from "../../app/PilotState";
+import { Glyph } from "../../assets/icons/Glyph";
 import { cuentaText as text } from "../../i18n/account.es";
 import { t } from "../../i18n/es";
-import { Button } from "../../ui/Button";
-import { initials } from "../../ui/initials";
-import { MenuButton, type MenuEntry } from "../../ui/kit/Menu";
-import { shake } from "../../ui/kit/motion";
-import { PilotCropper } from "../../ui/PilotCropper";
-import { WindowDialog as Dialog } from "../../ui/WindowDialog";
+import { Button } from "../Button";
+import { initials } from "../initials";
+import { MenuButton, type MenuEntry } from "../kit/Menu";
+import { shake } from "../kit/motion";
+import { PilotCropper } from "../PilotCropper";
+import { WindowDialog as Dialog } from "../WindowDialog";
 
 export const photoUrl = (fields?: PilotFields) =>
   fields?.photo ? `data:image/jpeg;base64,${fields.photo}` : undefined;
@@ -66,7 +67,7 @@ export function Head({
     },
   ];
   const face = photo ? (
-    <img alt="" src={photo} />
+    <img alt={""} src={photo} />
   ) : (
     <span aria-hidden="true">{initials(name)}</span>
   );
@@ -80,8 +81,10 @@ export function Head({
             items={menu}
             chevron={false}
             disabled={locked}
-            mark="✎"
-          />
+          >
+            <Glyph name="camera" />
+            <span className="v-sr-only">{text.photoChange}</span>
+          </MenuButton>
         ) : (
           <Button size="sm" disabled={locked} onClick={pick}>
             {text.photoAdd}
@@ -160,7 +163,7 @@ export function Head({
                 role="img"
                 aria-label={text.hiddenEmail}
               >
-                ••••••••••••
+                {text.mask}
               </p>
             ))}
           {email && (

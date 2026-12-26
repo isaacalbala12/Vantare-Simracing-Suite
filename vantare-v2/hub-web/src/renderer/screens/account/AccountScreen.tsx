@@ -6,15 +6,15 @@ import { useAutoLoadPilot, usePilot } from "../../app/PilotState";
 import { SectionChrome } from "../../app/SectionChrome";
 import { accountText, cuentaText as text } from "../../i18n/account.es";
 import { Button } from "../../ui/Button";
+import { Column, Note } from "../../ui/cuenta/Column";
+import { Delete } from "../../ui/cuenta/Delete";
+import { Head } from "../../ui/cuenta/Head";
+import { Pilot } from "../../ui/cuenta/Pilot";
+import { Plan, planKind } from "../../ui/cuenta/Plan";
 import { Callout, Skeleton } from "../../ui/Data";
 import { HoldButton } from "../../ui/HoldButton";
 import { Page } from "../../ui/kit";
 import { Apartado, Fila } from "../../ui/kit/Apartado";
-import { Delete } from "./Delete";
-import { Head } from "./Head";
-import { Pilot } from "./Pilot";
-import { Plan, planKind } from "./Plan";
-import "./cuenta.css";
 
 /** Cuenta: quién soy aquí. */
 export function AccountScreen() {
@@ -175,11 +175,9 @@ export function AccountScreen() {
   return (
     <Page scroll>
       <SectionChrome title={accountText.title} rail={false} />
-      <div className="v-cuenta" key={pilot.sessionGeneration}>
+      <Column key={pilot.sessionGeneration}>
         {notices.map((message) => (
-          <p className="h-note" role="status" key={message}>
-            {message}
-          </p>
+          <Note key={message}>{message}</Note>
         ))}
         {!signedIn ? (
           <Apartado>
@@ -211,11 +209,7 @@ export function AccountScreen() {
               disabled={disabled}
               onChangeEmail={web}
             />
-            {status === "loading" && !account && (
-              <p className="h-note" role="status">
-                {text.loading}
-              </p>
-            )}
+            {status === "loading" && !account && <Note>{text.loading}</Note>}
             {status === "failed" && (
               <Apartado>
                 <Fila bad title={text.loadFailed}>
@@ -236,7 +230,7 @@ export function AccountScreen() {
             <Delete value={value} disabled={disabled} run={run} />
           </>
         )}
-      </div>
+      </Column>
     </Page>
   );
 }

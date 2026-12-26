@@ -10,10 +10,10 @@ import { usePilot } from "../../app/PilotState";
 import { cuentaText as text } from "../../i18n/account.es";
 import { t } from "../../i18n/es";
 import { pilotText } from "../../i18n/pilot.es";
-import { Button } from "../../ui/Button";
-import { Callout } from "../../ui/Data";
-import { Select } from "../../ui/Forms";
-import { Apartado, Fila } from "../../ui/kit/Apartado";
+import { Button } from "../Button";
+import { Callout } from "../Data";
+import { Select } from "../Forms";
+import { Apartado, Fila } from "../kit/Apartado";
 
 const edited = [
   "country",
@@ -183,7 +183,7 @@ export function Pilot() {
                 {t("pilot.invalid")}
               </p>
             )}
-            <Fila title="" detail={text.pilotPrivate}>
+            <Fila title={""} detail={text.pilotPrivate}>
               <Button
                 onClick={() => {
                   pilot.discard();

@@ -200,6 +200,7 @@ export const cuentaText = {
   photoRemove: "Quitar la foto",
   photoTitle: "Recorta la foto",
   hiddenEmail: "Correo tapado",
+  mask: "••••••••••••",
   showEmail: "Ver el correo",
   hideEmail: "Tapar el correo",
   changeEmail: "Cambiar el correo",

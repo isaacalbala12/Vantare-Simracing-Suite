@@ -266,6 +266,18 @@ fn killed_with_more_than_a_window_of_blocks_resumes_every_one_and_continues() {
     assert_eq!(resumed.response(), json!(["ack", 2050]));
     resumed.send(&json!(["append", contiguous_payload(2051)]));
     assert_eq!(resumed.response(), json!(["ack", 2051]));
+    resumed.send(&json!(["stop"]));
+    assert!(resumed.child.wait().unwrap().success());
+    // Lo recuperado del WAL también queda en grupos de 2048 filas.
+    let largest: u64 = duckdb::Connection::open(&db.0)
+        .unwrap()
+        .query_row(
+            "SELECT max(rows)::UBIGINT FROM (SELECT sum(count) AS rows FROM pragma_storage_info('series_chunks') WHERE column_name = 'idx' AND segment_type <> 'VALIDITY' GROUP BY row_group_id)",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(largest, 2048);
 }
 
 #[test]

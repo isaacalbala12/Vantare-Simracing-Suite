@@ -5,6 +5,7 @@ use super::*;
 mod index_gap;
 mod loss_cause;
 mod resume_scan;
+mod row_groups;
 
 #[test]
 fn actual_metadata_faults_expose_current_open_error_codes_without_matching_text() {

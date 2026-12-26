@@ -53,7 +53,7 @@ fn both(db: &Database) -> Scanned {
 /// Bloque `n` con índice guardado `index`: vueltas de 7 bloques y una sesión
 /// nueva cada 23 (la vuelta que queda a medias se abandona). Sella la última
 /// de cada vuelta.
-fn block(n: u64, index: u64, lost: u64) -> SeriesChunk {
+pub(super) fn block(n: u64, index: u64, lost: u64) -> SeriesChunk {
     let (session, lap, offset) = (n / 23, (n % 23) / 7, (n % 23) % 7);
     let sealed = if offset == 6 {
         (index + 1).to_string()
@@ -64,7 +64,7 @@ fn block(n: u64, index: u64, lost: u64) -> SeriesChunk {
 }
 
 /// Índices `1..=count` sin saltos.
-fn contiguous(count: u64) -> Vec<SeriesChunk> {
+pub(super) fn contiguous(count: u64) -> Vec<SeriesChunk> {
     (0..count).map(|n| block(n, n + 1, 0)).collect()
 }
 
@@ -85,7 +85,7 @@ fn with_holes(count: u64, hole_every: u64, hole: u64) -> Vec<SeriesChunk> {
 }
 
 /// Escribe los bloques en una sola transacción y deja el watermark al final.
-fn with(chunks: &[SeriesChunk]) -> Database {
+pub(super) fn with(chunks: &[SeriesChunk]) -> Database {
     let db = Database::new();
     drop(Store::open(&db.0, false).unwrap());
     let mut connection = Connection::open(&db.0).unwrap();

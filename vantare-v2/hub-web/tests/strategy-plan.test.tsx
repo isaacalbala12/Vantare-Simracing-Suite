@@ -271,7 +271,7 @@ describe("states of the plan", () => {
       revision: expect.any(String),
       form: seen.view?.form,
     });
-    click("Cancelar");
+    click("Cancelar cálculo");
     await screen.findByRole("heading", { name: "Sin calcular" });
     expect(sent(request, "strategy.cancel")).toEqual({
       method: "strategy.cancel",
@@ -296,7 +296,7 @@ describe("states of the plan", () => {
     await openPlan();
     click("Calcular plan");
     await screen.findByRole("heading", { name: "Calculando…" });
-    click("Cancelar");
+    click("Cancelar cálculo");
     await screen.findByRole("heading", { name: "Sin calcular" });
     click("Calcular plan");
     await screen.findByRole("heading", { name: "Calculando…" });
@@ -339,8 +339,10 @@ describe("states of the plan", () => {
     await advance(750);
     expect(views(request)).toBeGreaterThanOrEqual(before + 2);
     // asking never disables the way out
-    expect((button("Cancelar") as HTMLButtonElement).disabled).toBe(false);
-    click("Cancelar");
+    expect((button("Cancelar cálculo") as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    click("Cancelar cálculo");
     await advance(0);
     expect(heading("Sin calcular")).toBeTruthy();
     const after = views(request);
@@ -399,11 +401,11 @@ describe("states of the plan", () => {
     await openPlan();
     click("Calcular plan");
     await screen.findByRole("heading", { name: "Calculando…" });
-    click("Cancelar");
+    click("Cancelar cálculo");
     await screen.findByRole("heading", { name: "Sin calcular" });
     click("Calcular plan");
     await screen.findByRole("heading", { name: "Calculando…" });
-    click("Cancelar");
+    click("Cancelar cálculo");
     await screen.findByRole("heading", { name: "Sin calcular" });
     const cancels = request.mock.calls
       .map(([r]) => r)
@@ -423,7 +425,7 @@ describe("states of the plan", () => {
     await openPlan();
     click("Calcular plan");
     await screen.findByRole("heading", { name: "Calculando…" });
-    click("Cancelar");
+    click("Cancelar cálculo");
     await screen.findByRole("heading", { name: "Sin calcular" });
     click("Calcular plan");
     expect((await screen.findByRole("alert")).textContent).toBe(
@@ -618,13 +620,13 @@ describe("result of a calculation", () => {
     const rows = tableRows();
     expect(rows).toHaveLength(6);
     expect(rows[0]).toContain("1 a 43");
-    expect(rows[0]).toContain("sale con 82,0 L · 100 %");
+    expect(rows[0]).toContain("sale con 82,0 L, 100 %");
     expect(rows[0]).toContain("Vuelta 43");
-    expect(rows[0]).toContain("+78 L · +99 %");
+    expect(rows[0]).toContain("+78 L, +99 %");
     expect(rows[0]).toContain("Nuevas");
     expect(rows[5]).toContain("213 a 236");
     expect(rows[5]).toContain("Meta");
-    expect(rows[5]).toContain("llega con 2,1 L · 4 %");
+    expect(rows[5]).toContain("llega con 2,1 L, 4 %");
   });
 
   it("shows kept tyres and an absent reserve without inventing them", async () => {
@@ -1161,13 +1163,13 @@ describe("Confirmar y calcular", () => {
     edit();
     fill({ "Nombre de la carrera": "Copa Fuji", "Ritmo por vuelta": "91,5" });
     click("Confirmar y calcular");
-    await screen.findByRole("button", { name: "Cancelar" });
+    await screen.findByRole("button", { name: "Cancelar cálculo" });
     expect(methods(request).filter((m) => m !== "strategy.view")).toEqual([
       "strategy.open",
       "strategy.confirm",
       "strategy.compute",
     ]);
-    click("Cancelar");
+    click("Cancelar cálculo");
     await screen.findByRole("heading", { name: "Sin calcular" });
     fireEvent.click(tab("Datos"));
     // the host drops what a cancelled calculation was given; what was confirmed stays

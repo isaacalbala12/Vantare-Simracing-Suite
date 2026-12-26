@@ -299,17 +299,17 @@ describe("the proposal with the same calendar as an outdated plan", () => {
 describe("the question before something is lost", () => {
   const c = strategy.calc.accept.confirm;
   it("says «Descartar cambios» brings the plan back only when the file holds it", () => {
-    expect(c.replaceDetail("6:01:04 · 5 paradas", true)).toBe(
-      "El plan aceptado de ahora (6:01:04 · 5 paradas) se pierde cuando guardes el archivo. Hasta entonces, «Descartar cambios» lo recupera.",
+    expect(c.replaceDetail("6:01:04, 5 paradas", true)).toBe(
+      "El plan aceptado de ahora (6:01:04, 5 paradas) se pierde cuando guardes el archivo. Hasta entonces, «Descartar cambios» lo recupera.",
     );
-    expect(c.replaceDetail("6:01:04 · 5 paradas", false)).toBe(
-      "El plan aceptado de ahora (6:01:04 · 5 paradas) se pierde y no se puede recuperar: todavía no está guardado en el archivo.",
+    expect(c.replaceDetail("6:01:04, 5 paradas", false)).toBe(
+      "El plan aceptado de ahora (6:01:04, 5 paradas) se pierde y no se puede recuperar: todavía no está guardado en el archivo.",
     );
-    expect(c.removeDetail("6:01:04 · 5 paradas", true)).toContain(
+    expect(c.removeDetail("6:01:04, 5 paradas", true)).toContain(
       "«Descartar cambios» lo recupera",
     );
-    expect(c.removeDetail("6:01:04 · 5 paradas", false)).toBe(
-      "El plan aceptado (6:01:04 · 5 paradas) se pierde y no se puede recuperar: todavía no está guardado en el archivo.",
+    expect(c.removeDetail("6:01:04, 5 paradas", false)).toBe(
+      "El plan aceptado (6:01:04, 5 paradas) se pierde y no se puede recuperar: todavía no está guardado en el archivo.",
     );
   });
 });

@@ -5,6 +5,7 @@ import { useDraft } from "../../app/drafts";
 import { Icon } from "../../assets/icons/Icon";
 import { strategy as t } from "../../i18n/strategy";
 import { circuits } from "../../screens/strategy/circuits";
+import { shake } from "../kit/motion";
 
 // Fields with a control. `team` and `variantMode` travel with the document but
 // have no control: the manual calculation only supports the dry mode.
@@ -225,10 +226,14 @@ export function useStrategyForm(
     : initialValues;
   const [errors, setErrors] = useState<Errors>(rejected ?? {});
 
-  const focusErrors = useCallback(
-    (node: HTMLDivElement | null) => node?.focus(),
-    [],
-  );
+  const focusErrors = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    node.focus();
+    for (const bad of document.querySelectorAll<HTMLElement>(
+      '.strategy-field [aria-invalid="true"]',
+    ))
+      shake(bad);
+  }, []);
   const [attempt, setAttempt] = useState(0);
   const id = useId();
   const v = values;
@@ -330,7 +335,7 @@ export function useStrategyForm(
         {help.length > 0 && (
           <small id={`${inputId}-help`} data-error={!!errors[key]}>
             {errors[key] && <Icon name="alert" />}
-            {help.join(" · ")}
+            {help.join(", ")}
           </small>
         )}
       </div>

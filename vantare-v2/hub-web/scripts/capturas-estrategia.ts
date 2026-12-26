@@ -29,7 +29,7 @@ const heading = (page: Page, name: string | RegExp) =>
 
 // la comparación ya contestada, con el titular que la resume
 const compare = (title: RegExp) => async (page: Page) => {
-  await click(page, "Comparar");
+  await click(page, "Comparar planes");
   await heading(page, title);
 };
 

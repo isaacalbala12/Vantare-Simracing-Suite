@@ -464,14 +464,16 @@ describe("a plan with pending changes", () => {
   it("is called Plan modificado, marks its figures as the previous ones and offers Recalcular and Restablecer", async () => {
     mount("plannedFuji");
     await stops();
-    expect(screen.queryByRole("button", { name: "Restablecer" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Restablecer plan" }),
+    ).toBeNull();
     expect(screen.queryByRole("button", { name: "Recalcular" })).toBeNull();
     await moveSecondStop();
     const figures = screen.getByRole("list", { name: "Cifras del plan" });
     expect(within(figures).getAllByText("valor anterior")).toHaveLength(2);
     expect(within(figures).getByText("6:01:04")).toBeTruthy();
     expect(button("Recalcular")).toBeTruthy();
-    expect(button("Restablecer")).toBeTruthy();
+    expect(button("Restablecer plan")).toBeTruthy();
     // the old guarantee is not said of a plan that no longer is that one
     expect(screen.queryByText(/Comprobado: es el plan más rápido/)).toBeNull();
     expect(
@@ -499,7 +501,7 @@ describe("a plan with pending changes", () => {
     expect(fileState()).toBe("saved");
     click("− 1 vuelta");
     await heading("Plan modificado");
-    click("Restablecer");
+    click("Restablecer plan");
     await waitFor(() => expect(status()).toBe("Ajustes restablecidos."));
     expect(fileState()).toBe("saved");
     expect(calls(request, "strategy.save")).toHaveLength(0);
@@ -524,9 +526,11 @@ describe("a plan with pending changes", () => {
     expect(screen.getByText("6:01:04")).toBeTruthy();
     expect(button("+ 1 vuelta").getAttribute("aria-disabled")).toBe("true");
     expect(screen.queryByRole("button", { name: "Recalcular" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Restablecer" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Restablecer plan" }),
+    ).toBeNull();
     const calculating = await lastView(request);
-    click("Cancelar");
+    click("Cancelar cálculo");
     await heading("Plan modificado");
     expect(calls(request, "strategy.cancel")).toEqual([
       { method: "strategy.cancel", computeId: calculating.plan.computeId },
@@ -562,7 +566,9 @@ describe("a plan with pending changes", () => {
     );
     expect(screen.getAllByRole("status")).toHaveLength(1);
     expect(screen.queryByText("valor anterior")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Restablecer" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Restablecer plan" }),
+    ).toBeNull();
     // the adjusted schedule is now the plan's, and no faster than the proven one
     expect(screen.getByText("Vuelta 42")).toBeTruthy();
     expect(screen.queryByText(/pendiente de recalcular/)).toBeNull();
@@ -620,7 +626,7 @@ describe("a plan with pending changes", () => {
     await stops();
     await moveSecondStop();
     const edited = await lastView(request);
-    click("Restablecer");
+    click("Restablecer plan");
     await waitFor(() => expect(status()).toBe("Ajustes restablecidos."));
     expect(calls(request, "strategy.resetEdit")).toEqual([
       {
@@ -631,7 +637,9 @@ describe("a plan with pending changes", () => {
     ]);
     expect(screen.getByText("Vuelta 85")).toBeTruthy();
     expect(screen.queryByText("valor anterior")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Restablecer" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Restablecer plan" }),
+    ).toBeNull();
     expect(screen.queryByRole("button", { name: "Recalcular" })).toBeNull();
   });
 
@@ -647,7 +655,7 @@ describe("a plan with pending changes", () => {
       ),
     ).toBeTruthy();
     expect(status()).toBe("Ningún plan termina la carrera con estos datos.");
-    click("Restablecer");
+    click("Restablecer plan");
     expect(await screen.findByText("Vuelta 85")).toBeTruthy();
     expect(screen.getByText("6:01:04")).toBeTruthy();
   });
@@ -689,22 +697,22 @@ describe("a failed recalculation", () => {
     [
       "plannedFujiInvalidSchedule",
       "Ese calendario no es válido",
-      "Las paradas no se pueden colocar así. Mueve alguna parada o pulsa «Restablecer».",
+      "Las paradas no se pueden colocar así. Mueve alguna parada o pulsa «Restablecer plan».",
     ],
     [
       "plannedFujiEventRules",
       "Las reglas del evento no permiten este calendario",
-      "El número de paradas choca con el mínimo o el máximo que pide el evento. Pulsa «Restablecer» para volver al plan calculado.",
+      "El número de paradas choca con el mínimo o el máximo que pide el evento. Pulsa «Restablecer plan» para volver al plan calculado.",
     ],
     [
       "plannedFujiNotPreserved",
       "El cálculo no ha respetado tus ajustes",
-      "El resultado no coincide con las paradas que pediste, así que no se ha aplicado. Puedes recalcular otra vez o pulsar «Restablecer».",
+      "El resultado no coincide con las paradas que pediste, así que no se ha aplicado. Puedes recalcular otra vez o pulsar «Restablecer plan».",
     ],
     [
       "plannedFujiEditFailed",
       "No se pudo recalcular",
-      "Algo falló durante el recálculo. Tus ajustes siguen ahí. Prueba otra vez o pulsa «Restablecer».",
+      "Algo falló durante el recálculo. Tus ajustes siguen ahí. Prueba otra vez o pulsa «Restablecer plan».",
     ],
   ])(
     "%s says what happened and never leaves Recalcular stuck",
@@ -721,7 +729,7 @@ describe("a failed recalculation", () => {
       expect(
         screen.getByRole("heading", { name: "Plan modificado" }),
       ).toBeTruthy();
-      expect(button("Restablecer")).toBeTruthy();
+      expect(button("Restablecer plan")).toBeTruthy();
       const recalculate = button("Recalcular") as HTMLButtonElement;
       expect(recalculate.disabled).toBe(false);
       expect(recalculate.getAttribute("aria-disabled")).not.toBe("true");
@@ -742,7 +750,7 @@ describe("a failed recalculation", () => {
 
 describe("a busy host", () => {
   it.each([
-    ["strategy.resetEdit", "Restablecer", "Ajustes restablecidos."],
+    ["strategy.resetEdit", "Restablecer plan", "Ajustes restablecidos."],
     ["strategy.recalculate", "Recalcular", "Recalculando el plan."],
   ] as const)(
     "retries %s once after reading the next view, with no alarm and no fixed wait",
@@ -819,7 +827,9 @@ describe("a conflict on the plan", () => {
     else if (method === "strategy.moveBoundary") {
       fireEvent.change(slider(), { target: { value: "90" } });
     } else
-      click(method === "strategy.recalculate" ? "Recalcular" : "Restablecer");
+      click(
+        method === "strategy.recalculate" ? "Recalcular" : "Restablecer plan",
+      );
     await waitFor(() =>
       expect(status()).toBe("El plan ha cambiado. Te mostramos el actual."),
     );
@@ -1130,7 +1140,7 @@ describe("Confirmar y calcular with adjustments pending", () => {
     fireEvent.click(tab("Plan"));
     await heading("Plan modificado");
     expect(button("Recalcular")).toBeTruthy();
-    expect(button("Restablecer")).toBeTruthy();
+    expect(button("Restablecer plan")).toBeTruthy();
   });
 
   it("keeps the text of the Plan tab for the same refusal there", async () => {

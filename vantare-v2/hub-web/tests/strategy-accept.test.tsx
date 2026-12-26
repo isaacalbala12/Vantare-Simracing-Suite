@@ -294,7 +294,7 @@ describe("the accepted plan of an opened file", () => {
     });
     expect(
       within(confirmation).getByText(
-        "El plan aceptado (6:01:04 · 5 paradas) se pierde cuando guardes el archivo. Hasta entonces, «Descartar cambios» lo recupera.",
+        "El plan aceptado (6:01:04, 5 paradas) se pierde cuando guardes el archivo. Hasta entonces, «Descartar cambios» lo recupera.",
       ),
     ).toBeTruthy();
     // the focus goes to the safe button
@@ -394,10 +394,10 @@ describe("a new proposal next to a plan accepted before", () => {
       name: "Ya tienes un plan aceptado",
     });
     expect(card.textContent).toMatch(
-      /Plan aceptado: 6:01:04 · 5 paradas · aceptado el \d{1,2} \p{L}+\.? 2026/u,
+      /Plan aceptado: 6:01:04, 5 paradas, aceptado el \d{1,2} \p{L}+\.? 2026/u,
     );
     expect(card.textContent).toContain(
-      "Esta propuesta: 6:01:06 · 5 paradas · 2,0 s más lenta",
+      "Esta propuesta: 6:01:06, 5 paradas, 2,0 s más lenta",
     );
     // the figure says it too
     expect(screen.getByText("2,0 s más que tu plan aceptado")).toBeTruthy();
@@ -435,7 +435,7 @@ describe("a new proposal next to a plan accepted before", () => {
     });
     expect(
       within(confirmation).getByText(
-        "El plan aceptado de ahora (6:01:04 · 5 paradas) se pierde cuando guardes el archivo. Hasta entonces, «Descartar cambios» lo recupera.",
+        "El plan aceptado de ahora (6:01:04, 5 paradas) se pierde cuando guardes el archivo. Hasta entonces, «Descartar cambios» lo recupera.",
       ),
     ).toBeTruthy();
     // nothing was sent, the card with the comparison gives its place, and no second Aceptar
@@ -879,7 +879,7 @@ describe("a recalculated plan", () => {
     expect(stateTag()).toBeNull();
     expect(fileState()).toBe("dirty");
     expect(calls(request, "strategy.unaccept")).toHaveLength(0);
-    click("Restablecer");
+    click("Restablecer plan");
     await waitFor(() => expect(status()).toBe("Ajustes restablecidos."));
     await heading(/ (vueltas|vuelta)\.$/);
     expect(stateTag()).toBe("Aceptado");
@@ -894,7 +894,7 @@ describe("a recalculated plan", () => {
     expect(
       screen.queryByRole("region", { name: "Ya tienes un plan aceptado" }),
     ).toBeNull();
-    click("Restablecer");
+    click("Restablecer plan");
     await screen.findByRole("region", { name: "Ya tienes un plan aceptado" });
   });
 });
@@ -927,9 +927,9 @@ describe("a proposal with the same calendar as an outdated accepted plan", () =>
     const card = screen.getByRole("region", {
       name: "Ya tienes un plan aceptado",
     });
-    expect(card.textContent).toContain("6:01:04 · 5 paradas · desactualizado");
+    expect(card.textContent).toContain("6:01:04, 5 paradas, desactualizado");
     expect(card.textContent).toContain(
-      "Esta propuesta: 6:02:45 · 5 paradas · mismas paradas",
+      "Esta propuesta: 6:02:45, 5 paradas, mismas paradas",
     );
     expect(
       within(card).getByText("Ritmo por vuelta: 1:30,472 → 1:30,900"),
@@ -1109,8 +1109,8 @@ describe("the card of an outdated accepted plan next to a proposal", () => {
     });
     expect(cardIcon()?.getAttribute("data-tone")).toBe("error");
     expect(card.textContent).toContain("el plan aceptado ya no llega a meta.");
-    expect(card.textContent).toContain("6:01:04 · 5 paradas · desactualizado");
-    expect(card.textContent).toContain("Esta propuesta: 6:01:06 · 5 paradas");
+    expect(card.textContent).toContain("6:01:04, 5 paradas, desactualizado");
+    expect(card.textContent).toContain("Esta propuesta: 6:01:06, 5 paradas");
     expect(card.textContent).toContain("2,0 s más lenta");
     expect(screen.getByText("6:01:06")).toBeTruthy();
   });
@@ -1217,7 +1217,7 @@ describe("what the question says about getting the plan back", () => {
       name: "¿Sustituir tu plan aceptado por esta propuesta?",
     });
     expect(question.textContent).toContain(
-      "El plan aceptado de ahora (6:01:04 · 5 paradas) se pierde y no se puede recuperar: todavía no está guardado en el archivo.",
+      "El plan aceptado de ahora (6:01:04, 5 paradas) se pierde y no se puede recuperar: todavía no está guardado en el archivo.",
     );
     expect(question.textContent).not.toContain("Descartar cambios");
   });
@@ -1236,7 +1236,7 @@ describe("what the question says about getting the plan back", () => {
       name: "¿Quitar el plan aceptado?",
     });
     expect(question.textContent).toContain(
-      "El plan aceptado (6:01:04 · 5 paradas) se pierde y no se puede recuperar: todavía no está guardado en el archivo.",
+      "El plan aceptado (6:01:04, 5 paradas) se pierde y no se puede recuperar: todavía no está guardado en el archivo.",
     );
     expect(question.textContent).not.toContain("Descartar cambios");
     // saved, the old words are true

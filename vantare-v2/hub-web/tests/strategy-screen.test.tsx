@@ -369,7 +369,7 @@ it("shows the data of the active variant and distinguishes the estimated laps", 
   expect(field("Depósito").value).toBe("82");
   expect(field("Vueltas que vas a dar").value).toBe("3");
   expect(field("Duración").value).toBe("90");
-  expect(screen.getByText(/Vueltas ≈ duración ÷ ritmo/)).toBeTruthy();
+  expect(screen.getByText(/Por ritmo salen unas/)).toBeTruthy();
   expect(document.body.textContent).not.toMatch(/[a-z]:[\\/]|\\\\/i);
 });
 
@@ -399,13 +399,11 @@ it("keeps invalid edits local, then restores the saved values and the triggering
   const laps = field("Vueltas que vas a dar");
   expect(laps.readOnly).toBe(false);
   fill({ Duración: "180" });
-  expect(screen.getByText(/Vueltas ≈ duración ÷ ritmo/).textContent).toContain(
-    "119",
-  );
+  expect(screen.getByText(/Por ritmo salen unas/).textContent).toContain("119");
   expect(laps.value).toBe("3");
   for (const pace of ["", "0", "0,00000000000000001"]) {
     fill({ "Ritmo por vuelta": pace });
-    expect(screen.queryByText(/Vueltas ≈ duración ÷ ritmo/)).toBeNull();
+    expect(screen.queryByText(/Por ritmo salen unas/)).toBeNull();
   }
   fill({ "Ritmo por vuelta": "90,472" });
   expect(laps.value).toBe("3");

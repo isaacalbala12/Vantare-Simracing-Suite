@@ -20,8 +20,8 @@ const heading = (page: Page, name: string | RegExp) =>
 const headline = /(vueltas|vuelta)\.$/;
 const PLAN_ORDER = [
   "⋯Más acciones de archivo",
-  "Exportar",
-  "Comparar",
+  "Exportar plan",
+  "Comparar planes",
   "Calcular de nuevo",
   "Aceptar propuesta",
   "Estrategia",
@@ -358,7 +358,7 @@ async function planFlow(
   );
   await verify(page, "plan-modificado", scheme);
   await shot("plan-modificado");
-  await press(button(page, "Restablecer"));
+  await press(button(page, "Restablecer plan"));
   await heading(page, headline);
 
   // cuánto cargar, a mano
@@ -379,7 +379,7 @@ async function planFlow(
       hasText: "Aceptado",
     }),
   );
-  await press(button(page, "Exportar"));
+  await press(button(page, "Exportar plan"));
   await visible(page.getByRole("menu", { name: "Exportar el plan" }));
   await verify(page, "exportar", scheme);
   await page.keyboard.press("Escape");
@@ -403,17 +403,22 @@ async function compareScenes(
     ["plannedFujiCompareFail", "comparar-fallo", "No se pudo comparar"],
   ] as const) {
     await openPlan(page, base, scene);
-    await press(button(page, "Comparar"));
+    await press(button(page, "Comparar planes"));
     await heading(page, title);
     await verify(page, name, scheme);
     await shot(name);
     await press(
-      button(page, name === "comparar-calculando" ? "Cancelar" : "Volver"),
+      button(
+        page,
+        name === "comparar-calculando"
+          ? "Cancelar cálculo"
+          : "Volver a mi plan",
+      ),
     );
     await heading(page, "Cinco paradas y 236 vueltas.");
     await until(
       () =>
-        button(page, "Comparar").evaluate(
+        button(page, "Comparar planes").evaluate(
           (node) => node === document.activeElement,
         ),
       10000,

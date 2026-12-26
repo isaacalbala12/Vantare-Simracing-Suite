@@ -168,15 +168,15 @@ export function certificateNotice(result: StrategyCalculationView): Notice {
   };
 }
 
-// «82,0 L · 100 %»; a resource the car does not use (0) is left out.
+// «82,0 L, 100 %»; a resource the car does not use (0) is left out.
 export function load(fuelLiters: number, vePercent: number) {
   const fuel = oneDecimal.format(fuelLiters);
   return [fuelLiters > 0 && `${fuel} L`, vePercent > 0 && percent(vePercent)]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
 }
 
-// The load added in a stop: «+78 L · +99 %»
+// The load added in a stop: «+78 L, +99 %»
 export function addedLoad(pit: StrategyPit) {
   return (
     [
@@ -184,7 +184,7 @@ export function addedLoad(pit: StrategyPit) {
       pit.vePercent > 0 && `+${percent(pit.vePercent)}`,
     ]
       .filter(Boolean)
-      .join(" · ") || t.noLoad
+      .join(", ") || t.noLoad
   );
 }
 
@@ -332,11 +332,11 @@ export function durationNote(compare: StrategyCompare | null) {
     : c.figureFaster(secondsText(compare.deltaSeconds));
 }
 
-// «6:01:04 · 5 paradas»
+// «6:01:04, 5 paradas»
 export function planSummary(result: StrategyCalculationView) {
   const { metrics } = result;
   return metrics
-    ? `${clock(metrics.totalSeconds)} · ${t.time.stops(metrics.pitCount)}`
+    ? `${clock(metrics.totalSeconds)}, ${t.time.stops(metrics.pitCount)}`
     : "";
 }
 

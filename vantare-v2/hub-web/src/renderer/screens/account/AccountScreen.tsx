@@ -6,7 +6,7 @@ import { useAutoLoadPilot, usePilot } from "../../app/PilotState";
 import { SectionChrome } from "../../app/SectionChrome";
 import { accountText, cuentaText as text } from "../../i18n/account.es";
 import { Button } from "../../ui/Button";
-import { Column, Note } from "../../ui/cuenta/Column";
+import { Column, Note, Title } from "../../ui/cuenta/Column";
 import { Delete } from "../../ui/cuenta/Delete";
 import { Head } from "../../ui/cuenta/Head";
 import { Pilot } from "../../ui/cuenta/Pilot";
@@ -40,6 +40,7 @@ export function AccountScreen() {
     return (
       <Page scroll>
         <SectionChrome title={accountText.title} rail={false} />
+        <Title />
         {state.error ? (
           <Callout title={state.error}>
             <Button onClick={state.reload}>{accountText.reload}</Button>
@@ -182,6 +183,7 @@ export function AccountScreen() {
         {notices.map((message) => (
           <Note key={message}>{message}</Note>
         ))}
+        {!signedIn && <Title />}
         {!signedIn ? (
           <Apartado>
             <Fila

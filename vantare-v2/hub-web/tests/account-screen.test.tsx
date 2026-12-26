@@ -377,3 +377,17 @@ it("puts a half deleted account above everything else", async () => {
     finish.compareDocumentPosition(plan) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
 });
+
+it("says why access is blocked even when the server reports a plan", async () => {
+  mount("cuenta-bloqueada-caducada");
+  await button(text.check);
+  expect(
+    screen.getByText("La credencial ha caducado; comprueba el acceso."),
+  ).toBeTruthy();
+});
+
+it("keeps a level-one heading without a session", async () => {
+  mount("ajustes-con-diseno");
+  await button(accountText.login);
+  expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
+});

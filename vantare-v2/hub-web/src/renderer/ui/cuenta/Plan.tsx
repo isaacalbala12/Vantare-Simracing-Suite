@@ -62,16 +62,7 @@ export function Plan({
     !waiting && kind !== "tester" && kind !== "founders" && !license?.tester;
 
   let row = (
-    <Fila
-      title={
-        value.plan.kind === "denied"
-          ? value.plan.text
-          : verified
-            ? text.verified
-            : text.unverified
-      }
-      bad={!verified}
-    >
+    <Fila title={verified ? text.verified : text.unverified} bad={!verified}>
       {check(text.check)}
     </Fila>
   );
@@ -87,6 +78,14 @@ export function Plan({
         detail={license.status === "expiring" ? text.expiringHelp : undefined}
       >
         {check(text.renewNow)}
+      </Fila>
+    );
+  else if (value.plan.kind === "denied")
+    // El motivo del bloqueo manda sobre el plan que cuente el servidor.
+    row = (
+      <Fila bad title={value.plan.text}>
+        {check(text.check)}
+        {(kind === "pro" || kind === "proPlus") && billing(text.card)}
       </Fila>
     );
   else if (kind === "tester" && verified)

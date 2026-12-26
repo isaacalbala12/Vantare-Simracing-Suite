@@ -135,11 +135,17 @@ impl Summary {
     }
 }
 
-pub(super) fn summary_frame(store: &Store, total: u64, lost: u64, mut laps: Vec<Value>) -> Value {
-    for index in 0..laps.len() {
-        let next = laps.get(index + 1).map(|next| next["first_chunk"].clone());
-        laps[index]["next_chunk"] = json!(next);
+/// Rellena `next_chunk`; `after` es el de la última.
+pub(super) fn link(laps: &mut [Value], after: Option<u64>) {
+    let mut next = json!(after);
+    for lap in laps.iter_mut().rev() {
+        lap["next_chunk"] = next;
+        next = lap["first_chunk"].clone();
     }
+}
+
+pub(super) fn summary_frame(store: &Store, total: u64, lost: u64, mut laps: Vec<Value>) -> Value {
+    link(&mut laps, None);
     // #2916: el motivo anotado, o null si no hay (nada perdido o base anterior).
     let cause = store.cause.map(vantare_runtime::flows::LossCause::name);
     json!(["summaries", ANALYSIS_VERSION, total, laps, lost, cause])

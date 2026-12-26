@@ -108,3 +108,44 @@ func TestALongOpenIsCutByCancelAndByGoingOnTrack(t *testing.T) {
 		t.Logf("%s: cortada en %s", how, time.Since(cut))
 	}
 }
+
+// Una lista de vueltas anteriores incompleta o descolocada no se enseña.
+func TestOlderLapsFromTheHelperAreChecked(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := func(laps ...string) string {
+		return `["older-laps","series-summary.v1",[` + strings.Join(laps, ",") + `]]`
+	}
+	for name, c := range map[string]struct {
+		older string
+		ok    bool
+	}{
+		"bien":        {reply(lapJSON(0, 1, "2"), lapJSON(1, 2, "3")), true},
+		"falta una":   {reply(lapJSON(1, 2, "3")), false},
+		"salto":       {reply(lapJSON(0, 1, "2"), lapJSON(1, 2, "4")), false},
+		"desorden":    {reply(lapJSON(1, 2, "1"), lapJSON(0, 1, "3")), false},
+		"otra orden":  {`["status",3,true,3]`, false},
+		"otra cuenta": {strings.Replace(reply(lapJSON(0, 1, "2"), lapJSON(1, 2, "3")), "v1", "v2", 1), false},
+	} {
+		path := recording(t, t.TempDir(), "series-1-1.duckdb", map[string]string{
+			"ready": `["ready",3,true,3]`, "status": `["status",3,true,3]`,
+			"summaries":  `["summaries","series-summary.v1",3,[` + lapJSON(2, 3, "null") + `],0]`,
+			"older-laps": c.older,
+		})
+		r, err := Open(t.Context(), exe, path, time.Now().Add(helperTimeout))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := r.Summaries(time.Now().Add(helperTimeout))
+		if err != nil {
+			t.Fatal(err)
+		}
+		failed := r.older(&s, time.Now().Add(helperTimeout), func() *module.Error { return nil })
+		r.Close()
+		if (failed == nil) != c.ok || c.ok && (len(s.Laps) != 3 || s.Laps[0].Lap != 0 || s.Laps[2].Lap != 2) {
+			t.Errorf("%s: %v, %d vueltas", name, failed, len(s.Laps))
+		}
+	}
+}

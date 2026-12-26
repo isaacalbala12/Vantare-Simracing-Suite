@@ -6,6 +6,8 @@ use vantare_runtime::flows::{ANALYSIS_VERSION, LapSummary};
 use super::{Result, SeriesAnalysis, SeriesChunk, Store, inspection, scan_windows_from};
 
 const LAP_SHAPE: u32 = 1;
+/// Unos 0,9 MB de respuesta; el Hub admite 2 MB.
+const MAX_OLDER_LAPS: usize = 1300;
 const TABLE: &str = "
 CREATE TABLE IF NOT EXISTS lap_summary (
     first_idx UBIGINT PRIMARY KEY,
@@ -172,11 +174,23 @@ pub(super) fn summaries(store: &Store) -> Result<Option<Value>> {
     if fingerprint(&store.connection)? != state.fingerprint {
         return Err("bloques incompatibles con la tabla de vueltas".into());
     }
-    let mut statement = store
-        .connection
-        .prepare("SELECT first_idx, body FROM lap_summary ORDER BY first_idx DESC LIMIT ?")?;
     let limit = inspection::CLOSED_LAPS + usize::from(state.active.is_some());
-    let rows = statement.query_map([u64::try_from(limit)?], |row| {
+    let laps = laps(&store.connection, state.through, limit)?;
+    store.laps_verified.set(true);
+    Ok(Some(inspection::summary_frame(
+        store,
+        state.total,
+        state.lost,
+        laps,
+    )))
+}
+
+/// Las `limit` últimas vueltas que empiezan en `last` o antes, en orden.
+fn laps(connection: &Connection, last: u64, limit: usize) -> Result<Vec<Value>> {
+    let mut statement = connection.prepare(
+        "SELECT first_idx, body FROM lap_summary WHERE first_idx <= ? ORDER BY first_idx DESC LIMIT ?",
+    )?;
+    let rows = statement.query_map([last, u64::try_from(limit)?], |row| {
         Ok((row.get::<_, u64>(0)?, row.get::<_, String>(1)?))
     })?;
     let mut laps = Vec::new();
@@ -189,12 +203,22 @@ pub(super) fn summaries(store: &Store) -> Result<Option<Value>> {
         laps.push(value);
     }
     laps.reverse();
-    Ok(Some(inspection::summary_frame(
-        store,
-        state.total,
-        state.lost,
-        laps,
-    )))
+    Ok(laps)
+}
+
+/// Las vueltas guardadas anteriores al bloque `before`. Solo tras `summaries`,
+/// que es quien comprueba la huella de los bloques: en lectura nadie puede
+/// cambiarlos con la base abierta. Sin tabla fiable, el Hub relee los bloques.
+pub(super) fn older(store: &Store, before: u64, limit: usize) -> Result<Value> {
+    if before == 0 || !(1..=MAX_OLDER_LAPS).contains(&limit) {
+        return Err("petición de vueltas fuera de límites".into());
+    }
+    if !store.laps_verified.get() {
+        return Ok(json!(["unsupported", "laps"]));
+    }
+    let mut laps = laps(&store.connection, before - 1, limit)?;
+    inspection::link(&mut laps, Some(before));
+    Ok(json!(["older-laps", ANALYSIS_VERSION, laps]))
 }
 
 pub(super) fn restore(store: &mut Store) -> Result<Option<Saved>> {

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"syscall"
 	"testing"
@@ -20,6 +21,7 @@ import (
 	"vantare/core/internal/core"
 	"vantare/core/internal/domain"
 	"vantare/core/internal/flows"
+	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/lmu"
 )
 
@@ -300,5 +302,71 @@ func TestStorageEndurance(t *testing.T) {
 	r := run(t, m, h, "analysis.compare", fmt.Sprintf(`,"session":%q,"a":0,"b":%d`, o.Session, laps-1))
 	if _, ok := r.payload.(*Compare); !ok {
 		t.Fatal(r.err)
+	}
+}
+
+// Las vueltas anteriores que da el ayudante son las mismas que rehace el Hub
+// releyendo los bloques, también con huecos y vueltas a medias.
+func TestStorageOlderLapsMatchReadingEveryBlock(t *testing.T) {
+	exe := realStorage(t)
+	var chunks []flows.SeriesChunk
+	index, sequence := uint64(0), uint64(0)
+	for lap := range uint32(400) {
+		for part := range 3 {
+			c := flows.SeriesChunk{Offset: uint64(part * 2),
+				Block: flows.LapBlock{Epoch: 1, Session: 1, Car: 7, Lap: lap, Gap: lap%41 == 5}}
+			if lap%37 == 3 && part == 1 {
+				index += 2
+				c.LostBefore = 2
+			}
+			index++
+			c.Index = index
+			for i := range 2 {
+				sequence++
+				at := float64(part*2 + i)
+				s := flows.LapSample{Sequence: sequence, DistanceM: domain.Reliable(at * 10), ElapsedS: domain.Reliable(at / 7),
+					SpeedMps: domain.Reliable(50 + float64(sequence%13)/3), Throttle: domain.Reliable(float64(sequence%7) / 7), Brake: domain.Reliable(0.0)}
+				if lap%29 == 2 {
+					s.Brake = domain.Quality[float64]{Level: domain.QualityStale, Value: 0.5}
+				}
+				c.Block.Samples = append(c.Block.Samples, s)
+			}
+			if part == 2 && lap%31 != 7 { // la 7 de cada 31 queda abandonada
+				c.Block.SealedAt = sequence + 1
+			}
+			chunks = append(chunks, c)
+		}
+	}
+	db := filepath.Join(t.TempDir(), "series-1700000000000-1.duckdb")
+	store(t, exe, db, chunks, nil)
+	deadline := time.Now().Add(time.Minute)
+	reader, err := Open(t.Context(), exe, db, deadline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	summary, err := reader.Summaries(deadline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alive := func() *module.Error { return nil }
+	recent, read := len(summary.Laps), summary
+	given, err := reader.stored(&summary, deadline)
+	if err != nil || len(given) != 400-recent {
+		t.Fatal(len(given), err)
+	}
+	if failed := reader.resummarize(&read, deadline, alive); failed != nil {
+		t.Fatal(failed)
+	}
+	if failed := reader.older(&summary, deadline, alive); failed != nil {
+		t.Fatal(failed)
+	}
+	for i := range summary.Laps {
+		if i < len(given) {
+			summary.Laps[i].ObservedSpanS = nil // el Hub no la calcula ni la usa
+		}
+	}
+	if !reflect.DeepEqual(summary.Laps, read.Laps) {
+		t.Fatal("las vueltas guardadas no son las releídas")
 	}
 }

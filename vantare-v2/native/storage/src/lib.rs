@@ -162,6 +162,8 @@ struct Store {
     /// Suma de `lost_before` de lo guardado. Solo se cuenta al escribir.
     lost: u64,
     lap_state: Option<lap_cache::Saved>,
+    /// `summaries` ya comprobó en esta conexión la huella de `lap_summary`.
+    laps_verified: std::cell::Cell<bool>,
 }
 
 impl Store {
@@ -268,6 +270,7 @@ impl Store {
             cause: None,
             lost: 0,
             lap_state: None,
+            laps_verified: std::cell::Cell::new(false),
         })
     }
 
@@ -640,6 +643,11 @@ pub fn serve_mode(
             [Value::String(name)] if name == "status" => store.state("status"),
             [Value::String(name)] if name == "summaries" && read_only => {
                 inspection::summaries(&store)?
+            }
+            [Value::String(name), before, limit] if name == "older-laps" && read_only => {
+                let before = before.as_u64().ok_or("cursor inválido")?;
+                let limit = usize::try_from(limit.as_u64().ok_or("límite inválido")?)?;
+                lap_cache::older(&store, before, limit)?
             }
             [Value::String(name), after, limit] if name == "plot-page" && read_only => {
                 let after = after.as_u64().ok_or("cursor inválido")?;

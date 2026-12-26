@@ -1,5 +1,6 @@
-// El ayudante resume solo las 256 últimas vueltas. Las anteriores se resumen
-// aquí leyendo sus bloques, con las mismas reglas que él (ipc/series/analysis.rs).
+// El ayudante resume solo las 256 últimas vueltas. Las anteriores las da aparte,
+// ya guardadas; si la grabación no las tiene, se resumen aquí leyendo sus
+// bloques, con las mismas reglas que él (ipc/series/analysis.rs).
 
 package analysis
 
@@ -169,12 +170,53 @@ func (z *summarizer) consume(c *rawChunk) {
 	}
 }
 
+// stored pide las vueltas anteriores ya guardadas. Nil: el ayudante no las tiene.
+func (r *Reader) stored(summary *Summary, deadline time.Time) ([]Lap, error) {
+	first, limit := summary.Laps[0].FirstChunk, maxOpenLaps-len(summary.Laps)
+	var laps []Lap
+	err := r.stable(deadline, func() error {
+		fields, err := r.request(deadline, "older-laps", first, limit)
+		if err != nil || text(fields, 0) == "unsupported" {
+			return err
+		}
+		if text(fields, 0) != "older-laps" || text(fields, 1) != analysisVersion || !scan(fields, 2, &laps) ||
+			uint64(len(laps)) != min(summary.Total-uint64(len(summary.Laps)), uint64(limit)) {
+			return invalid("Vueltas anteriores inválidas")
+		}
+		// Encadenadas hasta la primera del resumen: ni saltos ni desorden.
+		for i, lap := range laps {
+			next := first
+			if i+1 < len(laps) {
+				next = laps[i+1].FirstChunk
+			}
+			if lap.FirstChunk >= next || lap.NextChunk == nil || *lap.NextChunk != next {
+				return invalid("Orden de vueltas")
+			}
+		}
+		return nil
+	})
+	return laps, err
+}
+
 // older antepone las vueltas que el resumen del ayudante deja fuera y conserva
 // como mucho las maxOpenLaps últimas.
 func (r *Reader) older(summary *Summary, deadline time.Time, alive func() *module.Error) *module.Error {
 	if summary.Total <= uint64(len(summary.Laps)) || len(summary.Laps) == 0 {
 		return nil
 	}
+	laps, err := r.stored(summary, deadline)
+	if err != nil {
+		return hostError(err)
+	}
+	if laps != nil {
+		summary.Laps = append(laps, summary.Laps...)
+		return nil
+	}
+	return r.resummarize(summary, deadline, alive)
+}
+
+// resummarize es older releyendo todos los bloques: minutos en 24 h.
+func (r *Reader) resummarize(summary *Summary, deadline time.Time, alive func() *module.Error) *module.Error {
 	first := summary.Laps[0].FirstChunk
 	var z summarizer
 	var stopped *module.Error

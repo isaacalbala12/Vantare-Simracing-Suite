@@ -84,6 +84,11 @@ Protocolo local UTF-8, array JSON por línea, entrada acotada a 32 KiB+128:
   para el último), seal, gap, muestras, ventana observada y `SignalSummary`
   (min/media/max y los cuatro contadores de calidad) de velocidad/pedales.
   No es duración de vuelta ni ritmo Go. No retiene muestras al resumir.
+- Solo en modo read-only: `["older-laps", before_index, limit]` devuelve
+  `["older-laps", "series-summary.v1", resúmenes]`: las `limit` últimas vueltas
+  (1 a 1300) que empiezan antes de ese bloque, con la misma forma y en orden,
+  leídas de `lap_summary`. Solo si `summaries` ya dio por buena esa tabla en la
+  misma conexión; si no, `["unsupported","laps"]` y el Hub las rehace con `page`.
 - Solo en modo read-only: `["plot-page", after_index, limit]` devuelve
   `["plot-page", "series-plot.v1", chunks]`, sobre la misma consulta paginada
   y codec validado. Cada chunk lleva index/offset/gap, época/sesión/coche/vuelta y muestras con

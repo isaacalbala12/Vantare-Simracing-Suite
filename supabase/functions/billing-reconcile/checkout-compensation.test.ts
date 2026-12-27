@@ -409,8 +409,8 @@ Deno.test("real reconciliation/webhook orphan -> durable compensation observatio
   const fake = api(), map = mapping(), ledger = new MemoryOrderRefundLedger();
   const queue: Record<string, unknown>[] = [];
   const client = {
-    rpc: (_name: string, args: Record<string, unknown>) => {
-      queue.push(args);
+    rpc: (name: string, args: Record<string, unknown>) => {
+      if (name === "billing_observe_checkout_payment") queue.push(args);
       return Promise.resolve({ data: null, error: null });
     },
     from: () => {

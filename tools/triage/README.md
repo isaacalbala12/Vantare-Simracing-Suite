@@ -10,7 +10,7 @@ Sigue prohibido:
 - Mandarlo, entero, resumido o en parte, a un modelo, a T3, a Intake, a un correo
   o a un aviso. `test_review_1602_f7.py` falla si llega a alguno.
 - Que este worker lo lea: no pide `title` ni `body`, y el rol `vantare_triage` no
-  puede leerlos desde `20261227030000_texto_del_tester.sql`.
+  puede leerlos desde `20261227060000_texto_del_tester.sql`.
 - Enseñarlo como HTML o con enlaces activos: es texto ajeno.
 
 ## F7=C · 14/10/2026, vigente para todo lo que sale de aquí

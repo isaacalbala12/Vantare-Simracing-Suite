@@ -63,7 +63,7 @@ def read_reports(config, state, credential):
     # Reconcile the complete RLS-visible received window on every invocation.
     # Creation time orders a page, but is NOT a commit/visibility high-water mark.
     # Only metadata is paged. The tester's title and body are never requested:
-    # the role cannot read them (20261227030000).
+    # the role cannot read them (20261227060000).
     ids=[];scan=None
     while len(ids)<20:
         after='true' if scan is None else "(c.created_at,c.id) > (timestamptz '"+utc(scan[0]).isoformat()+"','"+canonical_id(scan[1])+"'::uuid)"

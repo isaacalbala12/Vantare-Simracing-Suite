@@ -10,11 +10,18 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 func onDisk(t *testing.T, dir string) map[string]any {
 	t.Helper()
 	b, err := os.ReadFile(dir + "/" + statusFile)
+	// Leer justo mientras el hilo de estado sustituye el archivo da «en uso».
+	for end := time.Now().Add(time.Second); errors.Is(err, windows.ERROR_SHARING_VIOLATION) && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+		b, err = os.ReadFile(dir + "/" + statusFile)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

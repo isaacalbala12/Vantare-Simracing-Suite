@@ -1,7 +1,11 @@
 import { observePromotionInvoice } from "../billing-report-promotion/observe.ts";
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import type { BillingEnvironment } from "../_shared/mapping.ts";
-import { computeWebhookPayloadHash } from "../billing-webhook/inbox.ts";
+import {
+  AWAITING_ORDER,
+  awaitsOrder,
+  computeWebhookPayloadHash,
+} from "../billing-webhook/inbox.ts";
 import { applyPolarDisputeSnapshot } from "../billing-webhook/disputes.ts";
 import {
   minimizePolarWebhookEvent,
@@ -49,9 +53,8 @@ export function reconciliationEvent(
   return minimizePolarWebhookEvent({ type, data });
 }
 
-const MISSING_ORDER = "order_refund_ledger_missing_order";
 function missingOrder(error: unknown): boolean {
-  return (error as { code?: unknown } | null)?.code === MISSING_ORDER;
+  return (error as { code?: unknown } | null)?.code === AWAITING_ORDER;
 }
 
 /** Deja constancia de un elemento que no se pudo aplicar. */
@@ -202,20 +205,13 @@ export async function reconcilePage(args: {
       if (result.status === "quarantined") quarantined++;
       if (
         args.cursor.resource === "refunds" && result.status === "deferred" &&
-        result.reason === "retry_scheduled"
-      ) {
+        result.reason === "retry_scheduled" &&
         // Aún en espera del intento anterior: importa por qué falló aquel.
-        const { data: row, error } = await args.supabase.from(
-          "billing_webhook_inbox",
-        ).select("last_error_code").eq("provider", "polar").eq(
-          "environment",
-          args.environment,
-        ).eq("provider_event_id", id).maybeSingle();
-        if (!error && missingOrder({ code: row?.last_error_code })) {
-          throw Object.assign(new Error("Order awaiting delivery"), {
-            code: MISSING_ORDER,
-          });
-        }
+        await awaitsOrder(args.supabase, args.environment, id)
+      ) {
+        throw Object.assign(new Error("Order awaiting delivery"), {
+          code: AWAITING_ORDER,
+        });
       }
       if (result.status === "deferred") {
         throw new Error("reconciliation_retry_pending");

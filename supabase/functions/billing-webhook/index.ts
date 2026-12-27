@@ -16,6 +16,8 @@ import {
 } from "../_shared/webhook-verify.ts";
 import { parsePolarWebhookEvent, processPolarWebhookEvent } from "./process.ts";
 import {
+  AWAITING_ORDER,
+  awaitsOrder,
   computeWebhookPayloadHash,
   sanitizeWebhookErrorCode,
 } from "./inbox.ts";
@@ -269,6 +271,24 @@ export async function handleWebhookRequest(
     return errorResponse("supabase_not_configured", message, 503);
   }
 
+  // El reembolso ya está guardado y solo falta su pedido: repetirlo no lo trae,
+  // y tantos errores seguidos harían que Polar apagara el receptor. La
+  // conciliación lo vuelve a probar en cada vuelta.
+  const awaitingOrder = async () => {
+    await observe("webhook_retry_scheduled", "warning", {
+      providerEventId: headers.id,
+      eventType: event.type,
+      reasonCode: AWAITING_ORDER,
+    });
+    return jsonResponse({
+      ok: true,
+      event_id: headers.id,
+      event_type: event.type,
+      status: "deferred",
+      reason: "awaiting_order",
+    }, 202);
+  };
+
   try {
     const result = await processEvent(event, headers.id, {
       supabase,
@@ -288,6 +308,14 @@ export async function handleWebhookRequest(
       });
     }
     if (result.status === "deferred" && result.reason === "retry_scheduled") {
+      if (
+        event.type.startsWith("refund.") &&
+        await awaitsOrder(
+          supabase,
+          Deno.env.get("POLAR_ENVIRONMENT") ?? "",
+          headers.id,
+        )
+      ) return await awaitingOrder();
       await observe("webhook_retry_scheduled", "warning", {
         providerEventId: headers.id,
         eventType: event.type,
@@ -335,6 +363,10 @@ export async function handleWebhookRequest(
       202,
     );
   } catch (error) {
+    // El procesador solo da este código después de guardar el aviso.
+    if (sanitizeWebhookErrorCode(error) === AWAITING_ORDER) {
+      return await awaitingOrder();
+    }
     const message = error instanceof Error
       ? error.message
       : "Webhook processing failed";

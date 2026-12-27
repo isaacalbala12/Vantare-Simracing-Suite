@@ -990,5 +990,6 @@ it.each(["beta", "tester", "strategy"])(
 );
 it("tells Main that real content mounted once the Shell is up (ISA-2785)", async () => {
   await mount();
-  expect(contentMounted).toHaveBeenCalled();
+  // The effect may run just after the screen is found: wait for it.
+  await waitFor(() => expect(contentMounted).toHaveBeenCalled());
 }, 30000);

@@ -833,81 +833,6 @@ $_$;
 
 --
 
--- Name: billing_assign_unclaimed_purchase(text, text, uuid, text, text, text[]); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.billing_assign_unclaimed_purchase(p_environment text, p_purchase_id text, p_account uuid, p_checkout_key text, p_actor text, p_proofs text[]) RETURNS text
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-declare checkouts text[]; customers text[]; pending boolean; owner uuid;
-begin
-  if p_environment is null or p_environment not in ('sandbox', 'production')
-    or p_purchase_id is null or p_account is null or p_checkout_key is null
-    or coalesce(cardinality(p_proofs), 0) = 0 then
-    raise exception 'unclaimed_assignment_invalid' using errcode = '22023';
-  end if;
-  -- Cuenta antes que filas, como el resto: el borrado y otra asignación a la
-  -- misma cuenta esperan aquí.
-  if private.lock_account_write(p_account) then return 'account_deleted'; end if;
-  if not exists (select 1 from public.account_identities i where i.account_id = p_account) then
-    return 'account_not_found';
-  end if;
-  if exists (select 1 from private.admin_account_blocks b where b.account_id = p_account and b.blocked) then
-    return 'account_blocked';
-  end if;
-
-  -- Y aquí espera otra asignación de la misma compra a una cuenta distinta.
-  perform 1 from private.billing_unclaimed_purchases u
-    where u.environment = p_environment and u.purchase_id = p_purchase_id
-    order by u.resource_type, u.resource_id for update;
-  if not found then return 'purchase_not_found'; end if;
-  select array_agg(distinct u.checkout_id) filter (where u.checkout_id is not null),
-      array_agg(distinct u.customer_id) filter (where u.customer_id is not null),
-      bool_or(u.needs_action)
-    into checkouts, customers, pending
-    from private.billing_unclaimed_purchases u
-    where u.environment = p_environment and u.purchase_id = p_purchase_id;
-  if coalesce(cardinality(checkouts), 0) = 0 then return 'purchase_without_checkout'; end if;
-  if cardinality(checkouts) > 1 or coalesce(cardinality(customers), 0) <> 1 then
-    return 'purchase_inconsistent';
-  end if;
-
-  select b.user_id into owner from public.billing_checkout_bindings b
-    where b.environment = p_environment and b.provider_checkout_id = checkouts[1];
-  if owner = p_account then return 'already_assigned'; end if;
-  if owner is not null then return 'assigned_to_other_account'; end if;
-  if not pending then return 'purchase_closed'; end if;
-  -- Un pago abierto desde Vantare tiene su propio circuito de recuperación.
-  if exists (select 1 from public.billing_checkout_attempts t where t.environment = p_environment
-      and checkouts[1] in (t.provider_checkout_id, t.recovery_checkout_id::text)) then
-    return 'vantare_checkout';
-  end if;
-  if exists (select 1 from public.billing_customers c where c.provider = 'polar'
-      and c.environment = p_environment and c.provider_customer_id = customers[1]
-      and c.user_id <> p_account) then
-    return 'customer_of_other_account';
-  end if;
-  if exists (select 1 from public.billing_customers c where c.provider = 'polar'
-      and c.environment = p_environment and c.user_id = p_account
-      and c.provider_customer_id <> customers[1]) then
-    return 'account_has_other_customer';
-  end if;
-
-  insert into public.billing_checkout_bindings(
-    environment, provider_checkout_id, user_id, attempt_id, checkout_key, catalog_version
-  ) values (p_environment, checkouts[1], p_account, gen_random_uuid(), p_checkout_key, 'asignada_a_mano');
-  insert into public.billing_customers(user_id, provider, provider_customer_id, environment)
-    values (p_account, 'polar', customers[1], p_environment)
-    on conflict (user_id, provider, environment) do nothing;
-  insert into private.billing_unclaimed_assignments(environment, purchase_id, checkout_id, actor, proofs)
-    values (p_environment, p_purchase_id, checkouts[1], p_actor, p_proofs);
-  return 'assigned';
-end $$;
-
-
---
-
 -- Name: billing_begin_checkout_request(uuid, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1036,6 +961,130 @@ begin
    where environment=p_environment and order_id=c.order_id and (lease_until is null or lease_until<=now());
  end loop;
  return null;
+end $$;
+
+
+--
+
+-- Name: billing_claim_unclaimed_mail(text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.billing_claim_unclaimed_mail(p_environment text, p_token uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare mail private.billing_unclaimed_mails; candidate record;
+begin
+  if p_environment is null or p_environment not in ('sandbox', 'production') or p_token is null then
+    raise exception 'invalid_unclaimed_mail_claim' using errcode = '22023';
+  end if;
+  if not exists (select 1 from private.billing_unclaimed_refund_policy p
+      where p.environment = p_environment and p.enabled and p.cutoff_at is not null) then return null; end if;
+
+  for candidate in
+    select r.purchase_id from private.billing_unclaimed_refunds r
+    left join private.billing_unclaimed_mails m
+      on m.environment = r.environment and m.purchase_id = r.purchase_id
+    -- Solo si la devolvimos o cancelamos nosotros, no si ya lo estaba.
+    where r.environment = p_environment and r.state = 'refunded' and r.money_started_at is not null
+      and (m.purchase_id is null or (m.state = 'pending' and m.next_attempt_at <= now()
+        and (m.lease_until is null or m.lease_until <= now())))
+    order by r.finished_at, r.purchase_id
+    limit 20
+  loop
+    insert into private.billing_unclaimed_mails(environment, purchase_id)
+      values (p_environment, candidate.purchase_id) on conflict do nothing;
+    select * into mail from private.billing_unclaimed_mails m
+      where m.environment = p_environment and m.purchase_id = candidate.purchase_id
+      for update skip locked;
+    continue when not found or mail.state <> 'pending' or mail.next_attempt_at > now() or mail.lease_until > now();
+    -- Pasada la memoria del proveedor, repetir podría ser un segundo correo.
+    if mail.unsure_since < now() - interval '25 minutes' then
+      update private.billing_unclaimed_mails m set state = 'uncertain', finished_at = now(), lease_token = null, lease_until = null
+        where m.environment = p_environment and m.purchase_id = candidate.purchase_id;
+      perform public.billing_checkout_incident(p_environment, candidate.purchase_id, 'correo_devolucion_sin_confirmar');
+      continue;
+    end if;
+    update private.billing_unclaimed_mails m set attempt_count = m.attempt_count + 1, attempt_at = now(),
+        unsure_since = coalesce(m.unsure_since, now()),
+        lease_token = p_token, lease_until = now() + interval '2 minutes'
+      where m.environment = p_environment and m.purchase_id = candidate.purchase_id
+      returning * into mail;
+    return jsonb_build_object('purchase_id', mail.purchase_id, 'idempotency_key', mail.idempotency_key,
+      'is_subscription', exists (select 1 from private.billing_unclaimed_purchases u
+        where u.environment = p_environment and u.purchase_id = mail.purchase_id
+          and (u.resource_type = 'subscription' or u.resource_id <> u.purchase_id)));
+  end loop;
+  return null;
+end $$;
+
+
+--
+
+-- Name: billing_claim_unclaimed_refund(text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.billing_claim_unclaimed_refund(p_environment text, p_token uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  policy private.billing_unclaimed_refund_policy;
+  job private.billing_unclaimed_refunds;
+  candidate record;
+begin
+  if p_environment is null or p_environment not in ('sandbox', 'production') or p_token is null then
+    raise exception 'invalid_unclaimed_refund_claim' using errcode = '22023';
+  end if;
+  select * into policy from private.billing_unclaimed_refund_policy p where p.environment = p_environment;
+  if not coalesce(policy.enabled, false) or policy.cutoff_at is null then return null; end if;
+
+  for candidate in
+    select p.purchase_id, p.last_charge_at
+    from (
+      select u.purchase_id, min(u.first_seen_at) as seen_at, bool_or(u.needs_action) as pending,
+        max(u.first_seen_at) filter (where u.resource_type = 'order' and u.needs_action) as last_charge_at
+      from private.billing_unclaimed_purchases u
+      where u.environment = p_environment
+      group by u.purchase_id
+    ) p
+    left join private.billing_unclaimed_refunds r
+      on r.environment = p_environment and r.purchase_id = p.purchase_id
+    where (r.purchase_id is null and p.pending)
+      or (r.state = 'refunding' and r.next_attempt_at <= now() and (r.lease_until is null or r.lease_until <= now()))
+      -- Un cobro que apareció después de darla por devuelta.
+      or (r.state = 'refunded' and p.last_charge_at > r.finished_at)
+    order by coalesce(r.next_attempt_at, p.seen_at), p.purchase_id
+    limit 20
+  loop
+    insert into private.billing_unclaimed_refunds(environment, purchase_id)
+      values (p_environment, candidate.purchase_id) on conflict do nothing;
+    select * into job from private.billing_unclaimed_refunds r
+      where r.environment = p_environment and r.purchase_id = candidate.purchase_id
+      for update skip locked;
+    -- Otra vuelta la tiene, o acaba de terminarla.
+    continue when not found or job.lease_until > now() or not (
+      (job.state = 'refunding' and job.next_attempt_at <= now())
+      or (job.state = 'refunded' and candidate.last_charge_at > job.finished_at));
+    if job.money_started_at is null
+      and private.unclaimed_purchase_linked(p_environment, candidate.purchase_id) then
+      update private.billing_unclaimed_refunds r set state = 'linked', finished_at = now(), lease_token = null, lease_until = null
+        where r.environment = p_environment and r.purchase_id = candidate.purchase_id;
+      continue;
+    end if;
+    update private.billing_unclaimed_refunds r set state = 'refunding',
+        attempt_count = case when job.state = 'refunded' then 1 else r.attempt_count + 1 end,
+        lease_token = p_token, lease_until = now() + interval '2 minutes'
+      where r.environment = p_environment and r.purchase_id = candidate.purchase_id
+      returning * into job;
+    return jsonb_build_object(
+      'environment', p_environment, 'purchase_id', job.purchase_id, 'reason', job.reason,
+      'attempt_count', job.attempt_count, 'cutoff_at', policy.cutoff_at,
+      'is_subscription', exists (select 1 from private.billing_unclaimed_purchases u
+        where u.environment = p_environment and u.purchase_id = job.purchase_id
+          and (u.resource_type = 'subscription' or u.resource_id <> u.purchase_id)));
+  end loop;
+  return null;
 end $$;
 
 
@@ -1220,6 +1269,37 @@ begin
   return next;
 end;
 $$;
+
+
+--
+
+-- Name: billing_confirm_unclaimed_refund(text, text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.billing_confirm_unclaimed_refund(p_environment text, p_purchase_id text, p_token uuid) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare job private.billing_unclaimed_refunds;
+begin
+  select * into job from private.billing_unclaimed_refunds r
+    where r.environment = p_environment and r.purchase_id = p_purchase_id for update;
+  if not found or job.state <> 'refunding' or p_token is null
+    or job.lease_token is distinct from p_token or job.lease_until <= now()
+    or not exists (select 1 from private.billing_unclaimed_refund_policy p
+      where p.environment = p_environment and p.enabled and p.cutoff_at is not null) then
+    return false;
+  end if;
+  if job.money_started_at is null and private.unclaimed_purchase_linked(p_environment, p_purchase_id) then
+    update private.billing_unclaimed_refunds r set state = 'linked', finished_at = now(), lease_token = null, lease_until = null
+      where r.environment = p_environment and r.purchase_id = p_purchase_id;
+    return false;
+  end if;
+  update private.billing_unclaimed_refunds r
+    set money_started_at = coalesce(r.money_started_at, now()), lease_until = now() + interval '2 minutes'
+    where r.environment = p_environment and r.purchase_id = p_purchase_id;
+  return true;
+end $$;
 
 
 --
@@ -1605,6 +1685,76 @@ end $$;
 
 --
 
+-- Name: billing_finish_unclaimed_mail(text, text, uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.billing_finish_unclaimed_mail(p_environment text, p_purchase_id text, p_token uuid, p_outcome text) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare mail private.billing_unclaimed_mails; lost boolean;
+begin
+  if p_outcome is null or p_outcome not in ('sent', 'rejected', 'unknown', 'undeliverable') then
+    raise exception 'invalid_unclaimed_mail_result' using errcode = '22023';
+  end if;
+  select * into mail from private.billing_unclaimed_mails m
+    where m.environment = p_environment and m.purchase_id = p_purchase_id for update;
+  if not found or mail.state <> 'pending' or p_token is null
+    or mail.lease_token is distinct from p_token then return false; end if;
+  lost := p_outcome = 'undeliverable'
+    or (p_outcome = 'rejected' and mail.created_at < now() - interval '7 days');
+  update private.billing_unclaimed_mails m set
+      state = case when p_outcome = 'sent' then 'sent' when lost then 'undeliverable' else 'pending' end,
+      finished_at = case when p_outcome = 'sent' or lost then now() end,
+      -- La duda solo se borra si era de este mismo intento.
+      unsure_since = case when p_outcome = 'rejected' and mail.unsure_since = mail.attempt_at then null else mail.unsure_since end,
+      next_attempt_at = now() + make_interval(secs => case when p_outcome = 'unknown' then 60
+        else least(3600, 30 * power(2, least(mail.attempt_count - 1, 7)))::integer end),
+      lease_token = null, lease_until = null
+    where m.environment = p_environment and m.purchase_id = p_purchase_id;
+  if lost or (p_outcome = 'rejected' and mail.attempt_count >= 3) then
+    perform public.billing_checkout_incident(p_environment, p_purchase_id, 'correo_devolucion_no_enviado');
+  end if;
+  return true;
+end $$;
+
+
+--
+
+-- Name: billing_finish_unclaimed_refund(text, text, uuid, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.billing_finish_unclaimed_refund(p_environment text, p_purchase_id text, p_token uuid, p_outcome text, p_code text DEFAULT NULL::text) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare job private.billing_unclaimed_refunds;
+begin
+  if p_outcome is null or p_outcome not in ('refunded', 'pending', 'retry', 'owner')
+    or (p_outcome in ('retry', 'owner') and p_code is null) then
+    raise exception 'invalid_unclaimed_refund_result' using errcode = '22023';
+  end if;
+  select * into job from private.billing_unclaimed_refunds r
+    where r.environment = p_environment and r.purchase_id = p_purchase_id for update;
+  if not found or job.state <> 'refunding' or job.lease_token is distinct from p_token
+    or job.lease_until <= now() then return false; end if;
+  update private.billing_unclaimed_refunds r set
+      state = case p_outcome when 'refunded' then 'refunded' when 'owner' then 'owner' else 'refunding' end,
+      finished_at = case when p_outcome in ('refunded', 'owner') then now() end,
+      last_code = p_code, lease_token = null, lease_until = null,
+      next_attempt_at = now() + make_interval(secs => least(3600, 30 * power(2, least(job.attempt_count - 1, 7)))::integer)
+    where r.environment = p_environment and r.purchase_id = p_purchase_id;
+  if p_outcome = 'owner' then
+    perform public.billing_checkout_incident(p_environment, p_purchase_id, p_code);
+  elsif p_outcome in ('pending', 'retry') and job.attempt_count >= 3 then
+    perform public.billing_checkout_incident(p_environment, p_purchase_id, 'devolucion_sin_cuenta_atascada');
+  end if;
+  return true;
+end $$;
+
+
+--
+
 -- Name: billing_founders_payment_allowed(text, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1700,10 +1850,16 @@ CREATE FUNCTION public.billing_list_unclaimed_purchases(p_environment text, p_pu
       array_agg(distinct u.checkout_id) filter (where u.checkout_id is not null) as checkout_ids,
       array_agg(distinct u.customer_id) filter (where u.customer_id is not null) as customer_ids,
       array_agg(distinct u.product_id) filter (where u.product_id is not null) as product_ids,
-      sum(u.net_amount) as net_amount, max(u.currency) as currency,
+      sum(u.net_amount) as net_amount,
+      -- Lo cobrado, con impuestos. Vacío si de algún cobro no se sabe.
+      case when count(*) filter (where u.resource_type = 'order' and u.total_amount is null) = 0
+        then sum(u.total_amount) end as total_amount, max(u.currency) as currency,
       min(u.first_seen_at) as first_seen_at, bool_or(u.needs_action) as needs_action,
-      (select a.assigned_at from private.billing_unclaimed_assignments a
-        where a.environment = p_environment and a.purchase_id = u.purchase_id) as assigned_at,
+      (select r.state from private.billing_unclaimed_refunds r
+        where r.environment = p_environment and r.purchase_id = u.purchase_id) as refund_state,
+      (select r.last_code from private.billing_unclaimed_refunds r
+        where r.environment = p_environment and r.purchase_id = u.purchase_id) as refund_code,
+      private.unclaimed_purchase_linked(p_environment, u.purchase_id) as linked,
       -- Para casar la compra con la referencia del correo.
       (select n.id from private.billing_owner_notices n
         where n.environment = p_environment and n.kind = 'checkout_review'
@@ -1712,29 +1868,30 @@ CREATE FUNCTION public.billing_list_unclaimed_purchases(p_environment text, p_pu
     where u.environment = p_environment and (p_purchase_id is null or u.purchase_id = p_purchase_id)
     group by u.purchase_id
   ) p
-  where p_purchase_id is not null or (p.needs_action and p.assigned_at is null)
+  where p_purchase_id is not null or (p.needs_action and not p.linked)
 $$;
 
 
 --
 
--- Name: billing_note_unclaimed_purchase(text, text, text, text, text, text, text, bigint, text, boolean, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+-- Name: billing_note_unclaimed_purchase(text, text, text, text, text, text, text, bigint, text, boolean, timestamp with time zone, bigint); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.billing_note_unclaimed_purchase(p_environment text, p_resource_type text, p_resource_id text, p_purchase_id text, p_checkout_id text, p_customer_id text, p_product_id text, p_net_amount bigint, p_currency text, p_needs_action boolean, p_modified_at timestamp with time zone) RETURNS void
+CREATE FUNCTION public.billing_note_unclaimed_purchase(p_environment text, p_resource_type text, p_resource_id text, p_purchase_id text, p_checkout_id text, p_customer_id text, p_product_id text, p_net_amount bigint, p_currency text, p_needs_action boolean, p_modified_at timestamp with time zone, p_total_amount bigint DEFAULT NULL::bigint) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$
 begin
   insert into private.billing_unclaimed_purchases as u (
     environment, resource_type, resource_id, purchase_id, checkout_id, customer_id,
-    product_id, net_amount, currency, needs_action, remote_modified_at
+    product_id, net_amount, currency, needs_action, remote_modified_at, total_amount
   ) values (
     p_environment, p_resource_type, p_resource_id, p_purchase_id, p_checkout_id, p_customer_id,
-    p_product_id, p_net_amount, p_currency, p_needs_action, p_modified_at
+    p_product_id, p_net_amount, p_currency, p_needs_action, p_modified_at, p_total_amount
   )
   on conflict (environment, resource_type, resource_id) do update set
     last_seen_at = now(),
+    total_amount = coalesce(u.total_amount, excluded.total_amount),
     checkout_id = coalesce(u.checkout_id, excluded.checkout_id),
     customer_id = coalesce(u.customer_id, excluded.customer_id),
     -- Un aviso atrasado no reabre ni cierra lo que otro más nuevo ya dijo.
@@ -1744,8 +1901,7 @@ begin
 
   if exists (select 1 from private.billing_unclaimed_purchases u
       where u.environment = p_environment and u.purchase_id = p_purchase_id and u.needs_action)
-    and not exists (select 1 from private.billing_unclaimed_assignments a
-      where a.environment = p_environment and a.purchase_id = p_purchase_id) then
+    and not private.unclaimed_purchase_linked(p_environment, p_purchase_id) then
     perform public.billing_checkout_incident(p_environment, p_purchase_id, 'compra_sin_cuenta');
   end if;
 end $$;
@@ -3176,19 +3332,25 @@ CREATE TABLE private.billing_reconciliation_item_failures (
 
 --
 
--- Name: billing_unclaimed_assignments; Type: TABLE; Schema: private; Owner: -
+-- Name: billing_unclaimed_mails; Type: TABLE; Schema: private; Owner: -
 --
 
-CREATE TABLE private.billing_unclaimed_assignments (
+CREATE TABLE private.billing_unclaimed_mails (
     environment text NOT NULL,
     purchase_id text NOT NULL,
-    checkout_id text NOT NULL,
-    actor text NOT NULL,
-    proofs text[] NOT NULL,
-    assigned_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT billing_unclaimed_assignments_actor_check CHECK ((actor ~ '^[a-z0-9_-]{3,64}$'::text)),
-    CONSTRAINT billing_unclaimed_assignments_environment_check CHECK ((environment = ANY (ARRAY['sandbox'::text, 'production'::text]))),
-    CONSTRAINT billing_unclaimed_assignments_proofs_check CHECK (((cardinality(proofs) >= 1) AND (cardinality(proofs) <= 10)))
+    idempotency_key uuid DEFAULT gen_random_uuid() NOT NULL,
+    state text DEFAULT 'pending'::text NOT NULL,
+    unsure_since timestamp with time zone,
+    attempt_count integer DEFAULT 0 NOT NULL,
+    attempt_at timestamp with time zone,
+    next_attempt_at timestamp with time zone DEFAULT now() NOT NULL,
+    lease_token uuid,
+    lease_until timestamp with time zone,
+    finished_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT billing_unclaimed_mails_environment_check CHECK ((environment = ANY (ARRAY['sandbox'::text, 'production'::text]))),
+    CONSTRAINT billing_unclaimed_mails_purchase_id_check CHECK (((length(purchase_id) >= 1) AND (length(purchase_id) <= 128))),
+    CONSTRAINT billing_unclaimed_mails_state_check CHECK ((state = ANY (ARRAY['pending'::text, 'sent'::text, 'uncertain'::text, 'undeliverable'::text])))
 );
 
 
@@ -3211,6 +3373,7 @@ CREATE TABLE private.billing_unclaimed_purchases (
     remote_modified_at timestamp with time zone NOT NULL,
     first_seen_at timestamp with time zone DEFAULT now() NOT NULL,
     last_seen_at timestamp with time zone DEFAULT now() NOT NULL,
+    total_amount bigint,
     CONSTRAINT billing_unclaimed_purchases_checkout_id_check CHECK (((length(checkout_id) >= 1) AND (length(checkout_id) <= 200))),
     CONSTRAINT billing_unclaimed_purchases_currency_check CHECK ((currency ~ '^[a-z]{3}$'::text)),
     CONSTRAINT billing_unclaimed_purchases_customer_id_check CHECK (((length(customer_id) >= 1) AND (length(customer_id) <= 200))),
@@ -3219,7 +3382,47 @@ CREATE TABLE private.billing_unclaimed_purchases (
     CONSTRAINT billing_unclaimed_purchases_product_id_check CHECK (((length(product_id) >= 1) AND (length(product_id) <= 200))),
     CONSTRAINT billing_unclaimed_purchases_purchase_id_check CHECK (((length(purchase_id) >= 1) AND (length(purchase_id) <= 128))),
     CONSTRAINT billing_unclaimed_purchases_resource_id_check CHECK (((length(resource_id) >= 1) AND (length(resource_id) <= 200))),
-    CONSTRAINT billing_unclaimed_purchases_resource_type_check CHECK ((resource_type = ANY (ARRAY['order'::text, 'subscription'::text])))
+    CONSTRAINT billing_unclaimed_purchases_resource_type_check CHECK ((resource_type = ANY (ARRAY['order'::text, 'subscription'::text]))),
+    CONSTRAINT billing_unclaimed_purchases_total_amount_check CHECK ((total_amount >= 0))
+);
+
+
+--
+
+-- Name: billing_unclaimed_refund_policy; Type: TABLE; Schema: private; Owner: -
+--
+
+CREATE TABLE private.billing_unclaimed_refund_policy (
+    environment text NOT NULL,
+    enabled boolean DEFAULT false NOT NULL,
+    cutoff_at timestamp with time zone,
+    CONSTRAINT billing_unclaimed_refund_policy_environment_check CHECK ((environment = ANY (ARRAY['sandbox'::text, 'production'::text])))
+);
+
+
+--
+
+-- Name: billing_unclaimed_refunds; Type: TABLE; Schema: private; Owner: -
+--
+
+CREATE TABLE private.billing_unclaimed_refunds (
+    environment text NOT NULL,
+    purchase_id text NOT NULL,
+    reason text DEFAULT 'purchase_without_account'::text NOT NULL,
+    state text DEFAULT 'refunding'::text NOT NULL,
+    money_started_at timestamp with time zone,
+    finished_at timestamp with time zone,
+    attempt_count integer DEFAULT 0 NOT NULL,
+    next_attempt_at timestamp with time zone DEFAULT now() NOT NULL,
+    lease_token uuid,
+    lease_until timestamp with time zone,
+    last_code text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT billing_unclaimed_refunds_environment_check CHECK ((environment = ANY (ARRAY['sandbox'::text, 'production'::text]))),
+    CONSTRAINT billing_unclaimed_refunds_last_code_check CHECK ((last_code ~ '^[a-z0-9_]{1,64}$'::text)),
+    CONSTRAINT billing_unclaimed_refunds_purchase_id_check CHECK (((length(purchase_id) >= 1) AND (length(purchase_id) <= 128))),
+    CONSTRAINT billing_unclaimed_refunds_reason_check CHECK ((reason = 'purchase_without_account'::text)),
+    CONSTRAINT billing_unclaimed_refunds_state_check CHECK ((state = ANY (ARRAY['refunding'::text, 'refunded'::text, 'linked'::text, 'owner'::text])))
 );
 
 
@@ -3920,11 +4123,20 @@ ALTER TABLE ONLY private.billing_reconciliation_item_failures
 
 --
 
--- Name: billing_unclaimed_assignments billing_unclaimed_assignments_pkey; Type: CONSTRAINT; Schema: private; Owner: -
+-- Name: billing_unclaimed_mails billing_unclaimed_mails_idempotency_key_key; Type: CONSTRAINT; Schema: private; Owner: -
 --
 
-ALTER TABLE ONLY private.billing_unclaimed_assignments
-    ADD CONSTRAINT billing_unclaimed_assignments_pkey PRIMARY KEY (environment, purchase_id);
+ALTER TABLE ONLY private.billing_unclaimed_mails
+    ADD CONSTRAINT billing_unclaimed_mails_idempotency_key_key UNIQUE (idempotency_key);
+
+
+--
+
+-- Name: billing_unclaimed_mails billing_unclaimed_mails_pkey; Type: CONSTRAINT; Schema: private; Owner: -
+--
+
+ALTER TABLE ONLY private.billing_unclaimed_mails
+    ADD CONSTRAINT billing_unclaimed_mails_pkey PRIMARY KEY (environment, purchase_id);
 
 
 --
@@ -3934,6 +4146,24 @@ ALTER TABLE ONLY private.billing_unclaimed_assignments
 
 ALTER TABLE ONLY private.billing_unclaimed_purchases
     ADD CONSTRAINT billing_unclaimed_purchases_pkey PRIMARY KEY (environment, resource_type, resource_id);
+
+
+--
+
+-- Name: billing_unclaimed_refund_policy billing_unclaimed_refund_policy_pkey; Type: CONSTRAINT; Schema: private; Owner: -
+--
+
+ALTER TABLE ONLY private.billing_unclaimed_refund_policy
+    ADD CONSTRAINT billing_unclaimed_refund_policy_pkey PRIMARY KEY (environment);
+
+
+--
+
+-- Name: billing_unclaimed_refunds billing_unclaimed_refunds_pkey; Type: CONSTRAINT; Schema: private; Owner: -
+--
+
+ALTER TABLE ONLY private.billing_unclaimed_refunds
+    ADD CONSTRAINT billing_unclaimed_refunds_pkey PRIMARY KEY (environment, purchase_id);
 
 
 --
@@ -4833,10 +5063,10 @@ ALTER TABLE private.billing_reconciliation_item_failures ENABLE ROW LEVEL SECURI
 
 --
 
--- Name: billing_unclaimed_assignments; Type: ROW SECURITY; Schema: private; Owner: -
+-- Name: billing_unclaimed_mails; Type: ROW SECURITY; Schema: private; Owner: -
 --
 
-ALTER TABLE private.billing_unclaimed_assignments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private.billing_unclaimed_mails ENABLE ROW LEVEL SECURITY;
 
 --
 
@@ -4844,6 +5074,20 @@ ALTER TABLE private.billing_unclaimed_assignments ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE private.billing_unclaimed_purchases ENABLE ROW LEVEL SECURITY;
+
+--
+
+-- Name: billing_unclaimed_refund_policy; Type: ROW SECURITY; Schema: private; Owner: -
+--
+
+ALTER TABLE private.billing_unclaimed_refund_policy ENABLE ROW LEVEL SECURITY;
+
+--
+
+-- Name: billing_unclaimed_refunds; Type: ROW SECURITY; Schema: private; Owner: -
+--
+
+ALTER TABLE private.billing_unclaimed_refunds ENABLE ROW LEVEL SECURITY;
 
 --
 
@@ -5111,15 +5355,6 @@ GRANT ALL ON FUNCTION public.billing_apply_subscription_lifecycle(p_user_id uuid
 
 --
 
--- Name: FUNCTION billing_assign_unclaimed_purchase(p_environment text, p_purchase_id text, p_account uuid, p_checkout_key text, p_actor text, p_proofs text[]); Type: ACL; Schema: public; Owner: -
---
-
-REVOKE ALL ON FUNCTION public.billing_assign_unclaimed_purchase(p_environment text, p_purchase_id text, p_account uuid, p_checkout_key text, p_actor text, p_proofs text[]) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.billing_assign_unclaimed_purchase(p_environment text, p_purchase_id text, p_account uuid, p_checkout_key text, p_actor text, p_proofs text[]) TO service_role;
-
-
---
-
 -- Name: FUNCTION billing_begin_checkout_request(p_user_id uuid, p_attempt_id uuid, p_product_id uuid); Type: ACL; Schema: public; Owner: -
 --
 
@@ -5165,6 +5400,24 @@ GRANT ALL ON FUNCTION public.billing_claim_checkout_compensation(p_environment t
 
 --
 
+-- Name: FUNCTION billing_claim_unclaimed_mail(p_environment text, p_token uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.billing_claim_unclaimed_mail(p_environment text, p_token uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.billing_claim_unclaimed_mail(p_environment text, p_token uuid) TO service_role;
+
+
+--
+
+-- Name: FUNCTION billing_claim_unclaimed_refund(p_environment text, p_token uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.billing_claim_unclaimed_refund(p_environment text, p_token uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.billing_claim_unclaimed_refund(p_environment text, p_token uuid) TO service_role;
+
+
+--
+
 -- Name: FUNCTION billing_claim_webhook(p_inbox_id uuid, p_lease_token uuid, p_lease_seconds integer); Type: ACL; Schema: public; Owner: -
 --
 
@@ -5206,6 +5459,15 @@ GRANT ALL ON FUNCTION public.billing_complete_webhook(p_inbox_id uuid, p_lease_t
 
 REVOKE ALL ON FUNCTION public.billing_complete_webhook_effect(p_inbox_id uuid, p_effect_key text, p_lease_token uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.billing_complete_webhook_effect(p_inbox_id uuid, p_effect_key text, p_lease_token uuid) TO service_role;
+
+
+--
+
+-- Name: FUNCTION billing_confirm_unclaimed_refund(p_environment text, p_purchase_id text, p_token uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.billing_confirm_unclaimed_refund(p_environment text, p_purchase_id text, p_token uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.billing_confirm_unclaimed_refund(p_environment text, p_purchase_id text, p_token uuid) TO service_role;
 
 
 --
@@ -5318,6 +5580,24 @@ GRANT ALL ON FUNCTION public.billing_finish_operational_owner_alert(p_environmen
 
 --
 
+-- Name: FUNCTION billing_finish_unclaimed_mail(p_environment text, p_purchase_id text, p_token uuid, p_outcome text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.billing_finish_unclaimed_mail(p_environment text, p_purchase_id text, p_token uuid, p_outcome text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.billing_finish_unclaimed_mail(p_environment text, p_purchase_id text, p_token uuid, p_outcome text) TO service_role;
+
+
+--
+
+-- Name: FUNCTION billing_finish_unclaimed_refund(p_environment text, p_purchase_id text, p_token uuid, p_outcome text, p_code text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.billing_finish_unclaimed_refund(p_environment text, p_purchase_id text, p_token uuid, p_outcome text, p_code text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.billing_finish_unclaimed_refund(p_environment text, p_purchase_id text, p_token uuid, p_outcome text, p_code text) TO service_role;
+
+
+--
+
 -- Name: FUNCTION billing_founders_payment_allowed(p_environment text, p_paid_at timestamp with time zone); Type: ACL; Schema: public; Owner: -
 --
 
@@ -5354,11 +5634,11 @@ GRANT ALL ON FUNCTION public.billing_list_unclaimed_purchases(p_environment text
 
 --
 
--- Name: FUNCTION billing_note_unclaimed_purchase(p_environment text, p_resource_type text, p_resource_id text, p_purchase_id text, p_checkout_id text, p_customer_id text, p_product_id text, p_net_amount bigint, p_currency text, p_needs_action boolean, p_modified_at timestamp with time zone); Type: ACL; Schema: public; Owner: -
+-- Name: FUNCTION billing_note_unclaimed_purchase(p_environment text, p_resource_type text, p_resource_id text, p_purchase_id text, p_checkout_id text, p_customer_id text, p_product_id text, p_net_amount bigint, p_currency text, p_needs_action boolean, p_modified_at timestamp with time zone, p_total_amount bigint); Type: ACL; Schema: public; Owner: -
 --
 
-REVOKE ALL ON FUNCTION public.billing_note_unclaimed_purchase(p_environment text, p_resource_type text, p_resource_id text, p_purchase_id text, p_checkout_id text, p_customer_id text, p_product_id text, p_net_amount bigint, p_currency text, p_needs_action boolean, p_modified_at timestamp with time zone) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.billing_note_unclaimed_purchase(p_environment text, p_resource_type text, p_resource_id text, p_purchase_id text, p_checkout_id text, p_customer_id text, p_product_id text, p_net_amount bigint, p_currency text, p_needs_action boolean, p_modified_at timestamp with time zone) TO service_role;
+REVOKE ALL ON FUNCTION public.billing_note_unclaimed_purchase(p_environment text, p_resource_type text, p_resource_id text, p_purchase_id text, p_checkout_id text, p_customer_id text, p_product_id text, p_net_amount bigint, p_currency text, p_needs_action boolean, p_modified_at timestamp with time zone, p_total_amount bigint) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.billing_note_unclaimed_purchase(p_environment text, p_resource_type text, p_resource_id text, p_purchase_id text, p_checkout_id text, p_customer_id text, p_product_id text, p_net_amount bigint, p_currency text, p_needs_action boolean, p_modified_at timestamp with time zone, p_total_amount bigint) TO service_role;
 
 
 --

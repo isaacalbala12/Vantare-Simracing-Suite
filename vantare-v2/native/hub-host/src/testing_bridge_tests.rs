@@ -82,7 +82,7 @@ fn session_testing_roundtrips_remove_prepare_and_send_and_ignores_late_ids() {
         ),
         (
             2,
-            Request::ReportPrepare {},
+            Request::ReportPrepare { log: false },
             services::Reply::ReportPreview { preview },
             "report.prepare",
         ),

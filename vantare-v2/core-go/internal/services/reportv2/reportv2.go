@@ -49,8 +49,9 @@ func ValidID(id string) bool {
 }
 
 // Build arma el cuerpo: context y attachments nil dan la variante simple, solo
-// context la de diagnóstico y ambos la de triage.
-func Build(reportID, channel, title, body, key string, context, attachments any) (ipc.ReportV2, error) {
+// context la de diagnóstico y ambos la de triage, que puede llevar además los
+// datos del informe al que pertenece el registro.
+func Build(reportID, channel, title, body, key string, context, attachments, report any) (ipc.ReportV2, error) {
 	var none ipc.ReportV2
 	if channel != "nightly" && channel != "testers" && channel != "master" || !ValidID(reportID) ||
 		!strings.HasPrefix(key, "draft_") || len(key) != 70 {
@@ -76,6 +77,9 @@ func Build(reportID, channel, title, body, key string, context, attachments any)
 		return none, err
 	}
 	if out.Attachments, err = raw(attachments); err != nil {
+		return none, err
+	}
+	if out.Report, err = raw(report); err != nil {
 		return none, err
 	}
 	switch {

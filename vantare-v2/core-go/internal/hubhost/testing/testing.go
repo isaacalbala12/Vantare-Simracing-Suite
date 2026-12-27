@@ -194,9 +194,11 @@ type PreviewView struct {
 	Channel     string           `json:"channel"`
 	Retry       bool             `json:"retry"`
 	Screenshots []Screenshot     `json:"screenshots"`
+	Kind        string           `json:"kind"` // bug, idea o vacío en envíos anteriores
+	Log         *string          `json:"log" strict:"required"`
 }
 
-func previewView(value *ipc.ReportPreview) (*PreviewView, error) {
+func (m *Module) previewView(value *ipc.ReportPreview) (*PreviewView, error) {
 	if !ScreenshotsAvailable && len(value.Screenshots) > 0 {
 		return nil, errEvidence
 	}
@@ -207,7 +209,8 @@ func previewView(value *ipc.ReportPreview) (*PreviewView, error) {
 	if inner, present := payload["reporte"]; present {
 		payload, _ = inner.(map[string]any)
 	}
-	missing := false
+	kind, _ := payload["p_kind"].(string)
+	missing := kind != "" && kind != "bug" && kind != "idea"
 	text := func(name string) string {
 		s, ok := payload[name].(string)
 		missing = missing || !ok || !utf8.ValidString(s)
@@ -216,9 +219,19 @@ func previewView(value *ipc.ReportPreview) (*PreviewView, error) {
 	fields := ipc.ReportFields{ActionText: text("p_action_text"), ExpectedText: text("p_expected_text"),
 		ObservedText: text("p_observed_text"), ContextText: text("p_context_text"), Module: text("p_module")}
 	out := &PreviewView{ID: value.ID, Digest: value.Digest, Fields: fields, AppVersion: text("p_app_version"),
-		OsVersion: text("p_os_version"), Channel: value.Channel, Retry: value.Retry, Screenshots: screenshots(value.Screenshots)}
+		OsVersion: text("p_os_version"), Channel: value.Channel, Retry: value.Retry, Screenshots: screenshots(value.Screenshots), Kind: kind}
 	if missing || !ValidFields(fields) || !PreviewID(value.ID) || !PreviewID(value.Digest) || !validScreenshots(value.Screenshots) {
 		return nil, module.ErrRejected
+	}
+	if value.Log != nil {
+		if value.Log.Channel != value.Channel {
+			return nil, module.ErrRejected
+		}
+		log, err := m.log(value.Log)
+		if err != nil {
+			return nil, err
+		}
+		out.Log = &log
 	}
 	return out, nil
 }
@@ -252,13 +265,14 @@ type params struct {
 	Fields           ipc.ReportFields `json:"fields" strict:"default"`
 	PreviewID        string           `json:"previewId" strict:"default"`
 	ExpectedRevision *string          `json:"expectedRevision"`
+	Log              bool             `json:"log" strict:"default"`
 }
 
 // shapes son los campos de cada método; con ? el que puede faltar.
 var shapes = map[string]string{
 	"testing.answer": "id score note?", "testing.contribute": "id consent", "testing.credit": "id consent",
 	"testing.noticeRead": "id updatedAt", "report.capture": "fields", "report.removeScreenshot": "id fields",
-	"report.send": "previewId consent", "draft.save": "fields expectedRevision?", "draft.discard": "expectedRevision?",
+	"report.prepare": "log", "report.send": "previewId consent", "draft.save": "fields expectedRevision?", "draft.discard": "expectedRevision?",
 }
 
 // exact lee en v, cuyos campos admiten faltar, una petición que trae
@@ -327,7 +341,7 @@ func intent(method string, p params, access module.AccessView, previousNote *str
 		return command, errEvidence
 	}
 	testerOnly := method == "testing.refresh" || method == "testing.answer" || method == "testing.credit" || method == "testing.noticeRead"
-	if testerOnly && !access.Tester || method == "testing.contribute" && access.Tester {
+	if (testerOnly || p.Log) && !access.Tester || method == "testing.contribute" && access.Tester {
 		return command, module.ErrDenied
 	}
 	switch {
@@ -357,7 +371,7 @@ func intent(method string, p params, access module.AccessView, previousNote *str
 	case method == "report.removeScreenshot" && PreviewID(p.ID) && ValidFields(p.Fields):
 		command = ipc.ServicesCommand{Command: ipc.ServicesCommandReportRemoveScreenshot, ID: p.ID, Fields: p.Fields}
 	case method == "report.prepare":
-		command.Command = ipc.ServicesCommandReportPrepare
+		command = ipc.ServicesCommand{Command: ipc.ServicesCommandReportPrepare, IncludeLog: p.Log}
 	case method == "report.retryPrepare":
 		command.Command = ipc.ServicesCommandReportRetryPrepare
 	case method == "report.send" && p.Consent && PreviewID(p.PreviewID):
@@ -390,7 +404,7 @@ func Participation(reply ipc.ServicesReply) (View, error) {
 }
 
 // complete convierte la respuesta de servicios en la de la interfaz.
-func complete(method string, reply ipc.ServicesReply) (any, error) {
+func (m *Module) complete(method string, reply ipc.ServicesReply) (any, error) {
 	switch reply.Result {
 	case ipc.ServicesReplyTesting:
 		view, err := Participation(reply)
@@ -421,7 +435,7 @@ func complete(method string, reply ipc.ServicesReply) (any, error) {
 		view.Message = reply.Message
 		return module.ValueOf(view), nil
 	case ipc.ServicesReplyReportPreview:
-		view, err := previewView(&reply.Preview)
+		view, err := m.previewView(&reply.Preview)
 		if err != nil {
 			return nil, err
 		}

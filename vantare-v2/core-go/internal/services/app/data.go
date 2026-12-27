@@ -143,20 +143,13 @@ func (a *App) triageReply(command ipc.ServicesCommand) (ipc.ServicesReply, error
 	if err != nil {
 		return none, err
 	}
-	if command.Command == ipc.ServicesCommandTriagePrepare {
-		preview, err := a.triage.Prepare(a.dataSession.AccountID(), channel, triage.Input{
-			Title: command.Title, Body: command.Body, Selection: command.Selection, Consent: command.Consent,
-		}, now)
-		if err != nil {
-			return none, err
-		}
-		return ipc.ServicesReply{Result: ipc.ServicesReplyTriagePreview, TriagePreviewPreview: preview}, nil
-	}
-	data, err := a.triage.Send(a.dataSession.Request(a.http, a.bridge, a.account, now), channel, command.PreviewID, now)
+	preview, err := a.triage.Prepare(channel, triage.Input{
+		Title: command.Title, Body: command.Body, Selection: command.Selection, Consent: command.Consent,
+	}, now)
 	if err != nil {
 		return none, err
 	}
-	return ipc.ServicesReply{Result: ipc.ServicesReplyTesting, Data: data}, nil
+	return ipc.ServicesReply{Result: ipc.ServicesReplyTriagePreview, TriagePreviewPreview: preview}, nil
 }
 
 func (a *App) ensureReports() error {
@@ -306,7 +299,13 @@ func (a *App) reportReply(command ipc.ServicesCommand) (ipc.ServicesReply, error
 		if err != nil {
 			return none, err
 		}
-		if preview, err = a.reports.Prepare(request, *draft, environment, images); err != nil {
+		var collect report.Collect
+		if command.IncludeLog {
+			collect = func(body triage.Body) (ipc.TriagePacket, error) {
+				return a.triage.Collect(environment.Channel, triage.ReportItems, now, body)
+			}
+		}
+		if preview, err = a.reports.Prepare(request, *draft, environment, images, collect); err != nil {
 			return none, err
 		}
 	case ipc.ServicesCommandReportRetryPrepare:

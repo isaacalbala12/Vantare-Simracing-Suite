@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"vantare/core/internal/hubhost/strict"
@@ -14,6 +16,7 @@ import (
 	"vantare/core/internal/services/account"
 	"vantare/core/internal/services/bridge"
 	"vantare/core/internal/services/reportv2"
+	"vantare/core/internal/services/triage"
 )
 
 const consentLifetime = 3 * time.Minute
@@ -49,6 +52,8 @@ type submission struct {
 	DiagnosticPayload *string `json:"p_diagnostic_payload"`
 	DiagnosticDigest  *string `json:"p_diagnostic_digest"`
 	IdempotencyKey    string  `json:"p_idempotency_key"`
+	// Vacío en los intentos anteriores a que se enviara.
+	Kind string `json:"p_kind,omitempty" strict:"default"`
 }
 
 const (
@@ -56,6 +61,18 @@ const (
 	actionFixed = "Informe estructurado"
 	reviewFixed = "Revisión humana pendiente"
 )
+
+// kindOf lee el tipo elegido, que el borrador guarda al principio del contexto;
+// del resto del texto no sale nada.
+func kindOf(context string) string {
+	switch {
+	case strings.HasPrefix(context, "Tipo: Algo falla\n"):
+		return "bug"
+	case strings.HasPrefix(context, "Tipo: Sugerencia\n"):
+		return "idea"
+	}
+	return ""
+}
 
 // newSubmission no lleva la prosa del tester: se queda en el equipo.
 func newSubmission(draft ipc.ReportDraft, env Environment) (submission, error) {
@@ -71,19 +88,30 @@ func newSubmission(draft ipc.ReportDraft, env Environment) (submission, error) {
 		ContractVersion: "testing-center.v1", Channel: env.Channel, ActionText: actionFixed,
 		ExpectedText: reviewFixed, ObservedText: reviewFixed, AppVersion: env.AppVersion, OSFamily: osFamily,
 		OSVersion: env.OSVersion, Module: draft.Fields.Module, IdempotencyKey: draft.IdempotencyKey,
+		Kind: kindOf(draft.Fields.ContextText),
 	}, nil
 }
 
 func (s *submission) valid() bool {
 	if s.ContractVersion != "testing-center.v1" || s.OSFamily != osFamily || s.IncludeDiagnostic || s.IncludeLogs ||
 		s.DiagnosticPayload != nil || s.DiagnosticDigest != nil || s.ActionText != actionFixed ||
-		s.ExpectedText != reviewFixed || s.ObservedText != reviewFixed || s.ContextText != "" {
+		s.ExpectedText != reviewFixed || s.ObservedText != reviewFixed || s.ContextText != "" ||
+		!slices.Contains([]string{"", "bug", "idea"}, s.Kind) {
 		return false
 	}
 	_, err := newSubmission(ipc.ReportDraft{SchemaVersion: 1, IdempotencyKey: s.IdempotencyKey, Fields: ipc.ReportFields{
 		ActionText: s.ActionText, ExpectedText: s.ExpectedText, ObservedText: s.ObservedText, Module: s.Module,
 	}}, Environment{Channel: s.Channel, AppVersion: s.AppVersion, OSVersion: s.OSVersion})
 	return err == nil
+}
+
+// metadata son los datos del informe que salen, los mismos con y sin registro.
+func (s *submission) metadata() map[string]string {
+	out := map[string]string{"app_version": s.AppVersion, "os_family": s.OSFamily, "os_version": s.OSVersion, "module": s.Module}
+	if s.Kind != "" {
+		out["kind"] = s.Kind
+	}
+	return out
 }
 
 func hashOf(value any) (string, error) {
@@ -114,6 +142,8 @@ type attempt struct {
 	Phase        phase            `json:"phase"`
 	Images       []Screenshot     `json:"images" strict:"default"`
 	Installation *string          `json:"installation"`
+	// Log viaja en el mismo envío; se guarda para que un reintento sea idéntico.
+	Log *ipc.TriagePacket `json:"log,omitempty"`
 }
 
 func (a *attempt) valid() bool {
@@ -123,7 +153,7 @@ func (a *attempt) valid() bool {
 			return false
 		}
 	case inFlight, uncertain, rejected:
-		if a.Phase.Receipt != nil || !a.Payload.valid() {
+		if a.Phase.Receipt != nil || !a.Payload.valid() || a.Log != nil && !validLog(a.Log) {
 			return false
 		}
 	default:
@@ -132,7 +162,17 @@ func (a *attempt) valid() bool {
 	return a.Version == 1 && license.UUID(a.AccountID) && validateImages(a.Images) == nil
 }
 
+func validLog(p *ipc.TriagePacket) bool {
+	return reportv2.ValidID(p.ID) && p.Title == triage.LocalText && p.Body == triage.LocalText &&
+		!slices.ContainsFunc(p.Attachments, func(a ipc.TriageAttachment) bool {
+			return a.Sha256 != services.ContentHash([]byte(a.Content))
+		})
+}
+
 func (a *attempt) digest() (string, error) {
+	if a.Log != nil {
+		return hashOf([]any{a.Payload, a.Log})
+	}
 	if len(a.Images) == 0 {
 		return hashOf(a.Payload)
 	}
@@ -198,8 +238,12 @@ func (r *Reports) owns(a *attempt, request *bridge.Request) bool {
 	return a.AccountID == request.AccountID() && a.Identity == identity
 }
 
-// Prepare construye la vista previa exacta de lo que se enviaría.
-func (r *Reports) Prepare(request *bridge.Request, draft ipc.ReportDraft, env Environment, images []Screenshot) (ipc.ReportPreview, error) {
+// Collect recoge el registro que acompaña al informe, medido dentro de su envío.
+type Collect func(triage.Body) (ipc.TriagePacket, error)
+
+// Prepare construye la vista previa exacta de lo que se enviaría; collect es nil
+// si el tester no adjunta el registro.
+func (r *Reports) Prepare(request *bridge.Request, draft ipc.ReportDraft, env Environment, images []Screenshot, collect Collect) (ipc.ReportPreview, error) {
 	var none ipc.ReportPreview
 	if err := request.Check(); err != nil {
 		return none, err
@@ -225,6 +269,10 @@ func (r *Reports) Prepare(request *bridge.Request, draft ipc.ReportDraft, env En
 			if !r.owns(a, request) {
 				return none, services.ErrAuthentication
 			}
+			// El registro cambia en cada recogida: se revisa el que pudo llegar.
+			if a.Payload.IdempotencyKey == payload.IdempotencyKey && (a.Log != nil || collect != nil) {
+				return r.PrepareRetry(request, env.Channel)
+			}
 			if len(a.Images) == 0 {
 				before, err1 := a.digest()
 				after, err2 := candidate.digest()
@@ -236,6 +284,15 @@ func (r *Reports) Prepare(request *bridge.Request, draft ipc.ReportDraft, env En
 		if a.Phase.State == confirmed && a.Payload.IdempotencyKey == payload.IdempotencyKey {
 			return none, services.ErrConflict
 		}
+	}
+	if collect != nil {
+		log, err := collect(func(p *ipc.TriagePacket) (ipc.ReportV2, error) {
+			return triage.Envelope(p, payload.Channel, payload.metadata())
+		})
+		if err != nil {
+			return none, err
+		}
+		candidate.Log = &log
 	}
 	return r.preview(request, candidate, false, draftDigest)
 }
@@ -278,6 +335,9 @@ func (r *Reports) preview(request *bridge.Request, a attempt, retry bool, draftD
 	}
 	preview := ipc.ReportPreview{ID: id, Digest: digest, Payload: text.String(), AccountID: a.AccountID,
 		Channel: a.Payload.Channel, Retry: retry, Screenshots: []ipc.ScreenshotPreview{}}
+	if a.Log != nil {
+		preview.Log = &ipc.TriagePreview{ID: id, Channel: a.Payload.Channel, Packet: *a.Log}
+	}
 	_, generation := request.Binding()
 	r.consent = &consent{preview, generation, time.Now().Add(consentLifetime), a, draftDigest}
 	return preview, nil
@@ -328,7 +388,7 @@ func (r *Reports) Send(request *bridge.Request, previewID string, store services
 		return fail(err)
 	}
 	done := a
-	done.Phase, done.Images = phase{confirmed, &receipt}, nil
+	done.Phase, done.Images, done.Log = phase{confirmed, &receipt}, nil, nil
 	if err := saveAttempt(store, done); err != nil {
 		return fail(err)
 	}
@@ -421,21 +481,28 @@ func (r *Reports) Receipt() *ipc.ReportReceipt {
 	return r.attempt.Phase.Receipt
 }
 
+// envelope es el único cuerpo que sale: el informe y, si se adjunta, su registro.
+func (a *attempt) envelope() (ipc.ReportV2, error) {
+	p := &a.Payload
+	if a.Log != nil {
+		return triage.Envelope(a.Log, p.Channel, p.metadata())
+	}
+	id, err := reportv2.IDFromKey(p.IdempotencyKey)
+	if err != nil {
+		return ipc.ReportV2{}, err
+	}
+	return reportv2.Build(id, p.Channel, p.ActionText, p.ObservedText, p.IdempotencyKey, p.metadata(), nil, nil)
+}
+
 func submit(request *bridge.Request, a *attempt) (ipc.ReportReceipt, error) {
 	var none ipc.ReportReceipt
 	if len(a.Images) > 0 {
 		return none, services.ErrEvidencePending
 	}
-	p := &a.Payload
-	if !p.valid() {
+	if !a.Payload.valid() {
 		return none, services.ErrProtocol
 	}
-	id, err := reportv2.IDFromKey(p.IdempotencyKey)
-	if err != nil {
-		return none, err
-	}
-	body, err := reportv2.Build(id, p.Channel, p.ActionText, p.ObservedText, p.IdempotencyKey,
-		map[string]string{"app_version": p.AppVersion, "os_family": p.OSFamily, "os_version": p.OSVersion, "module": p.Module}, nil)
+	body, err := a.envelope()
 	if err != nil {
 		return none, err
 	}

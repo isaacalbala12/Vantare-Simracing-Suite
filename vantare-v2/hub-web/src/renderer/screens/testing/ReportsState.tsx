@@ -120,6 +120,8 @@ function useReportsState() {
     Exclude<Request, { method: "window.close" }> | undefined
   >(undefined);
   const sending = useRef(false);
+  /** Cambia con cada cosa que invalida lo revisado, también a medio preparar. */
+  const review = useRef(0);
   const closePermit = useRef<{ epoch: number; fields: string } | undefined>(
     undefined,
   );
@@ -583,6 +585,12 @@ function useReportsState() {
       : undefined;
   useEffect(() => client?.addLiveSave?.(() => liveSave.current()), [client]);
   useEffect(() => () => cancellation.current.abort(), []);
+  /** Lo revisado ya no vale: hay que volver a verlo y a aceptarlo. */
+  function withdraw() {
+    review.current++;
+    setPreview(undefined);
+    setConsent(false);
+  }
   function edit(patch: Partial<ReportFields>) {
     setSessionDiscarded(false);
     closePermit.current = undefined;
@@ -590,8 +598,7 @@ function useReportsState() {
     setError(false);
     state.current.fields = { ...state.current.fields, ...patch };
     setFields(state.current.fields);
-    setPreview(undefined);
-    setConsent(false);
+    withdraw();
     setReceipt(undefined);
   }
   function editLocal(patch: Partial<typeof localNotes>) {
@@ -700,16 +707,20 @@ function useReportsState() {
       if (epoch === generation.current) removingScreenshot.current = false;
     }
   }
-  async function prepare(retry = false) {
+  async function prepare(retry = false, log = false) {
     const epoch = generation.current;
+    const expected = review.current;
     await save();
     if (epoch !== generation.current) throw new Error("report session changed");
-    const reply = await request({
-      method: retry ? "report.retryPrepare" : "report.prepare",
-    });
+    const reply = await request(
+      retry
+        ? { method: "report.retryPrepare" }
+        : { method: "report.prepare", log },
+    );
     if (
-      reply.method === "report.prepare" ||
-      reply.method === "report.retryPrepare"
+      expected === review.current &&
+      (reply.method === "report.prepare" ||
+        reply.method === "report.retryPrepare")
     ) {
       setPreview(reply.value);
       setConsent(false);
@@ -790,7 +801,7 @@ function useReportsState() {
       case "report.removeScreenshot":
         return removeScreenshot(failed.id);
       case "report.prepare":
-        return prepare();
+        return prepare(false, failed.log);
       case "report.retryPrepare":
         return prepare(true);
       default:
@@ -815,17 +826,6 @@ function useReportsState() {
       if (reply.method !== "triage.prepare")
         throw new Error("unexpected triage reply");
       return reply.value;
-    },
-    async send(previewId) {
-      const reply = await request({
-        method: "triage.send",
-        previewId,
-        consent: true,
-      });
-      if (reply.method !== "triage.send")
-        throw new Error("unexpected triage reply");
-      updateParticipation(reply.value);
-      setParticipationLoaded(true);
     },
   });
   clearTriage.current = triage.reset;
@@ -884,6 +884,7 @@ function useReportsState() {
     notice,
     discard,
     prepare,
+    withdraw,
     send,
     preview,
     receipt,

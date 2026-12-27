@@ -1,5 +1,5 @@
-// Package triage prepara la contribución automática de un tester. La prosa local
-// nunca cruza este puente.
+// Package triage enseña el registro que acompaña a un informe. La prosa local nunca
+// cruza este puente.
 package triage
 
 import (
@@ -21,7 +21,7 @@ import (
 
 const (
 	previewLimit = ipc.MaxFrame
-	privateText  = "[contenido retirado por privacidad]"
+	privateText  = evidence.LocalText
 )
 
 // items va en el orden del enum de Rust; keys son las claves de consentimiento.
@@ -41,49 +41,31 @@ type prepareParams struct {
 	Consent   bool                `json:"consent"`
 }
 
-type sendParams struct {
-	PreviewID string `json:"previewId"`
-	Consent   bool   `json:"consent"`
-}
-
 // Module atiende triage.*.
 type Module struct{}
 
-func (Module) Methods() []string { return []string{"triage.prepare", "triage.send"} }
+func (Module) Methods() []string { return []string{"triage.prepare"} }
 func (Module) Topics() []string  { return nil }
 
 // Request implementa [module.Module].
-func (Module) Request(h module.Host, _ uint32, method string, data json.RawMessage) (any, error) {
+func (Module) Request(h module.Host, _ uint32, _ string, data json.RawMessage) (any, error) {
 	var prepare prepareParams
-	var send sendParams
-	var target any = &prepare
-	if method == "triage.send" {
-		target = &send
-	}
-	if err := module.Decode(data, target, "method"); err != nil {
+	if err := module.Decode(data, &prepare, "method"); err != nil {
 		return nil, err
 	}
 	access := h.Status().Access
 	if !testing.Allowed(access) || !access.Tester {
 		return nil, module.ErrDenied
 	}
-	var command ipc.ServicesCommand
-	switch {
-	case method == "triage.prepare" && prepare.Consent:
-		selected := slices.Clone(prepare.Selection.Items)
-		slices.SortFunc(selected, func(a, b ipc.TriageItem) int { return slices.Index(items, a) - slices.Index(items, b) })
-		if len(slices.Compact(selected)) != len(prepare.Selection.Items) {
-			return nil, module.ErrRejected
-		}
-		if selected == nil {
-			selected = []ipc.TriageItem{}
-		}
-		command = ipc.ServicesCommand{Command: ipc.ServicesCommandTriagePrepare, Selection: ipc.TriageSelection{Items: selected}, Consent: true}
-	case method == "triage.send" && send.Consent && testing.PreviewID(send.PreviewID):
-		command = ipc.ServicesCommand{Command: ipc.ServicesCommandTriageSend, PreviewID: send.PreviewID}
-	default:
+	selected := slices.Clone(prepare.Selection.Items)
+	slices.SortFunc(selected, func(a, b ipc.TriageItem) int { return slices.Index(items, a) - slices.Index(items, b) })
+	if !prepare.Consent || len(slices.Compact(selected)) != len(prepare.Selection.Items) {
 		return nil, module.ErrRejected
 	}
+	if selected == nil {
+		selected = []ipc.TriageItem{}
+	}
+	command := ipc.ServicesCommand{Command: ipc.ServicesCommandTriagePrepare, Selection: ipc.TriageSelection{Items: selected}, Consent: true}
 	return &module.Remote{Command: command, Done: func(_ module.Host, value any, err error) (any, error) {
 		if err != nil {
 			return nil, err
@@ -92,21 +74,14 @@ func (Module) Request(h module.Host, _ uint32, method string, data json.RawMessa
 		if !ok {
 			return nil, module.ErrRejected
 		}
-		if method == "triage.send" {
-			view, err := testing.Participation(reply)
-			if err != nil {
-				return nil, err
-			}
-			return module.ValueOf(view), nil
-		}
 		if reply.Result != ipc.ServicesReplyTriagePreview {
 			return nil, module.ErrRejected
 		}
-		preview, err := view(&reply.TriagePreviewPreview)
+		payload, err := View(&reply.TriagePreviewPreview)
 		if err != nil {
 			return nil, err
 		}
-		return module.ValueOf(preview), nil
+		return module.ValueOf(Preview{reply.TriagePreviewPreview.ID, payload}), nil
 	}}, nil
 }
 
@@ -243,17 +218,17 @@ func appLog(content string) bool {
 	})
 }
 
-// view valida el paquete y lo escribe de forma determinista.
-func view(p *ipc.TriagePreview) (Preview, error) {
+// View valida el paquete y lo escribe de forma determinista.
+func View(p *ipc.TriagePreview) (string, error) {
 	context, ok := decode(p.Packet.Context)
 	if !ok || !testing.PreviewID(p.ID) || !testing.ID(p.Packet.ID) || p.Channel != "testers" && p.Channel != "nightly" ||
 		p.Packet.Title != privateText || p.Packet.Body != privateText || !contextOf(context, p.Channel) || len(p.Packet.Attachments) > 1 {
-		return Preview{}, module.ErrRejected
+		return "", module.ErrRejected
 	}
 	attachments := []any{}
 	for _, a := range p.Packet.Attachments {
 		if a.Kind != "app_log" || len(a.Content) > previewLimit || a.Sha256 != services.ContentHash([]byte(a.Content)) || !appLog(a.Content) {
-			return Preview{}, module.ErrRejected
+			return "", module.ErrRejected
 		}
 		attachments = append(attachments, map[string]any{"kind": a.Kind, "content": a.Content, "sha256": a.Sha256})
 	}
@@ -262,7 +237,7 @@ func view(p *ipc.TriagePreview) (Preview, error) {
 		"p_body": p.Packet.Body, "p_context": context, "p_attachments": attachments})
 	var pretty bytes.Buffer
 	if err != nil || json.Indent(&pretty, raw, "", "  ") != nil || pretty.Len() > previewLimit {
-		return Preview{}, module.ErrRejected
+		return "", module.ErrRejected
 	}
-	return Preview{p.ID, pretty.String()}, nil
+	return pretty.String(), nil
 }

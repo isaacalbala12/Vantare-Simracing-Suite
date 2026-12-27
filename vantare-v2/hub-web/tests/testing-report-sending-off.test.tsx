@@ -46,7 +46,11 @@ it("keeps the draft and shows what would go, without preview or send requests", 
   fireEvent.click(button(ui.saveDraft));
   expect(await screen.findByRole("button", { name: ui.saved })).toBeTruthy();
   fireEvent.click(button(ui.reviewOff));
-  expect(screen.getByRole("region", { name: ui.allOff })).toBeTruthy();
+  const panel = screen.getByRole("region", { name: ui.allOff }).textContent;
+  expect(panel).toContain(ui.staysHere);
+  expect(panel).not.toMatch(/Lo que has escrito\d|letra/);
+  expect(panel).toContain(ui.bug);
+  expect(panel).toContain(ui.pcHelp);
   expectNoSending();
   expect(
     calls.mock.calls.filter(([request]) => sendCalls.test(request.method)),
@@ -116,4 +120,26 @@ it("asks a tester once for what was sent", async () => {
       ),
     ).toHaveLength(1),
   );
+});
+
+// El registro se enseña aunque no se pueda enviar; ocupado, se vuelve a pedir.
+it("shows the log and retries Busy without losing the selection", async () => {
+  await setup("testing-tester-triage-busy");
+  await mount();
+  const calls = vi.spyOn(Client.prototype, "request");
+  fireEvent.click(screen.getByRole("switch", { name: ui.attach }));
+  fireEvent.click(button(ui.reviewOff));
+  await waitFor(() =>
+    expect(document.querySelector(".h-pruebas-log")).toBeTruthy(),
+  );
+  const attached = {
+    method: "triage.prepare",
+    selection: { items: ["system", "session", "app_log"] },
+    consent: true,
+  };
+  expect(calls.mock.calls.map(([request]) => request)).toEqual([
+    attached,
+    attached,
+  ]);
+  expectNoSending();
 });

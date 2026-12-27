@@ -175,11 +175,7 @@ export function connectEmitters(
   const unobserve = client.observeRequests((event: RequestObservation) => {
     if (!active) return;
     if (event.phase === "start") {
-      if (
-        event.method.startsWith("testing.") ||
-        event.method === "triage.send" ||
-        event.method === "core.get"
-      )
+      if (event.method.startsWith("testing.") || event.method === "core.get")
         requests.set(event.id, session.getSnapshot());
       return;
     }
@@ -232,7 +228,6 @@ export function connectEmitters(
         case "testing.contribute":
         case "testing.credit":
         case "testing.noticeRead":
-        case "triage.send":
           reports(event.reply.value);
       }
     }

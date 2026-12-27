@@ -6,6 +6,7 @@ import {
 } from "../src/contract/generated/contract";
 import { isHostMessage, isUiMessage } from "../src/contract/validation";
 import { createMockHost } from "../src/mock/host";
+import { mockLog } from "../src/mock/triage";
 
 const fields = {
   module: "hub",
@@ -28,7 +29,7 @@ describe("Testing Center closed wire and local persistence double", () => {
         request("report.send", { previewId: "a".repeat(64), consent: true }),
       ),
     ).toMatchObject({ kind: "failure" });
-    const prepared = host(request("report.prepare"));
+    const prepared = host(request("report.prepare", { log: false }));
     expect(prepared).toMatchObject({ result: { method: "report.prepare" } });
     if (
       prepared?.kind !== "response" ||
@@ -36,7 +37,7 @@ describe("Testing Center closed wire and local persistence double", () => {
     )
       throw new Error("missing preview");
     const oldId = prepared.result.value.id;
-    const current = host(request("report.prepare"));
+    const current = host(request("report.prepare", { log: false }));
     if (
       current?.kind !== "response" ||
       current.result.method !== "report.prepare"
@@ -385,6 +386,8 @@ it("rejects a preview containing screenshots while capture is unavailable", () =
     channel: "nightly",
     retry: false,
     screenshots: [] as unknown[],
+    kind: "bug",
+    log: null as string | null,
   };
   const message = () => ({
     kind: "response",
@@ -392,6 +395,25 @@ it("rejects a preview containing screenshots while capture is unavailable", () =
     result: { method: "report.prepare", value },
   });
   expect(isHostMessage(message())).toBe(true);
+  // El registro que acompaña pasa el mismo filtro que por separado.
+  value.log = mockLog(1, ["system"]);
+  expect(isHostMessage(message())).toBe(true);
+  for (const log of ["{}", value.log.replace("0.0.0", "C:/Users/Ada")]) {
+    value.log = log;
+    expect(isHostMessage(message())).toBe(false);
+  }
+  value.log = null;
+  value.kind = "prosa libre";
+  expect(isHostMessage(message())).toBe(false);
+  value.kind = "bug";
+  for (const extra of [{}, { log: "sí" }, { log: true, title: "PRIVADO" }])
+    expect(
+      isUiMessage({
+        kind: "request",
+        id: 1,
+        request: { method: "report.prepare", ...extra },
+      }),
+    ).toBe(false);
   value.screenshots = [
     { id: "c".repeat(64), jpeg: "/9j/", width: 1, height: 1, byteSize: 3 },
   ];

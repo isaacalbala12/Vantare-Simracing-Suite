@@ -32,7 +32,7 @@ func TestTheDataSessionIsForgotten(t *testing.T) {
 		signIn  bool
 	}{
 		"salir":            {command: ipc.ServicesCommandLogout, now: 100},
-		"envío sin sesión": {command: ipc.ServicesCommandTriageSend, now: 100, signIn: true},
+		"envío sin sesión": {command: ipc.ServicesCommandReportSend, now: 100, signIn: true},
 		"refresh rechazado": {replies: []Reply{{400, `{"error":"invalid_grant"}`}}, now: 1000,
 			command: ipc.ServicesCommandAccountRenew},
 	} {

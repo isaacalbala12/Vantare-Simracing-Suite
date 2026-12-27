@@ -15,13 +15,11 @@ export function useTriageState({
   allowed,
   available,
   prepare,
-  send,
 }: {
   session?: object;
   allowed: boolean;
   available: boolean;
   prepare: (selection: TriageSelection) => Promise<TriagePreview>;
-  send: (previewId: string) => Promise<void>;
 }) {
   const [title, setTitle] = useDraft("reports.triage.title", "");
   const [body, setBody] = useDraft("reports.triage.body", "");
@@ -132,31 +130,6 @@ export function useTriageState({
       }
     }
   }
-  async function sendReport() {
-    if (
-      running.current ||
-      !preview ||
-      !consent ||
-      !current.current.allowed ||
-      !current.current.available
-    )
-      return;
-    running.current = true;
-    setPending(true);
-    setConsent(false);
-    const epoch = generation.current,
-      expected = revision.current;
-    try {
-      await send(preview.id);
-      if (epoch === generation.current && expected === revision.current)
-        setPreview(undefined);
-    } finally {
-      if (epoch === generation.current) {
-        running.current = false;
-        setPending(false);
-      }
-    }
-  }
   return {
     hasLocalText: () => !!(localText.current.title || localText.current.body),
     reset,
@@ -171,6 +144,5 @@ export function useTriageState({
     choose,
     accept,
     prepareReport,
-    sendReport,
   };
 }

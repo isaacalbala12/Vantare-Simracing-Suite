@@ -14,9 +14,7 @@ import (
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/jsonx"
 	"vantare/core/internal/services"
-	"vantare/core/internal/services/bridge"
 	. "vantare/core/internal/services/servicestest"
-	"vantare/core/internal/services/servicestest/fixture"
 )
 
 func TestEmbeddedCopiesMatchTheSources(t *testing.T) {
@@ -55,17 +53,17 @@ func TestPacketKeepsProseAndUnknownValuesLocal(t *testing.T) {
 	if len(triage.logs) > logLimit {
 		t.Fatal("sin tope")
 	}
-	preview, err := triage.Prepare("account", "testers", Input{Title: "private title", Body: "private body", Selection: everything, Consent: true}, 1300)
+	preview, err := triage.Prepare("testers", Input{Title: "private title", Body: "private body", Selection: everything, Consent: true}, 1300)
 	if err != nil {
 		t.Fatal(err)
 	}
 	data, _ := jsonx.Marshal(preview)
 	text := string(data)
-	if strings.Contains(text, "private") || preview.Packet.Title != localTextLabel || !strings.Contains(text, `"version":"10.0.1"`) ||
+	if strings.Contains(text, "private") || preview.Packet.Title != LocalText || !strings.Contains(text, `"version":"10.0.1"`) ||
 		!strings.Contains(text, `"overlays_active":["OBS"]`) || !strings.Contains(text, `"accepted_at":"1970-01-01T00:21:40+00:00"`) {
 		t.Fatal(text)
 	}
-	body, _ := report(&preview.Packet, "testers")
+	body, _ := Envelope(&preview.Packet, "testers", nil)
 	wire, _ := jsonx.Marshal(body)
 	if len(wire) > services.RequestLimit || len(preview.Packet.Attachments) != 1 ||
 		preview.Packet.Attachments[0].Sha256 != services.ContentHash([]byte(preview.Packet.Attachments[0].Content)) {
@@ -77,7 +75,7 @@ func TestPacketKeepsProseAndUnknownValuesLocal(t *testing.T) {
 		want    error
 	}{{"testers", Input{}, services.ErrDenied}, {"master", Input{Consent: true}, services.ErrDenied},
 		{"testers", Input{Consent: true, Title: strings.Repeat("a", 121)}, services.ErrProtocol}} {
-		_, err := triage.Prepare("account", c.channel, c.input, 1300)
+		_, err := triage.Prepare(c.channel, c.input, 1300)
 		IsErr(t, err, c.want)
 	}
 }
@@ -85,48 +83,17 @@ func TestPacketKeepsProseAndUnknownValuesLocal(t *testing.T) {
 func TestOversizedAttachmentKeepsItsTail(t *testing.T) {
 	packet := ipc.TriagePacket{ID: "15940000-0000-4000-8000-000000000001", Title: "t", Body: "t", Context: []byte(`{}`),
 		Attachments: []ipc.TriageAttachment{{Kind: "app_log", Content: strings.Repeat("ñ\n", 60_000) + "FIN"}}}
-	if err := fitHTTPBudget(&packet, "testers"); err != nil {
+	build := func(p *ipc.TriagePacket) (ipc.ReportV2, error) { return Envelope(p, "testers", nil) }
+	if err := fitHTTPBudget(&packet, build); err != nil {
 		t.Fatal(err)
 	}
-	body, _ := report(&packet, "testers")
+	body, _ := Envelope(&packet, "testers", nil)
 	wire, _ := jsonx.Marshal(body)
 	a := packet.Attachments[0]
 	if len(wire) > services.RequestLimit || len(wire) < services.RequestLimit-8 || !strings.HasSuffix(a.Content, "FIN") ||
 		a.Sha256 != services.ContentHash([]byte(a.Content)) {
 		t.Fatal(len(wire))
 	}
-}
-
-func TestSendRepeatsTheExactPacket(t *testing.T) {
-	const account = `{"version":1,"account_id":"15350000-0000-0000-0000-000000000002","data_access_token":"data-fixture","expires_at":160}`
-	s := Start(t, Reply{200, account}, Reply{503, "{}"}, Reply{200, "null"}, Reply{200, `{"questionnaires":[],"contributions":[]}`})
-	a, h := fixture.Account(t, s), HTTP(t)
-	authorize, _ := services.ParseURL(s.URL("functions/v1/native-account-authorize"))
-	cfg := &bridge.Config{Authorize: authorize, Supabase: s.Base, AnonKey: "public-fixture"}
-	session, err := cfg.Open(h, a, 100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := session.Request(h, cfg, a, 100)
-	triage := Triage{observe: seen}
-	preview, err := triage.Prepare(session.AccountID(), "testers", Input{Consent: true}, 100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = triage.Send(request, "nightly", preview.ID, 100)
-	IsErr(t, err, services.ErrConflict)
-	_, err = triage.Send(request, "testers", preview.ID, 100+previewTTL)
-	IsErr(t, err, services.ErrConflict)
-	_, err = triage.Send(request, "testers", preview.ID, 100)
-	IsErr(t, err, services.ErrOffline)
-	if _, err = triage.Send(request, "testers", preview.ID, 101); err != nil {
-		t.Fatal(err)
-	}
-	if sent := s.Requests(); sent[1].Body != sent[2].Body || !strings.Contains(sent[1].Body, `"variant":"triage"`) {
-		t.Fatal("reintento exacto")
-	}
-	_, err = triage.Send(request, "testers", preview.ID, 101)
-	IsErr(t, err, services.ErrConflict)
 }
 
 func TestChildProcess(t *testing.T) {

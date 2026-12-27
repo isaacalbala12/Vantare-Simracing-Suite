@@ -54,8 +54,12 @@ it("projects only the real service fields into previews and keeps tester notes i
     contextText: "Tipo: Sugerencia\nContexto privado",
   };
   host({ kind: "request", id: 1, request: { method: "draft.save", fields } });
-  for (const method of ["report.prepare", "report.retryPrepare"] as const) {
-    const preview = host({ kind: "request", id: 2, request: { method } });
+  for (const request of [
+    { method: "report.prepare", log: false },
+    { method: "report.retryPrepare" },
+  ]) {
+    const { method } = request;
+    const preview = host({ kind: "request", id: 2, request });
     expect(isHostMessage(preview)).toBe(true);
     expect(preview).toMatchObject({
       result: {

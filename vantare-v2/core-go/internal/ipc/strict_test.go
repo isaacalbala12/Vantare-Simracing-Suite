@@ -124,7 +124,7 @@ var strictSamples = map[reflect.Type]string{
 	of[RemovalReceipt]():  `{"kind":"rejected","reason":"busy"}`,
 	of[RemovalOutcome]():  `{"kind":"failed","reason":"busy"}`,
 	of[EmailAction]():     `{"action":"Verify","code":"1"}`,
-	of[ServicesCommand](): `{"command":"TriageSend","preview_id":"p"}`,
+	of[ServicesCommand](): `{"command":"ReportSend","preview_id":"p"}`,
 	of[LicenseNotice]():   `{"kind":"DeviceLimit","message":"m"}`,
 	of[ServicesReply]():   `{"result":"Error","message":"m"}`,
 }

@@ -15,6 +15,13 @@ const uuid = "15350000-0000-0000-0000-000000000001"
 
 var hex64 = strings.Repeat("a", 64)
 
+var center = &Module{log: func(p *ipc.TriagePreview) (string, error) {
+	if p.Packet.ID != uuid {
+		return "", module.ErrRejected
+	}
+	return "registro validado", nil
+}}
+
 func TestCorpus(t *testing.T) {
 	for _, m := range corpustest.Messages(t, "testing") {
 		var target any
@@ -176,7 +183,7 @@ func TestAnswerNotes(t *testing.T) {
 func TestRepliesAreClosed(t *testing.T) {
 	for _, text := range []string{"operación cancelada", "private arbitrary text"} {
 		for _, method := range []string{"report.send", "draft.load"} {
-			if _, err := complete(method, ipc.ServicesReply{Result: ipc.ServicesReplyError, Message: text}); err != module.ErrRejected {
+			if _, err := center.complete(method, ipc.ServicesReply{Result: ipc.ServicesReplyError, Message: text}); err != module.ErrRejected {
 				t.Error(err)
 			}
 		}
@@ -188,7 +195,7 @@ func TestRepliesAreClosed(t *testing.T) {
 		"testing.refresh": {Result: ipc.ServicesReplyTesting, Data: ipc.Participation{Contributions: []ipc.Contribution{{State: "owner"}}}},
 		"report.prepare":  {Result: ipc.ServicesReplyReportPreview, Preview: ipc.ReportPreview{Payload: "{}"}},
 	} {
-		if _, err := complete(method, reply); err != module.ErrRejected {
+		if _, err := center.complete(method, reply); err != module.ErrRejected {
 			t.Error(method, err)
 		}
 	}
@@ -200,7 +207,7 @@ func saved() *ipc.ReportDraft {
 
 func TestDraftConflictAndRevision(t *testing.T) {
 	for _, method := range []string{"draft.save", "draft.discard"} {
-		_, err := complete(method, ipc.ServicesReply{Result: ipc.ServicesReplyDraftConflict, Draft: saved()})
+		_, err := center.complete(method, ipc.ServicesReply{Result: ipc.ServicesReplyDraftConflict, Draft: saved()})
 		failure, ok := err.(*module.Error)
 		if !ok || failure.Kind != "draftConflict" {
 			t.Fatal(err)
@@ -212,7 +219,7 @@ func TestDraftConflictAndRevision(t *testing.T) {
 		}
 	}
 	for _, method := range []string{"draft.load", "report.send"} {
-		if _, err := complete(method, ipc.ServicesReply{Result: ipc.ServicesReplyDraftConflict, Draft: saved()}); err != module.ErrRejected {
+		if _, err := center.complete(method, ipc.ServicesReply{Result: ipc.ServicesReplyDraftConflict, Draft: saved()}); err != module.ErrRejected {
 			t.Error(err)
 		}
 	}
@@ -221,11 +228,11 @@ func TestDraftConflictAndRevision(t *testing.T) {
 		draft    *ipc.ReportDraft
 		revision *string
 	}{{saved(), nil}, {nil, &revision}, {saved(), &bad}} {
-		if _, err := complete("draft.load", ipc.ServicesReply{Result: ipc.ServicesReplyDraft, Draft: c.draft, DraftRevision: c.revision}); err != module.ErrRejected {
+		if _, err := center.complete("draft.load", ipc.ServicesReply{Result: ipc.ServicesReplyDraft, Draft: c.draft, DraftRevision: c.revision}); err != module.ErrRejected {
 			t.Error(err)
 		}
 	}
-	payload, err := complete("report.capture", ipc.ServicesReply{Result: ipc.ServicesReplyDraft, Message: "El borrador se conserva"})
+	payload, err := center.complete("report.capture", ipc.ServicesReply{Result: ipc.ServicesReplyDraft, Message: "El borrador se conserva"})
 	if v := payload.(module.Value[DraftView]).Value; err != nil || v.Exists || v.Message != "El borrador se conserva" || v.Fields.Module != "unknown" {
 		t.Error(v, err)
 	}
@@ -243,13 +250,13 @@ func TestProjectionsHidePrivateData(t *testing.T) {
 		"p_context_text": "c", "p_app_version": "QA", "p_os_version": "Windows", "p_idempotency_key": "private key"}
 	body, _ := json.Marshal(p)
 	preview := ipc.ReportPreview{ID: hex64, Digest: hex64, AccountID: "private account", Channel: "nightly", Payload: string(body)}
-	out, err := previewView(&preview)
+	out, err := center.previewView(&preview)
 	raw, _ = json.Marshal(out)
 	if err != nil || strings.Contains(string(raw), "private") {
 		t.Fatal(err, string(raw))
 	}
 	preview.Screenshots = []ipc.ScreenshotPreview{{ID: hex64, Jpeg: "/9j/", Width: 1, Height: 1, ByteSize: 3}}
-	if _, err := previewView(&preview); err != error(errEvidence) {
+	if _, err := center.previewView(&preview); err != error(errEvidence) {
 		t.Error(err)
 	}
 	ok := preview.Screenshots[0]
@@ -296,7 +303,7 @@ func (h *host) Ask(_ uint32, _ string, r *module.Remote) error {
 }
 
 func TestOneOperationAtATimeAndNothingSentWhenDenied(t *testing.T) {
-	m := New(t.TempDir())
+	m := New(t.TempDir(), nil)
 	h := &host{status: module.CoreStatus{Access: blocked}}
 	if _, err := m.Request(h, 1, "draft.load", []byte(`{"method":"draft.load"}`)); err != module.ErrDenied || len(h.sent) != 0 {
 		t.Fatal(err)
@@ -305,7 +312,7 @@ func TestOneOperationAtATimeAndNothingSentWhenDenied(t *testing.T) {
 	if _, err := m.Request(h, 2, "draft.load", []byte(`{"method":"draft.load"}`)); err != module.ErrLater {
 		t.Fatal(err)
 	}
-	if _, err := m.Request(h, 3, "report.prepare", []byte(`{"method":"report.prepare"}`)); err != module.ErrBusy {
+	if _, err := m.Request(h, 3, "report.prepare", []byte(`{"method":"report.prepare","log":false}`)); err != module.ErrBusy {
 		t.Fatal(err)
 	}
 	for _, params := range []string{`{"method":"draft.save","fields":{"module":"hub"}}`,
@@ -332,5 +339,36 @@ func TestTheAnswerNoteSurvivesACoreRestart(t *testing.T) {
 	status.AccountGeneration = &second
 	if got := n.previous(status.Owner(), "q"); got == nil || *got != note {
 		t.Fatal("se pierde la nota")
+	}
+}
+
+// El registro pide acceso de tester, y la vista solo enseña uno validado.
+func TestTheLogTravelsInsideTheReportPreview(t *testing.T) {
+	for tester, want := range map[bool]error{true: nil, false: module.ErrDenied} {
+		command, err := intent("report.prepare", params{Log: true}, access(tester), nil)
+		if err != want || command.IncludeLog != tester {
+			t.Error(tester, command.IncludeLog, err)
+		}
+	}
+	if _, err := decode("report.prepare", []byte(`{"method":"report.prepare"}`)); err == nil {
+		t.Error("sin decir si lleva registro")
+	}
+	body := `{"p_module":"hub","p_action_text":"a","p_expected_text":"e","p_observed_text":"o","p_context_text":"","p_app_version":"QA","p_os_version":"Windows","p_kind":"bug"}`
+	reply := func(kind, channel, id string) ipc.ServicesReply {
+		return ipc.ServicesReply{Result: ipc.ServicesReplyReportPreview, Preview: ipc.ReportPreview{ID: hex64, Digest: hex64, Channel: "nightly",
+			Payload: strings.Replace(body, `"bug"`, `"`+kind+`"`, 1),
+			Log:     &ipc.TriagePreview{Channel: channel, Packet: ipc.TriagePacket{ID: id}}}}
+	}
+	out, err := center.complete("report.prepare", reply("bug", "nightly", uuid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := out.(module.Value[PreviewView]).Value; v.Kind != "bug" || v.Log == nil || *v.Log != "registro validado" {
+		t.Fatal(v)
+	}
+	for _, bad := range []ipc.ServicesReply{reply("prosa", "nightly", uuid), reply("bug", "testers", uuid), reply("bug", "nightly", "x")} {
+		if _, err := center.complete("report.prepare", bad); err != module.ErrRejected {
+			t.Error(err)
+		}
 	}
 }

@@ -101,7 +101,7 @@ func Execute(request *bridge.Request, channel string, command ipc.ServicesComman
 			return data, services.ErrProtocol
 		}
 		report, err := reportv2.Build(command.ID, channel, "Informe estructurado", "Revisión humana pendiente",
-			reportv2.KeyFromID(command.ID), nil, nil)
+			reportv2.KeyFromID(command.ID), nil, nil, nil)
 		if err != nil {
 			return data, err
 		}

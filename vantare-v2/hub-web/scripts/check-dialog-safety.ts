@@ -3,7 +3,7 @@ import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Page } from "playwright-core";
 import { actionText } from "../src/renderer/i18n/launcher-actions.ts";
-import { openCalendar } from "./calendar-steps.ts";
+import { calendarTime, openCalendar } from "./calendar-steps.ts";
 import { openProfilesPanel } from "./nav.ts";
 import { launcherScenes } from "./visual-diff/launcher.ts";
 import { until } from "./wait-for.ts";
@@ -536,6 +536,7 @@ async function checkIsolatedDialogs(
     "positive control: Ctrl L launches exactly once without a dialog",
   );
 
+  await calendarTime(page);
   await page.goto(`${base}?escena=visual-dark:calendar-launch-reference`);
   await openCalendar(page);
   const calendarIntents = () =>

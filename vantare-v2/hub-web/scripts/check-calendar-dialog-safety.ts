@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
 import { calendarAlertsText } from "../src/renderer/i18n/calendarAlerts.ts";
-import { openAgendaFull, openCalendar } from "./calendar-steps.ts";
+import {
+  calendarTime,
+  openAgendaFull,
+  openCalendar,
+} from "./calendar-steps.ts";
 import { until } from "./wait-for.ts";
 
 async function launchCount(page: Page) {
@@ -114,6 +118,7 @@ const openers: Record<string, (page: Page) => Promise<void>> = {
   "mes-ampliada": (page) => openAgendaFull(page, "Mes"),
 };
 async function scene(page: Page, base: string, name: string) {
+  await calendarTime(page);
   await page.goto(`${base}?escena=visual-dark:calendar-launch-reference`);
   await until(
     async () => (await page.locator(".v-sidebar").count()) === 1,

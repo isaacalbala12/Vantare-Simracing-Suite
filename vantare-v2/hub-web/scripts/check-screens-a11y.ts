@@ -152,7 +152,7 @@ const screens: Screen[] = [
     mock: "roadmap-base",
     prepare: async (page) => {
       await openRoadmap(page);
-      await page.locator(".v-roadmap").waitFor();
+      await page.locator(".h-news").waitFor();
     },
   },
   {

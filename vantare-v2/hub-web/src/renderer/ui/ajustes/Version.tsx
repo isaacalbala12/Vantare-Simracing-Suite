@@ -19,7 +19,7 @@ function day(time: number) {
     : date.toLocaleDateString("es-ES", { day: "numeric", month: "long" });
 }
 
-function useRestart() {
+export function useRestart() {
   const { client } = useHost();
   const [veto, setVeto] = useState(false);
   const [restarting, setRestarting] = useState(false);

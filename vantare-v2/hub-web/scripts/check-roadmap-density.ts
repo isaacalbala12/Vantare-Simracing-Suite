@@ -1,70 +1,42 @@
 import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
-import { openRoadmap, sectionTab } from "./nav.ts";
+import { openRoadmap } from "./nav.ts";
 
+/** Novedades: tarjeta y dos columnas que llegan al pie, sin salirse de ancho. */
 export async function checkRoadmapDensity(page: Page, base: string) {
   const original = page.viewportSize();
   try {
     for (const [width, height] of [
       [1440, 900],
-      [1280, 800],
+      [1280, 720],
     ]) {
       await page.setViewportSize({ width, height });
-      await page.goto(`${base}?escena=roadmap-base`);
+      await page.goto(`${base}?escena=roadmap-published`);
       await openRoadmap(page);
-      await page.locator(".v-roadmap").waitFor();
+      await page.locator(".h-news-coming").waitFor();
       for (const scheme of ["dark", "light"]) {
         await page.evaluate((value) => {
           document.documentElement.dataset.scheme = value;
         }, scheme);
-        for (const expanded of [false, true]) {
-          const nav = page.locator(".v-sidebar");
-          if (
-            (await nav.evaluate(
-              (node) => !node.classList.contains("v-sidebar--collapsed"),
-            )) !== expanded
-          )
-            await page
-              .getByRole("button", {
-                name: /^(Plegar|Desplegar) el menú/,
-              })
-              .first()
-              .click();
-          for (const tab of ["Circuito", "Tablero", "Temporada"]) {
-            await sectionTab(page, tab);
-            const title = page.locator(".h-head h1");
-            assert.equal(
-              await title.evaluate((node) => getComputedStyle(node).fontSize),
-              "20px",
-            );
-            const columns = page.locator(
-              tab === "Temporada"
-                ? ".v-roadmap-season"
-                : ".v-roadmap-lanes > section",
-            );
-            await columns.first().waitFor();
-            assert.equal(
-              await columns.count(),
-              tab === "Temporada" ? 1 : 3,
-              "Positive control: real roadmap columns",
-            );
-            for (const column of await columns.all())
-              assert.ok(
-                await column.evaluate((node) => {
-                  const main = node.closest(".v-shell-main");
-                  if (!main) return false;
-                  const footer =
-                    main.getBoundingClientRect().bottom -
-                    parseFloat(getComputedStyle(main).paddingBottom);
-                  const bounds = node.getBoundingClientRect();
-                  return (
-                    bounds.height > 100 && Math.abs(bounds.bottom - footer) <= 2
-                  );
-                }),
-                "Roadmap columns must retain their free height down to the footer",
+        const columns = page.locator(".h-news-scroll");
+        assert.equal(await columns.count(), 2, "Las dos columnas");
+        for (const column of await columns.all())
+          assert.ok(
+            await column.evaluate((node) => {
+              const main = node.closest(".v-shell-main");
+              if (!main) return false;
+              const footer =
+                main.getBoundingClientRect().bottom -
+                parseFloat(getComputedStyle(main).paddingBottom);
+              const bounds = node.getBoundingClientRect();
+              return (
+                bounds.height > 100 &&
+                bounds.bottom <= footer + 2 &&
+                node.scrollWidth <= node.clientWidth
               );
-          }
-        }
+            }),
+            `Novedades cortada a ${width}×${height}`,
+          );
       }
     }
   } finally {

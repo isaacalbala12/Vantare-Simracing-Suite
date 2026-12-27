@@ -16,6 +16,7 @@ export function RaceCard({
   timeline,
   side,
   short = false,
+  label = t.race,
 }: {
   head?: ReactNode;
   main: ReactNode;
@@ -25,11 +26,13 @@ export function RaceCard({
   side?: ReactNode;
   /** Sin horario no hay por qué llenar la pantalla. */
   short?: boolean;
+  /** Cuando la tarjeta no va de una carrera. */
+  label?: string;
 }) {
   return (
     <section
       className="h-home-race"
-      aria-label={t.race}
+      aria-label={label}
       data-side={side ? "" : undefined}
       data-short={short || undefined}
     >

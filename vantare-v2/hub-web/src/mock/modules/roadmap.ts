@@ -12,7 +12,7 @@ export function create(context: MockContext): MockHandler {
       case "roadmap.refresh": {
         if (sceneName === "roadmap-base") return null;
         if (
-          sceneName === "roadmap-error" &&
+          (sceneName === "roadmap-error" || sceneName === "roadmap-caido") &&
           request.method === "roadmap.refresh"
         )
           return { kind: "failure", id, error: { kind: "coreUnavailable" } };
@@ -23,22 +23,23 @@ export function create(context: MockContext): MockHandler {
             method: request.method,
             value: {
               stale: sceneName === "roadmap-error",
-              publication:
-                sceneName === "roadmap-base"
-                  ? null
-                  : {
-                      id: publication.id,
-                      publishedAt: publication.published_at,
-                      items: publication.document.items.map((item) => ({
-                        id: item.id,
-                        section: item.section,
-                        title: item.title.es,
-                        body: item.body.es,
-                        area: item.area ?? null,
-                        version: item.version ?? null,
-                        dueDate: item.dueDate ?? null,
-                      })),
-                    },
+              publication: ["roadmap-vacia", "roadmap-caido"].includes(
+                sceneName,
+              )
+                ? null
+                : {
+                    id: publication.id,
+                    publishedAt: publication.published_at,
+                    items: publication.document.items.map((item) => ({
+                      id: item.id,
+                      section: item.section,
+                      title: item.title.es,
+                      body: item.body.es,
+                      area: item.area ?? null,
+                      version: item.version ?? null,
+                      dueDate: item.dueDate ?? null,
+                    })),
+                  },
             },
           },
         };

@@ -1080,6 +1080,9 @@ begin
     return jsonb_build_object(
       'environment', p_environment, 'purchase_id', job.purchase_id, 'reason', job.reason,
       'attempt_count', job.attempt_count, 'cutoff_at', policy.cutoff_at,
+      -- Los cobros que ya conocemos: Polar tiene que enseñarlos todos.
+      'order_ids', (select coalesce(jsonb_agg(u.resource_id), '[]') from private.billing_unclaimed_purchases u
+        where u.environment = p_environment and u.purchase_id = job.purchase_id and u.resource_type = 'order'),
       'is_subscription', exists (select 1 from private.billing_unclaimed_purchases u
         where u.environment = p_environment and u.purchase_id = job.purchase_id
           and (u.resource_type = 'subscription' or u.resource_id <> u.purchase_id)));

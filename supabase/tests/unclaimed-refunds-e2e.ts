@@ -145,6 +145,19 @@ Deno.test("un cobro pendiente deja la compra abierta hasta saber en qué queda",
   assertEquals(await state(store), "refunded");
 });
 
+Deno.test("si Polar no enseña un cobro que ya conocemos, ni se cancela ni se da por devuelta", async () => {
+  await reset();
+  const store = await monthly();
+  const [hidden] = store.orders.splice(0);
+  const polar = new Polar([store]);
+  await laps(polar, 2);
+  assertEquals([polar.writes, await state(store)], [[], "refunding"]);
+  store.orders.push(hidden);
+  await laps(polar, 2);
+  assertEquals(polar.writes, ["devolver 599", "cancelar"]);
+  assertEquals(await state(store), "refunded");
+});
+
 Deno.test("dos vueltas a la vez: una sola devolución", async () => {
   await reset();
   const store = await monthly();

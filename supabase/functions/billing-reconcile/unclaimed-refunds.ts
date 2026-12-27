@@ -24,6 +24,8 @@ export type UnclaimedRefundJob = {
   attempt_count: number;
   cutoff_at: string;
   is_subscription: boolean;
+  /** Los cobros que ya conocemos. */
+  order_ids: string[];
 };
 export type UnclaimedRefundDeps = {
   supabase: Pick<SupabaseClient, "rpc">;
@@ -92,6 +94,10 @@ export async function settleUnclaimedPurchase(
       customer_id: String(purchase.customer_id),
     })).filter((order) => order.subscription_id === purchase.id)
     : [purchase];
+  // Con una lista incompleta se cancelaría sin devolver lo que falta.
+  if (job.order_ids.some((id) => !orders.some((order) => order.id === id))) {
+    throw new Error("polar_orders_incomplete");
+  }
   const code = ownerReason(job, map, purchase, orders);
   if (code) return { outcome: "owner", code };
 
@@ -185,7 +191,10 @@ export async function runUnclaimedRefunds(
       p_token: token,
     }) as UnclaimedRefundJob | null;
     if (!job) return;
-    if (!isUuid(job.purchase_id) || !job.cutoff_at) {
+    if (
+      !isUuid(job.purchase_id) || !job.cutoff_at ||
+      !Array.isArray(job.order_ids)
+    ) {
       throw new Error("invalid_unclaimed_refund_job");
     }
     const scope = {

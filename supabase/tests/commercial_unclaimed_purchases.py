@@ -8,7 +8,8 @@ import subprocess
 import time
 import uuid
 
-STEMS = ('20261227010000_compras_sin_cuenta', '20261227030000_devolver_compra_sin_cuenta')
+STEMS = ('20261227010000_compras_sin_cuenta', '20261227030000_devolver_compra_sin_cuenta',
+         '20261227040000_correo_compra_devuelta')
 ISSUER = 'https://unclaimed-purchases.clerk.invalid'
 # Todo lo que existe, con su definición y sus permisos.
 CATALOG = """select jsonb_object_agg(k,v)::text from (
@@ -103,7 +104,7 @@ insert into public.account_identities(issuer,subject,account_id,user_event_at)
 
     # --- Permisos: cerrado a clientes, y al servidor salvo por las funciones ---
     for table in ('billing_unclaimed_purchases', 'billing_unclaimed_assignments',
-                  'billing_unclaimed_refunds', 'billing_unclaimed_refund_policy'):
+                  'billing_unclaimed_refunds', 'billing_unclaimed_refund_policy', 'billing_unclaimed_mails'):
         for role in ('anon', 'authenticated', 'service_role'):
             same(sql(f"""select bool_or(has_table_privilege('{role}','private.{table}',p))
  from unnest(array['select','insert','update','delete','truncate','references','trigger']) p"""), 'f',
@@ -114,7 +115,9 @@ insert into public.account_identities(issuer,subject,account_id,user_event_at)
                  "billing_assign_unclaimed_purchase(text,text,uuid,text,text,text[])",
                  "billing_claim_unclaimed_refund(text,uuid)",
                  "billing_confirm_unclaimed_refund(text,text,uuid)",
-                 "billing_finish_unclaimed_refund(text,text,uuid,text,text)")
+                 "billing_finish_unclaimed_refund(text,text,uuid,text,text)",
+                 "billing_claim_unclaimed_mail(text,uuid)",
+                 "billing_finish_unclaimed_mail(text,text,uuid,text)")
     for function in functions:
         for role, expected in (('anon', 'f'), ('authenticated', 'f'), ('service_role', 't')):
             same(sql(f"select has_function_privilege('{role}','public.{function}','execute')"), expected,

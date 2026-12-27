@@ -102,7 +102,8 @@ with tempfile.TemporaryDirectory(prefix='vantare-1506-') as tmp:
         for stem in reversed(STEMS):
             run('psql', *conn, '-f', down[stem])
         assert run('psql', *conn, '-c', "select (select count(*)>0 from private.billing_unclaimed_purchases)"
-                   " and (select count(*)>0 from private.billing_unclaimed_refunds)").strip() == 't'
+                   " and (select count(*)>0 from private.billing_unclaimed_refunds)"
+                   " and (select count(*)>0 from private.billing_unclaimed_mails)").strip() == 't'
         print('vuelta atrás con datos: conserva las compras', flush=True)
     finally:
         subprocess.run([str(BIN / 'pg_ctl'), '-D', str(data), '-m', 'immediate', '-w', 'stop'], env=ENV,

@@ -1,4 +1,5 @@
 import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
+import { sendTransactionalMail } from "../_shared/transactional-mail.ts";
 
 const TYPES = new Set([
   "checkout_refund_failed",
@@ -155,50 +156,17 @@ export async function handleOwnerAlert(
     const claim = await store.claim(a, lease); // Commits before any external side effect or ACK.
     if (claim.state === "sent") return reply(200);
     if (claim.state === "busy") return reply(503);
-    let accepted = false;
-    try {
-      const apiKey = env("BREVO_API_KEY");
-      const to = env("BILLING_OWNER_ALERT_EMAIL");
-      const sender = env("BREVO_MARKETING_SENDER");
-      if (
-        !apiKey || !to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to) ||
-        !sender || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sender)
-      ) throw new Error("owner_alert_mail_not_configured");
-      const response = await (deps.fetch ?? fetch)(
-        "https://api.brevo.com/v3/smtp/email",
-        {
-          method: "POST",
-          redirect: "error",
-          signal: AbortSignal.timeout(2500),
-          headers: {
-            "api-key": apiKey,
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
-          body: JSON.stringify({
-            sender: { email: sender, name: "Vantare" },
-            to: [{ email: to }],
-            subject: `[Vantare ${a.environment}] ${a.type}`,
-            textContent:
-              `Aviso operativo de Vantare\nTipo: ${a.type}\nEntorno: ${a.environment}\nCódigo: ${claim.code}\nReferencia: ${a.id}\nRevisar billing antes de actuar. No responder con datos de compradores.`,
-            headers: { idempotencyKey: claim.email_key },
-          }),
-        },
-      );
-      // Brevo confirms a previously accepted idempotencyKey with this error.
-      if (response.status === 201) {
-        const result = await response.json();
-        accepted = typeof result.messageId === "string" &&
-          result.messageId.length > 0;
-      } else if (response.status === 400) {
-        const result = await response.json();
-        accepted = result.code === "duplicate_parameter";
-      } else {
-        await response.body?.cancel();
-      }
-    } catch {
-      accepted = false;
-    }
+    const accepted = await sendTransactionalMail(
+      {
+        to: env("BILLING_OWNER_ALERT_EMAIL") ?? "",
+        subject: `[Vantare ${a.environment}] ${a.type}`,
+        text:
+          `Aviso operativo de Vantare\nTipo: ${a.type}\nEntorno: ${a.environment}\nCódigo: ${claim.code}\nReferencia: ${a.id}\nRevisar billing antes de actuar. No responder con datos de compradores.`,
+        idempotencyKey: claim.email_key,
+      },
+      { apiKey: env("BREVO_API_KEY"), sender: env("BREVO_MARKETING_SENDER") },
+      deps.fetch,
+    ) === "accepted";
     const saved = await store.finish(a, lease, accepted);
     return reply(accepted && saved ? 200 : 503);
   } catch {

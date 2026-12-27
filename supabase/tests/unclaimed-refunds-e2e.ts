@@ -2,17 +2,21 @@
 // de Polar reales contra PostgreSQL local. Polar es un doble a nivel HTTP.
 // Lo lanza run-unclaimed-purchases-local.py; nunca recibe una base de fuera.
 import {
+  assert,
   assertEquals,
   assertRejects,
+  assertStringIncludes,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { createPolarRefundClient } from "../functions/billing-reconcile/checkout-compensation.ts";
 import { createPolarReader } from "../functions/billing-reconcile/polar-reader.ts";
+import { runUnclaimedRefundMails } from "../functions/billing-reconcile/unclaimed-refund-mail.ts";
 import { runUnclaimedRefunds } from "../functions/billing-reconcile/unclaimed-refunds.ts";
 import {
   access,
   account,
   at,
   database,
+  EMAIL,
   type Json,
   map,
   psql,
@@ -102,20 +106,66 @@ class Polar {
   }
 }
 
-const lap = (polar: Polar, supabase = database()) =>
-  runUnclaimedRefunds({
+/** Brevo en memoria: recuerda las claves, como el de verdad durante 30 minutos. */
+class Brevo {
+  sent: { to: string; subject: string; text: string }[] = [];
+  requests = 0;
+  keys = new Set<string>();
+  before: () => void = () => {};
+  after: () => void = () => {};
+  fetch =
+    ((input: string | URL, init: RequestInit = {}) =>
+      Promise.resolve().then(() => {
+        assertEquals(String(input), "https://api.brevo.com/v3/smtp/email");
+        const body = JSON.parse(String(init.body));
+        this.requests++;
+        this.before();
+        const key = body.headers.idempotencyKey;
+        if (this.keys.has(key)) {
+          return Response.json({ code: "duplicate_parameter" }, {
+            status: 400,
+          });
+        }
+        this.keys.add(key);
+        this.sent.push({
+          to: body.to[0].email,
+          subject: body.subject,
+          text: body.textContent,
+        });
+        this.after();
+        return Response.json({ messageId: "fixture" }, { status: 201 });
+      })) as typeof fetch;
+}
+const mailConfig = { apiKey: "fixture", sender: "hola@example.invalid" };
+
+const lap = async (
+  polar: Polar,
+  supabase = database(),
+  brevo = new Brevo(),
+  config: { apiKey?: string; sender?: string } = mailConfig,
+) => {
+  const deps = {
     supabase,
     reader: createPolarReader("sandbox", "fixture", polar.fetch),
     polar: createPolarRefundClient("sandbox", "fixture", polar.fetch),
     map,
-  });
+  };
+  await runUnclaimedRefunds(deps);
+  await runUnclaimedRefundMails(
+    deps,
+    { apiKey: config.apiKey, sender: config.sender },
+    brevo.fetch,
+  );
+};
 /** El reloj de los reintentos, sin esperar de verdad. */
 const due = () =>
   psql(`update private.billing_unclaimed_refunds set next_attempt_at=now(),
- lease_until=case when lease_until is null then null else now() end where state='refunding'`);
-const laps = async (polar: Polar, count: number) => {
+ lease_until=case when lease_until is null then null else now() end where state='refunding';
+update private.billing_unclaimed_mails set next_attempt_at=now(),
+ lease_until=case when lease_until is null then null else now() end where state='pending'`);
+const laps = async (polar: Polar, count: number, brevo = new Brevo()) => {
   for (let i = 0; i < count; i++) {
-    await lap(polar);
+    await lap(polar, database(), brevo);
     await due();
   }
 };
@@ -134,7 +184,8 @@ const notices = (store: Store, code: string) =>
   );
 /** Cada prueba empieza sin compras ajenas en la cola. */
 const reset = async (enabled = true, cutoff: string | null = at(-10)) => {
-  await psql(`delete from private.billing_unclaimed_refunds;
+  await psql(`delete from private.billing_unclaimed_mails;
+delete from private.billing_unclaimed_refunds;
 delete from private.billing_unclaimed_purchases;`);
   await policy(enabled, cutoff);
 };
@@ -478,6 +529,162 @@ Deno.test("apagar el interruptor a media vuelta la para antes de mover dinero", 
   polar.before = () => {};
   await laps(polar, 2);
   assertEquals(polar.writes, ["devolver 599", "cancelar"]);
+});
+
+const mailState = (store: Store) =>
+  psql(`select coalesce(max(state),'nada') from private.billing_unclaimed_mails
+ where purchase_id='${store.purchaseId}'`);
+
+Deno.test("correo: uno por compra, solo cuando ya está devuelta y cancelada", async () => {
+  await reset();
+  const store = await monthly();
+  const polar = new Polar([store]);
+  const brevo = new Brevo();
+  await laps(polar, 1, brevo);
+  assertEquals([brevo.requests, await mailState(store)], [0, "nada"]);
+  await laps(polar, 1, brevo);
+  assertEquals([brevo.sent.length, await mailState(store)], [1, "sent"]);
+  assertEquals(brevo.sent[0].to, EMAIL);
+  assertStringIncludes(brevo.sent[0].text, "devuelto el importe completo");
+  assertStringIncludes(brevo.sent[0].text, "cancelled the subscription");
+  await webhook("order.refunded", store.orders[0]);
+  await laps(polar, 3, brevo);
+  // Aparece otro cobro y se devuelve: el correo ya se mandó.
+  const late = store.order({ created_at: at(0), modified_at: at(0) });
+  await webhook("order.paid", late);
+  await laps(polar, 3, brevo);
+  assertEquals([await state(store), late.status], ["refunded", "refunded"]);
+  assertEquals(brevo.requests, 1);
+  // Varias vueltas a la vez.
+  await reset();
+  const other = await monthly();
+  const crowd = new Polar([other]);
+  await laps(crowd, 1, brevo);
+  await Promise.all(
+    Array.from({ length: 5 }, () => lap(crowd, database(), brevo)),
+  );
+  await laps(crowd, 1, brevo);
+  assertEquals([brevo.requests, brevo.sent.length], [2, 2]);
+});
+
+Deno.test("correo: sin cobro dice que no se ha cobrado; el pago único no habla de suscripción", async () => {
+  await reset();
+  const trial = new Store().subscribe("trialing");
+  await webhook("subscription.created", trial.subscription!);
+  const brevo = new Brevo();
+  await laps(new Polar([trial]), 2, brevo);
+  assertStringIncludes(brevo.sent[0].text, "no se te ha cobrado nada");
+  assert(!brevo.sent[0].text.includes("devuelto"));
+  await reset();
+  const single = new Store();
+  single.order();
+  await webhook("order.paid", single.orders[0]);
+  await laps(new Polar([single]), 2, brevo);
+  assertEquals(brevo.sent.length, 2);
+  assert(!brevo.sent[1].text.includes("suscripción"));
+});
+
+Deno.test("corte entre devolver y el correo: sale después, y una vez", async () => {
+  await reset();
+  const store = await monthly();
+  const polar = new Polar([store]);
+  const brevo = new Brevo();
+  await laps(polar, 1, brevo);
+  // Muere justo al ir a enviarlo.
+  let dead = false;
+  const mortal = database(() =>
+    dead ? Promise.reject(new Error("proceso muerto")) : Promise.resolve()
+  );
+  brevo.before = () => {
+    dead = true;
+    throw new Error("proceso muerto");
+  };
+  await assertRejects(() => lap(polar, mortal, brevo));
+  assertEquals([await state(store), brevo.sent.length], ["refunded", 0]);
+  // Y otra vez, ahora después de que el proveedor lo aceptara.
+  dead = false;
+  brevo.before = () => {};
+  brevo.after = () => {
+    dead = true;
+    throw new Error("proceso muerto");
+  };
+  await due();
+  await assertRejects(() => lap(polar, mortal, brevo));
+  assertEquals([brevo.sent.length, await mailState(store)], [1, "pending"]);
+  await due();
+  await laps(polar, 3, brevo);
+  assertEquals([brevo.sent.length, await mailState(store)], [1, "sent"]);
+  assertEquals(polar.writes, ["devolver 599", "cancelar"]);
+});
+
+Deno.test("correo dudoso pasado el plazo del proveedor: no se repite y avisa al dueño", async () => {
+  await reset();
+  const store = await monthly();
+  const polar = new Polar([store]);
+  const brevo = new Brevo();
+  brevo.after = () => {
+    throw new Error("respuesta perdida");
+  };
+  await laps(polar, 2, brevo);
+  assertEquals([brevo.sent.length, await mailState(store)], [1, "pending"]);
+  await psql(
+    `update private.billing_unclaimed_mails set unsure_since=now()-interval '26 minutes'`,
+  );
+  brevo.keys.clear();
+  brevo.after = () => {};
+  await laps(polar, 2, brevo);
+  assertEquals([brevo.requests, await mailState(store)], [1, "uncertain"]);
+  assertEquals(await notices(store, "correo_devolucion_sin_confirmar"), "1");
+});
+
+Deno.test("correo rechazado o sin configurar: se reintenta y avisa; sin dirección, se deja", async () => {
+  await reset();
+  const store = await monthly();
+  const polar = new Polar([store]);
+  const brevo = new Brevo();
+  await laps(polar, 1, brevo);
+  for (let i = 0; i < 3; i++) {
+    await lap(polar, database(), brevo, {});
+    await due();
+  }
+  assertEquals([brevo.requests, await mailState(store)], [0, "pending"]);
+  assertEquals(await notices(store, "correo_devolucion_no_enviado"), "1");
+  // Horas después se configura: como nunca salió, no hay duda y se envía.
+  await psql(
+    `update private.billing_unclaimed_mails set created_at=now()-interval '5 hours'`,
+  );
+  await laps(polar, 1, brevo);
+  assertEquals([brevo.sent.length, await mailState(store)], [1, "sent"]);
+  await reset();
+  const silent = await monthly();
+  silent.subscription!.customer = { id: silent.customer, email: null };
+  await laps(new Polar([silent]), 3, brevo);
+  assertEquals([brevo.sent.length, await mailState(silent)], [
+    1,
+    "undeliverable",
+  ]);
+  assertEquals(await notices(silent, "correo_devolucion_no_enviado"), "1");
+});
+
+Deno.test("la dirección del comprador no queda en ninguna tabla", async () => {
+  for (
+    const table of [
+      "private.billing_unclaimed_purchases",
+      "private.billing_unclaimed_refunds",
+      "private.billing_unclaimed_mails",
+      "private.billing_owner_notices",
+      "public.billing_webhook_inbox",
+      "public.license_events",
+    ]
+  ) {
+    assertEquals(
+      await psql(
+        `select count(*) from ${table} t where t::text ilike '%secret%' or t::text like '%comprador-%'`,
+      ),
+      "0",
+      table,
+    );
+  }
 });
 
 Deno.test("la cola de compensaciones de siempre no se entera", async () => {

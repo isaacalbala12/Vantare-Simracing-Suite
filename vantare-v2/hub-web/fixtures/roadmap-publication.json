@@ -5,59 +5,173 @@
     "schemaVersion": 2,
     "items": [
       {
-        "id": "02b30dd5-a88f-51a7-88aa-d6fdda74803a",
-        "section": "next",
-        "title": {
-          "es": "Rework - Roadmap",
-          "en": "",
-          "pt": "",
-          "it": ""
-        },
-        "body": {
-          "es": "Estado: Por hacer",
-          "en": "",
-          "pt": "",
-          "it": ""
-        },
-        "area": "Hub",
-        "version": null,
-        "dueDate": null
-      },
-      {
-        "id": "e7c5af3e-4427-5c48-b44f-e99a1f3af5ac",
+        "id": "d1397461-b159-4ccb-af83-b68076a96b5a",
         "section": "now",
         "title": {
-          "es": "Feature - Pedals",
-          "en": "",
-          "pt": "",
-          "it": ""
+          "es": "Hub nuevo",
+          "en": "New Hub",
+          "pt": "Hub novo",
+          "it": "Nuovo Hub"
         },
         "body": {
-          "es": "Estado: En curso",
-          "en": "",
-          "pt": "",
-          "it": ""
+          "es": "Inicio, Ajustes, Cuenta y Calendario, rehechos.",
+          "en": "Home, Settings, Account and Calendar, rebuilt.",
+          "pt": "Início, Definições, Conta e Calendário, refeitos.",
+          "it": "Home, Impostazioni, Account e Calendario, rifatti."
         },
         "area": "Hub",
         "version": null,
         "dueDate": null
       },
       {
-        "id": "4a7622cc-9580-5f7a-8b4b-c98958c4d4f5",
-        "section": "done",
+        "id": "d21fb0ad-c238-44b8-9b19-b23ce9a6e14c",
+        "section": "now",
         "title": {
-          "es": "Bugfix - Texto literal",
-          "en": "",
-          "pt": "",
-          "it": ""
+          "es": "Ingeniero de pista",
+          "en": "Race engineer",
+          "pt": "Engenheiro de pista",
+          "it": "Ingegnere di pista"
         },
         "body": {
-          "es": "Estado: Entregado",
-          "en": "",
-          "pt": "",
-          "it": ""
+          "es": "Te avisa por voz mientras corres.",
+          "en": "Calls things out by voice while you race.",
+          "pt": "Avisa-te por voz enquanto corres.",
+          "it": "Ti avvisa a voce mentre corri."
+        },
+        "area": "Ingeniero",
+        "version": null,
+        "dueDate": null
+      },
+      {
+        "id": "96c69781-62e0-4dda-97df-57d4a47b657d",
+        "section": "now",
+        "title": {
+          "es": "Estrategia antes de salir",
+          "en": "Strategy before you head out",
+          "pt": "Estratégia antes de saíres",
+          "it": "Strategia prima di uscire"
+        },
+        "body": {
+          "es": "Cuánto combustible cargar y cuándo parar.",
+          "en": "How much fuel to load and when to pit.",
+          "pt": "Quanto combustível levar e quando parar.",
+          "it": "Quanto carburante caricare e quando fermarti."
+        },
+        "area": "Estrategia",
+        "version": null,
+        "dueDate": null
+      },
+      {
+        "id": "85ebce21-e30a-4bca-bec0-6c2860f1600e",
+        "section": "now",
+        "title": {
+          "es": "Análisis de tus vueltas",
+          "en": "Analysis of your laps",
+          "pt": "Análise das tuas voltas",
+          "it": "Analisi dei tuoi giri"
+        },
+        "body": {
+          "es": "Graba la sesión y mira dónde pierdes tiempo.",
+          "en": "Record the session and see where you lose time.",
+          "pt": "Grava a sessão e vê onde perdes tempo.",
+          "it": "Registra la sessione e guarda dove perdi tempo."
+        },
+        "area": "Análisis",
+        "version": null,
+        "dueDate": null
+      },
+      {
+        "id": "5354f8a9-7573-4720-9158-b297c419ae56",
+        "section": "now",
+        "title": {
+          "es": "Widgets rehechos",
+          "en": "Rebuilt widgets",
+          "pt": "Widgets refeitos",
+          "it": "Widget rifatti"
+        },
+        "body": {
+          "es": "Los de siempre, hechos de nuevo por dentro.",
+          "en": "The ones you know, rebuilt on the inside.",
+          "pt": "Os de sempre, refeitos por dentro.",
+          "it": "Quelli di sempre, rifatti da dentro."
+        },
+        "area": "Widgets",
+        "version": null,
+        "dueDate": null
+      },
+      {
+        "id": "0b2fd3c9-e683-4289-b4d7-e7a14701a6bc",
+        "section": "now",
+        "title": {
+          "es": "Instalar y actualizar desde Vantare",
+          "en": "Install and update from Vantare",
+          "pt": "Instalar e atualizar a partir do Vantare",
+          "it": "Installare e aggiornare da Vantare"
+        },
+        "body": {
+          "es": "Sin buscar archivos a mano.",
+          "en": "No hunting for files.",
+          "pt": "Sem procurar ficheiros à mão.",
+          "it": "Senza cercare file a mano."
         },
         "area": "Hub",
+        "version": null,
+        "dueDate": null
+      },
+      {
+        "id": "c16a13f1-6742-410b-83ea-aaf62d1826ee",
+        "section": "now",
+        "title": {
+          "es": "Contar un fallo desde el Hub",
+          "en": "Report a bug from the Hub",
+          "pt": "Comunicar um erro no Hub",
+          "it": "Segnalare un problema dall’Hub"
+        },
+        "body": {
+          "es": "Y ver en qué ha quedado.",
+          "en": "And see what happened with it.",
+          "pt": "E ver em que ficou.",
+          "it": "E vedere come è andata a finire."
+        },
+        "area": "Hub",
+        "version": null,
+        "dueDate": null
+      },
+      {
+        "id": "99217ec8-8361-4f16-b659-6dfced50ae27",
+        "section": "next",
+        "title": {
+          "es": "Estrategia durante la carrera",
+          "en": "Strategy during the race",
+          "pt": "Estratégia durante a corrida",
+          "it": "Strategia durante la gara"
+        },
+        "body": {
+          "es": "Te aconseja según cómo va la carrera. Decides tú.",
+          "en": "Advises you as the race unfolds. You decide.",
+          "pt": "Aconselha-te conforme a corrida. Tu decides.",
+          "it": "Ti consiglia in base a come va la gara. Decidi tu."
+        },
+        "area": "Estrategia",
+        "version": null,
+        "dueDate": null
+      },
+      {
+        "id": "f1ee0a68-a330-4a43-983e-a822d4cfeda9",
+        "section": "next",
+        "title": {
+          "es": "Repaso después de la carrera",
+          "en": "Review after the race",
+          "pt": "Revisão depois da corrida",
+          "it": "Ripasso dopo la gara"
+        },
+        "body": {
+          "es": "Qué salió como lo tenías pensado y qué no.",
+          "en": "What went to plan and what didn’t.",
+          "pt": "O que correu como tinhas pensado e o que não.",
+          "it": "Cosa è andata come avevi previsto e cosa no."
+        },
+        "area": "Estrategia",
         "version": null,
         "dueDate": null
       }

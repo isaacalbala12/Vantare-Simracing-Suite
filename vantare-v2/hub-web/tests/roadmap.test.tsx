@@ -311,6 +311,37 @@ it("shows what is coming without any dates or finished work", () => {
   expect(screen.queryByText("Ya")).toBeNull();
   expect(document.body.textContent).not.toMatch(/2027|9\.9/);
 });
+it("shows each line's text under its title, never the old status text", () => {
+  const value = publication();
+  if (!value) throw Error("fixture");
+  const item = (id: string, title: string, body: string) => ({
+    id,
+    section: "now",
+    title,
+    body,
+    area: "Área de prueba",
+    version: null,
+    dueDate: null,
+  });
+  show({
+    roadmap: {
+      publication: {
+        ...value,
+        items: [
+          item("a", "Hub nuevo", "Inicio y Ajustes, rehechos."),
+          item("b", "Lo de antes", "Estado: En curso"),
+        ],
+      },
+      loading: false,
+      failed: false,
+    },
+  });
+  expect(screen.getByText("Inicio y Ajustes, rehechos.")).toBeTruthy();
+  expect(screen.getByText("Lo de antes")).toBeTruthy();
+  expect(screen.queryByText(/Estado:/)).toBeNull();
+  // El área repetía el título; no se enseña.
+  expect(screen.queryByText("Área de prueba")).toBeNull();
+});
 it("says when there is nothing published and offers where to look", async () => {
   const actions = show({
     view: { ...view, news: [] },

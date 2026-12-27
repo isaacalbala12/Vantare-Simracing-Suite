@@ -198,7 +198,7 @@ func TestTheRelativeOptionOnlyAddsItsProcess(t *testing.T) {
 		}
 		names := []string{"núcleo", "overlays"}
 		if installation != "" {
-			names = append(names, "Hub")
+			names = append(names, "Engineer", "Hub")
 		}
 		for i, s := range today {
 			if len(today) != len(names) || s.Name != names[i] || s.Policy.SessionBudget {

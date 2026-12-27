@@ -164,7 +164,7 @@ func (m *Module) view(h module.Host) View {
 			v.MissingVoices = append(v.MissingVoices, code)
 		}
 	}
-	if s != nil || !v.Settings.Enabled || !h.Status().Access.Engineer {
+	if s != nil || !v.Settings.Enabled || !allowed(h) {
 		m.since = time.Time{}
 	} else if m.since.IsZero() {
 		m.since = now

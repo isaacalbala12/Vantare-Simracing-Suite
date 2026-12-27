@@ -68,7 +68,7 @@ type host struct {
 
 func (h *host) Now() time.Time { return h.now }
 func (h *host) Status() module.CoreStatus {
-	return module.CoreStatus{Access: module.AccessView{Engineer: !h.denied}}
+	return module.CoreStatus{Access: module.AccessView{Verified: true, Engineer: !h.denied}}
 }
 func (h *host) Subscribed(string) bool { return h.subscribed }
 func (h *host) Emit(_ string, payload any) error {
@@ -300,9 +300,27 @@ func TestSwitchedOnItStartsAndThenDoesNot(t *testing.T) {
 	}
 	// Sin derecho nadie lo arranca: el plazo cuenta desde que vuelve.
 	f.h.denied = true
-	starting(false, "sin derecho")
+	for _, method := range f.m.Methods() {
+		if _, err := f.call(method, `{"method":"`+method+`"}`); !errors.Is(err, module.ErrDenied) {
+			t.Error(method, "sin derecho", err)
+		}
+	}
+	f.h.subscribed, f.h.events = true, nil
+	tick := func() {
+		t.Helper()
+		f.h.now = f.h.now.Add(pollEvery)
+		if err := f.m.Tick(f.h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if tick(); f.m.Subscribe(f.h, topic) != nil || len(f.h.events) != 0 {
+		t.Fatal("sin derecho no se manda nada", f.h.events)
+	}
 	f.h.now, f.h.denied = f.h.now.Add(startWait), false
 	starting(true, "derecho recuperado")
+	if tick(); len(f.h.events) != 1 {
+		t.Fatal("con el derecho de vuelta se manda el estado", f.h.events)
+	}
 	f.alive("")
 	if v := f.get(); !v.Running || v.Starting {
 		t.Fatalf("%+v", v)

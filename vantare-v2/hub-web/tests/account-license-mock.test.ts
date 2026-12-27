@@ -72,8 +72,8 @@ describe("unverified → verified → signed out", () => {
     });
     expect(calendar(after)).toBe("included");
     expect(after.modules.map((m) => m.status).slice(3)).toEqual([
-      "soon",
-      "soon",
+      "included",
+      "included",
     ]);
     expect(flow.access()).toMatchObject({ verified: true, tester: true });
     expect(flow.pushed()).toMatchObject({
@@ -265,18 +265,18 @@ describe("purchase wait", () => {
     vi.advanceTimersByTime(600_000);
     expect(flow.get().purchase.waiting).toBe(false);
   });
-  it("gives a Pro product a plain verified plan without Calendar", () => {
+  it("gives a Pro product a plain verified plan with Calendar and nothing in testing", () => {
     const flow = open("cuenta-compra-completada");
     flow.view({ method: "account.purchase", product: "proAnnual" });
     vi.advanceTimersByTime(1500);
     const value = flow.get();
     expect(value.plan).toEqual({ kind: "verified" });
-    expect(calendar(value)).toBe("unverified");
+    expect(calendar(value)).toBe("included");
     expect(value.modules[0]?.status).toBe("included");
     expect(flow.pushed()).toMatchObject({
       verified: true,
       tester: false,
-      calendar: false,
+      calendar: true,
       engineer: false,
       strategy: false,
       analysis: false,

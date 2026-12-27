@@ -29,18 +29,18 @@ describe("navigation from core access", () => {
     expect(visible("testing", anonymous)).toBe(false);
     expect(visible("calendar", anonymous)).toBe(false);
   });
-  it("shows reports to a verified non-tester and calendar only to a tester", () => {
+  it("shows reports and calendar to every verified account, tester or not", () => {
     const member = { ...anonymous, verified: true, calendar: true };
     expect(
       navigation(member).find((item) => item.id === "testing")?.label,
     ).toBe("Informes");
-    expect(visible("calendar", member)).toBe(false);
+    expect(visible("calendar", member)).toBe(true);
     expect(visible("calendar", { ...member, tester: true })).toBe(true);
     expect(
       visible("calendar", { ...member, tester: true, blocked: true }),
     ).toBe(false);
   });
-  it("keeps future modules locked even when the core grants their entitlement", () => {
+  it("keeps modules in testing locked without the switch even when the core grants them", () => {
     const owner = {
       ...anonymous,
       verified: true,
@@ -53,8 +53,7 @@ describe("navigation from core access", () => {
   });
 });
 
-// «Funciones en pruebas»: tester right, the module's own signed right and the
-// preference. The update channel plays no part.
+// «Funciones en pruebas»: the module's own signed right and the preference. The update channel plays no part.
 const tester: AccessView = {
   verified: true,
   blocked: false,
@@ -85,10 +84,10 @@ it.each([
     true,
   ],
   [
-    "a verified non-tester with both rights",
+    "a Founders account with both rights",
     { ...tester, tester: false },
-    false,
-    false,
+    true,
+    true,
   ],
   ["a blocked account", { ...anonymous, blocked: true }, false, false],
   ["an anonymous account", anonymous, false, false],
@@ -123,7 +122,7 @@ it.each([
   ["a tester with the right and the beta on", tester, true, true],
   ["the beta off", tester, false, false],
   ["a tester without the right", { ...tester, engineer: false }, true, false],
-  ["a non-tester", { ...tester, tester: false }, true, false],
+  ["a Founders account", { ...tester, tester: false }, true, true],
 ])("opens Engineer only for %s", (_, access, beta, open) => {
   const has = (list: readonly { id: string }[]) =>
     list.some(({ id }) => id === "engineer");
@@ -162,15 +161,13 @@ it("says why a section stays closed, and never opens it without the right", () =
   for (const section of ["analysis", "strategy"] as const) {
     expect(closed(section, tester, true)).toBeUndefined();
     expect(closed(section, tester, false)).toBe("beta");
-    expect(closed(section, { ...tester, [section]: false }, true)).toBe(
-      "tester",
-    );
-    expect(closed(section, { ...tester, tester: false }, true)).toBe("tester");
-    expect(closed(section, anonymous, true)).toBe("tester");
+    expect(closed(section, { ...tester, [section]: false }, true)).toBe("plan");
+    expect(closed(section, { ...tester, tester: false }, false)).toBe("beta");
+    expect(closed(section, anonymous, true)).toBe("plan");
   }
   expect(closed("calendar", tester)).toBeUndefined();
-  expect(closed("calendar", { ...tester, calendar: false })).toBe("tester");
-  expect(closed("calendar", { ...tester, tester: false })).toBe("tester");
+  expect(closed("calendar", { ...tester, calendar: false })).toBe("blocked");
+  expect(closed("calendar", { ...tester, tester: false })).toBeUndefined();
   expect(closed("calendar", { ...tester, blocked: true })).toBe("blocked");
   expect(closed("calendar", anonymous)).toBe("blocked");
   expect(closed("home", anonymous)).toBeUndefined();

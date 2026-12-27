@@ -130,6 +130,12 @@ func (s *state) view(access module.AccessView, now time.Time, wall uint64) View 
 		}
 		return "unverified"
 	}
+	right := func(open bool) string {
+		if verified && open {
+			return "included"
+		}
+		return "soon"
+	}
 	out := View{
 		Configured: r.configured, Gate: gate, Session: sessionNames[r.session.current()],
 		Working: len(s.pending) > 0, Name: s.name, Photo: s.photo, Plan: plan,
@@ -137,7 +143,7 @@ func (s *state) view(access module.AccessView, now time.Time, wall uint64) View 
 		Verified: verified, Blocked: access.Blocked,
 		Modules: [5]ModuleView{
 			{"studio", status(verified)}, {"launcher", status(verified)},
-			{"calendar", status(verified && access.Calendar)}, {"strategy", "soon"}, {"engineer", "soon"},
+			{"calendar", status(verified && access.Calendar)}, {"strategy", right(access.Strategy)}, {"engineer", right(access.Engineer)},
 		},
 		CopyLink:             CopyLinkView{Available: s.canCopy() && clipboardConfigured()},
 		Notice:               s.notice,

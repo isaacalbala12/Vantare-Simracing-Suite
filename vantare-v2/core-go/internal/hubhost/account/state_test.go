@@ -125,13 +125,19 @@ func TestRightsComeOnlyFromTheFeed(t *testing.T) {
 		t.Fatal(v)
 	}
 	access := module.AccessView{Verified: true, Calendar: true}
-	if v := s.view(access, now, 0); !v.Verified || v.Modules[2].Status != "included" {
+	if v := s.view(access, now, 0); !v.Verified || v.Modules[2].Status != "included" ||
+		v.Modules[3].Status != "soon" || v.Modules[4].Status != "soon" {
 		t.Fatal(v)
+	}
+	access.Strategy, access.Engineer = true, true
+	if v := s.view(access, now, 0); v.Modules[3].Status != "included" || v.Modules[4].Status != "included" {
+		t.Fatal(v.Modules)
 	}
 	access.Blocked = true
 	v := s.view(access, now, 0)
-	if v.Verified || v.Plan.Kind != "denied" || *v.Plan.Text != "Sin política vigente" {
-		t.Fatal(v.Plan)
+	if v.Verified || v.Plan.Kind != "denied" || *v.Plan.Text != "Sin política vigente" ||
+		v.Modules[3].Status != "soon" || v.Modules[4].Status != "soon" {
+		t.Fatal(v.Plan, v.Modules)
 	}
 }
 

@@ -9,7 +9,6 @@ import (
 	"io"
 	"math"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -496,11 +495,6 @@ func (o *Owner) publishPolicy(live bool, now time.Time, tick time.Duration) (ipc
 	valid := rightsErr == nil && o.denial == "" && !o.unconfirmed && o.authority.CredentialCurrent()
 	o.admitted = o.admitted || o.hasGame && valid
 	catalog := Access(rights)
-	operational := slices.ContainsFunc(rights, func(key string) bool { return strings.HasPrefix(key, "vantare.operational.") })
-	module := func(key string) bool {
-		return valid && catalog.AllowsModule(key) &&
-			(operational || catalog == ipc.CatalogAccessFounders || slices.Contains(rights, key))
-	}
 	decision := make([]string, 0, len(rights))
 	for _, key := range rights {
 		if affectsPolicy(key) {
@@ -538,11 +532,12 @@ func (o *Owner) publishPolicy(live bool, now time.Time, tick time.Duration) (ipc
 	}
 	p := &o.policy
 	p.State, p.Catalog, p.Live = state, catalog, live
-	p.Engineer = module("vantare.module.engineer")
-	p.Strategy = module("vantare.module.strategy")
-	p.Analysis = module("vantare.module.analysis")
-	p.Calendar = module("vantare.module.calendar")
-	p.Tester = valid && operational
+	module := func(key string) bool { return state.PermitsAccess() && opensModule(key, catalog, rights) }
+	p.Engineer = module(moduleEngineer)
+	p.Strategy = module(moduleStrategy)
+	p.Analysis = module(moduleAnalysis)
+	p.Calendar = module(moduleCalendar)
+	p.Tester = valid && operational(rights)
 	p.Error = nil
 	cause := rightsErr
 	if cause == nil {

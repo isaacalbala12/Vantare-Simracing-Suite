@@ -37,7 +37,7 @@ export async function checkAccountLicense(
     await page.evaluate(() => document.fonts.ready);
   };
   // El menú sigue al evento `core`: Calendario está siempre, pero solo se abre
-  // con el acceso de tester comprobado; si no, dice por qué.
+  // con la cuenta comprobada; si no, dice por qué.
   const calendar = async (
     expected: "closed" | "open",
     scheme: string,

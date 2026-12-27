@@ -161,7 +161,7 @@ export const homeText = {
   empty: {
     missing: "El horario de esta semana aún no está. Se busca solo.",
     offline: "El horario llegará al volver la conexión.",
-    noAccess: "El calendario de carreras está en pruebas.",
+    noAccess: "No se ha podido comprobar tu acceso. Míralo en Cuenta.",
     failed: "No se ha podido leer el horario.",
     none: "No hay más salidas en las próximas horas.",
   },

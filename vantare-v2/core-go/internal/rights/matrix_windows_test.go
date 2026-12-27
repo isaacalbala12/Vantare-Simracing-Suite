@@ -28,7 +28,8 @@ func grantsFor(key string, begin int64) []license.Capability {
 
 func TestSignedCredentialMatrixOfRightsAndModules(t *testing.T) {
 	all := []bool{true, true, true, true}
-	none := []bool{false, false, false, false}
+	// Calendario es de toda cuenta comprobada.
+	free := []bool{false, false, false, true}
 	for _, test := range []struct {
 		key      string
 		expected []bool
@@ -36,16 +37,16 @@ func TestSignedCredentialMatrixOfRightsAndModules(t *testing.T) {
 		tester   bool
 		cut      bool // the modules vanish with the paid period
 	}{
-		{"", none, 0, false, true},
-		{"vantare.module.engineer", []bool{true, false, false, false}, 0, false, false},
-		{"vantare.module.strategy", []bool{false, true, false, false}, 0, false, false},
-		{"vantare.module.analysis", []bool{false, false, true, false}, 0, false, false},
-		{"vantare.module.calendar", []bool{false, false, false, true}, 0, false, false},
+		{"", free, 0, false, true},
+		{"vantare.module.engineer", []bool{true, false, false, true}, 0, false, false},
+		{"vantare.module.strategy", []bool{false, true, false, true}, 0, false, false},
+		{"vantare.module.analysis", []bool{false, false, true, true}, 0, false, false},
+		{"vantare.module.calendar", free, 0, false, false},
 		{"vantare.operational.owner", all, start + 10, true, true},
 		{"vantare.operational.tester", all, start + 10, true, true},
 		{"vantare.operational.nightly_tester", all, start + 10, true, true},
-		{"vantare.plan.pro", none, start + 3, false, true},
-		{"vantare.edition.launch_v1", none, 0, false, true},
+		{"vantare.plan.pro", free, start + 3, false, true},
+		{"vantare.edition.launch_v1", free, 0, false, true},
 	} {
 		t.Run(test.key, func(t *testing.T) {
 			s := newSigner(t, "test")
@@ -75,7 +76,7 @@ func TestSignedCredentialMatrixOfRightsAndModules(t *testing.T) {
 			}
 			want := test.expected
 			if test.cut {
-				want = none
+				want = free
 			}
 			equalModules(t, expired, want...)
 			if o.Install(credential+"corrupt", wall(start+11), ticks(10)) == nil {
@@ -155,7 +156,7 @@ func TestCachedCredentialKeepsAccessForDaysWithoutServer(t *testing.T) {
 			if !p.State.PermitsAccess() {
 				t.Fatalf("offline %d: %+v", seconds, p)
 			}
-			equalModules(t, p, false, key != "", false, false)
+			equalModules(t, p, false, key != "", false, true)
 		}
 	}
 }
@@ -345,7 +346,8 @@ func TestStateEventPolicyMatrix(t *testing.T) {
 				p.State.NeedsRecovery() != test.recovery || (p.Error != nil) != hasError {
 				t.Fatalf("policy: %+v", p)
 			}
-			equalModules(t, p, test.modules, test.modules, test.modules, test.modules)
+			// Calendario sigue a la cuenta, no al plan.
+			equalModules(t, p, test.modules, test.modules, test.modules, test.overlays)
 			if p.Tester != test.modules {
 				t.Fatalf("tester: %+v", p)
 			}

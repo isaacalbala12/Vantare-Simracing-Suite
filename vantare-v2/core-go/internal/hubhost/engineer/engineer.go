@@ -89,7 +89,16 @@ type conflict struct {
 	Current View `json:"current"`
 }
 
+// allowed exige el derecho firmado: el menú solo decide qué enseña.
+func allowed(h module.Host) bool {
+	a := h.Status().Access
+	return a.Verified && !a.Blocked && a.Engineer
+}
+
 func (m *Module) Request(h module.Host, id uint32, method string, params json.RawMessage) (any, error) {
+	if !allowed(h) {
+		return nil, module.ErrDenied
+	}
 	switch method {
 	case "engineer.get":
 		if err := module.Decode(params, &struct{}{}, "method"); err != nil {
@@ -281,6 +290,11 @@ func (m *Module) answer(h module.Host, result string) error {
 }
 
 func (m *Module) emit(h module.Host, force bool) error {
+	if !allowed(h) {
+		// Al volver el derecho se manda de nuevo, y arrancar se cuenta desde ahí.
+		m.sent, m.since = nil, time.Time{}
+		return nil
+	}
 	view := m.view(h)
 	data, err := jsonx.Marshal(view)
 	if err != nil {

@@ -45,15 +45,12 @@ export const frameText = {
         "Te enseña dónde pierdes tiempo con tus propias vueltas.",
       ],
     },
-    tester: {
-      calendar: [
-        "Calendario está en pruebas.",
-        "De momento lo abre el acceso de tester. En Cuenta ves el tuyo.",
-      ],
+    plan: {
+      calendar: ["", ""],
       strategy: ["Estrategia llegará pronto.", ""],
       analysis: [
         "Análisis está en pruebas.",
-        "De momento lo abre el acceso de tester. En Cuenta ves el tuyo.",
+        "De momento lo abren Founders y los testers. En Cuenta ves tu plan.",
       ],
     },
     blocked: {

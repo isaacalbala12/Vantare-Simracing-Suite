@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
-import { openCalendar } from "./calendar-steps.ts";
+import { calendarTime, openCalendar } from "./calendar-steps.ts";
 
 /** A 1440 y 1280, con el menú abierto y plegado: nada pisado, cortado ni pequeño. */
 export async function checkCalendarDensity(page: Page, base: string) {
@@ -11,6 +11,7 @@ export async function checkCalendarDensity(page: Page, base: string) {
       [1280, 800],
     ] as const) {
       await page.setViewportSize({ width, height });
+      await calendarTime(page);
       await page.goto(`${base}?escena=visual-dark:calendar-live-reference`);
       await openCalendar(page);
       await page.evaluate(() => document.fonts.ready.then(() => undefined));

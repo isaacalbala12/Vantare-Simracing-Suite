@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -59,13 +60,18 @@ func prepare(t *testing.T, r *Reports, q *bridge.Request, d ipc.ReportDraft) ipc
 	return p
 }
 
-func TestTesterNotesNeverLeaveAndReceiptClearsDraft(t *testing.T) {
+// written es el cuerpo que sale de fields.
+const written = "prosa privada C\n\nQué hiciste: prosa privada A\n\nQué esperabas: prosa privada B\n\nContexto: prosa privada D"
+
+func TestTheTextIsSentAsReviewedAndReceiptClearsDraft(t *testing.T) {
 	s, store := Start(t, Reply{200, granted}, Reply{200, receipt}), NewStore()
 	q := request(t, s)
 	r := restored(t, store)
 	d := draft(t, store, fields)
 	preview := prepare(t, r, q, d)
-	if strings.Contains(preview.Payload, "privada") || preview.Retry || preview.AccountID != accountID {
+	var shown, sent map[string]any
+	if err := json.Unmarshal([]byte(preview.Payload), &shown); err != nil || preview.Retry || preview.AccountID != accountID ||
+		shown["p_action_text"] != "prosa privada C" || shown["p_observed_text"] != written {
 		t.Fatal(preview.Payload)
 	}
 	got, state, err := r.Send(q, preview.ID, store)
@@ -73,7 +79,8 @@ func TestTesterNotesNeverLeaveAndReceiptClearsDraft(t *testing.T) {
 		t.Fatal(state, err)
 	}
 	body := s.Requests()[1].Body
-	if strings.Contains(body, "privada") || strings.Contains(body, "account_id") || !strings.Contains(body, `"variant":"diagnostic"`) {
+	if json.Unmarshal([]byte(body), &sent) != nil || sent["title"] != shown["p_action_text"] || sent["body"] != written ||
+		strings.Contains(string(store.Docs["report-attempt"]), "privada") || strings.Contains(body, "account_id") || !strings.Contains(body, `"variant":"diagnostic"`) {
 		t.Fatal(body)
 	}
 	if again := restored(t, store); again.Receipt() == nil || again.Receipt().ReportID != got.ReportID {
@@ -179,7 +186,7 @@ func TestLimitsAndOldAttempts(t *testing.T) {
 	if !errors.Is(err, services.ErrStorage) || store.Docs["report-draft"] == nil {
 		t.Fatal("se conserva", err)
 	}
-	// Un intento pendiente con prosa (formato anterior) se aparta; no se envía.
+	// Un intento pendiente con campos que no salen de aquí se aparta; no se envía.
 	delete(store.Docs, "report-draft")
 	store.Docs["report-attempt"] = []byte(fmt.Sprintf(`{"version":1,"identity":{"issuer":"i","subject":"s"},"account_id":%q,"payload":{"p_contract_version":"testing-center.v1","p_channel":"testers","p_action_text":"prosa","p_expected_text":"x","p_observed_text":"x","p_context_text":"","p_app_version":"1","p_os_family":"windows","p_os_version":"11","p_module":"hub","p_include_diagnostic":false,"p_include_logs":false,"p_diagnostic_payload":null,"p_diagnostic_digest":null,"p_idempotency_key":"draft_%s"},"phase":{"state":"Uncertain"}}`, accountID, strings.Repeat("a", 64)))
 	if r := restored(t, store); r.attempt != nil || len(store.Aside) != 1 {

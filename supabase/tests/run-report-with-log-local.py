@@ -10,6 +10,7 @@ import socket
 import subprocess
 import tempfile
 
+import commercial_report_text
 from commercial_report_with_log import STEM, run_report_with_log
 from commercial_unclaimed_purchases import catalog
 
@@ -90,6 +91,21 @@ with tempfile.TemporaryDirectory(prefix='vantare-informe-') as tmp:
         apply(up)
         assert catalog(run, conn) == after
         print('PASS reaplicada', flush=True)
+
+        # Encima, el texto del tester.
+        text = commercial_report_text
+        up = ROOT / 'supabase/migrations' / (text.STEM + '.sql')
+        down = ROOT / 'supabase/rollbacks' / (text.STEM + '.down.sql')
+        text.run_report_text(BIN, conn, ENV, run, migrated=False)
+        apply(up)
+        changed = catalog(run, conn)
+        assert {k for k in after if after[k] != changed.get(k)} == {'r testing_contributions'} and after.keys() == changed.keys()
+        text.run_report_text(BIN, conn, ENV, run)
+        apply(down)
+        assert catalog(run, conn) == after, 'la vuelta atrás no deja la base como estaba'
+        text.run_report_text(BIN, conn, ENV, run, migrated=False)
+        apply(up)
+        print('PASS texto: vuelta atrás exacta y reaplicada', flush=True)
     finally:
         subprocess.run([str(BIN / 'pg_ctl'), '-D', str(data), '-m', 'immediate', '-w', 'stop'], env=ENV,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

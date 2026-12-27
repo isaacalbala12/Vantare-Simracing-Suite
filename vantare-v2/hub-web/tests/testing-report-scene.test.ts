@@ -44,7 +44,7 @@ it("gives only the dedicated report reference a connected service and a real dra
   ).toMatchObject({ kind: "failure", error: { kind: "coreUnavailable" } });
 });
 
-it("projects only the real service fields into previews and keeps tester notes in the local draft", () => {
+it("previews exactly the text that the services send and keeps the draft", () => {
   const host = createMockHost("testing-tester-report-reference");
   const fields = {
     module: "hub",
@@ -67,15 +67,15 @@ it("projects only the real service fields into previews and keeps tester notes i
         value: {
           fields: {
             module: "hub",
-            actionText: "Informe estructurado",
-            expectedText: "Revisión humana pendiente",
-            observedText: "Revisión humana pendiente",
+            actionText: "Texto privado",
+            expectedText: "",
+            observedText:
+              "Texto privado\n\nQué hiciste: Título privado\n\nQué esperabas: Esperado privado\n\nContexto: Contexto privado",
             contextText: "",
           },
         },
       },
     });
-    expect(JSON.stringify(preview)).not.toContain("privado");
   }
   const draft = host({
     kind: "request",

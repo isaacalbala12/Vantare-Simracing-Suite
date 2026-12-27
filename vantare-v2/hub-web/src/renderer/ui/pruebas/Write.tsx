@@ -13,6 +13,8 @@ import { useReports } from "../../screens/testing/ReportsState";
 import {
   reportErrors,
   reportSuggestion,
+  sentText,
+  titleFrom,
   withReportKind,
 } from "../../screens/testing/report-kind";
 import { reportSendingAvailable } from "../../screens/testing/report-sending";
@@ -21,9 +23,11 @@ import { Callout } from "../Data";
 import { DiscardReportDialog } from "../DiscardReportDialog";
 import { Checkbox, Segmented, Select, Switch, Textarea } from "../Forms";
 
-/** El título que pide el servidor sale de lo que se ha escrito. */
-const titleFrom = (value: string) =>
-  Array.from(value.replace(/\s+/g, " ").trim()).slice(0, 80).join("").trim();
+/** El registro sin los dos campos del texto, que se enseña aparte. */
+function logOnly(payload: string) {
+  const { p_title, p_body, ...log } = JSON.parse(payload);
+  return JSON.stringify(log, null, 2);
+}
 
 const places = reportModules.map(([value, label]) => ({
   value,
@@ -57,6 +61,8 @@ export function Write() {
   const context = withReportKind(fields.contextText, suggestion);
   const valid = isReportFields(fields) && context !== undefined;
   const log = attach && tester;
+  const written = sentText(fields);
+  const tooLong = sending && !written.fits;
 
   // Lo que un borrador anterior tenga de más se enseña mientras exista.
   const oldContext = fields.contextText.replace(
@@ -249,7 +255,11 @@ export function Write() {
 
   const shownLog = sending ? preview?.log : log && triage.preview?.payload;
   const prepareBlocked =
-    blocked || !state.loaded || !valid || state.screenshots.length > 0;
+    blocked ||
+    !state.loaded ||
+    !valid ||
+    tooLong ||
+    state.screenshots.length > 0;
   return (
     <>
       <div className="h-pruebas-title">
@@ -278,10 +288,13 @@ export function Write() {
                 ? text.writeFirst
                 : errors.observedText && fields.observedText.trim().length >= 3
                   ? errors.observedText
-                  : undefined
+                  : tooLong
+                    ? text.tooLong
+                    : undefined
             }
             onChange={(event) => write(event.currentTarget.value)}
           />
+          {sending && <p className="h-pruebas-note">{text.noPersonal}</p>}
         </div>
         {extra("title", fields.actionText, titleFrom(fields.observedText)) && (
           <Textarea
@@ -446,6 +459,7 @@ export function Write() {
           </header>
           {!sending ? (
             <Going
+              written={written.body}
               kind={suggestion ? "idea" : "bug"}
               module={fields.module}
               log={log}
@@ -456,6 +470,7 @@ export function Write() {
             <>
               {preview.retry && <p>{reportText.retryOriginal}</p>}
               <Going
+                written={preview.fields.observedText}
                 kind={preview.kind}
                 module={preview.fields.module}
                 log={preview.log !== null}
@@ -468,7 +483,7 @@ export function Write() {
           ) : (
             !state.error && <p role="status">{text.preparing}</p>
           )}
-          {shownLog && <pre className="h-pruebas-log">{shownLog}</pre>}
+          {shownLog && <pre className="h-pruebas-log">{logOnly(shownLog)}</pre>}
           {log && !shownLog && !sending && available && <p>{text.preparing}</p>}
           {sending && preview && (
             <>
@@ -505,39 +520,38 @@ export function Write() {
   );
 }
 
-/** Lo que sale del PC, y lo que no. */
+/** Lo que sale del PC. */
 function Going({
+  written,
   kind,
   module,
   log,
   children,
 }: {
+  written: string;
   kind: string;
   module: string;
   log: boolean;
   children: ReactNode;
 }) {
   return (
-    <>
-      <dl>
-        <Fact
-          name={text.kind}
-          value={kind === "idea" ? text.idea : kind === "bug" ? text.bug : ""}
-        />
-        <Fact
-          name={text.where}
-          value={
-            module === "unknown"
-              ? text.whereEmpty
-              : (places.find((place) => place.value === module)?.label ??
-                module)
-          }
-        />
-        {children}
-        <Fact name={text.log} value={log ? text.withLog : text.noLog} />
-      </dl>
-      <p className="h-pruebas-note">{text.staysHere}</p>
-    </>
+    <dl>
+      <Fact name={text.field} value={written} />
+      <Fact
+        name={text.kind}
+        value={kind === "idea" ? text.idea : kind === "bug" ? text.bug : ""}
+      />
+      <Fact
+        name={text.where}
+        value={
+          module === "unknown"
+            ? text.whereEmpty
+            : (places.find((place) => place.value === module)?.label ?? module)
+        }
+      />
+      {children}
+      <Fact name={text.log} value={log ? text.withLog : text.noLog} />
+    </dl>
   );
 }
 

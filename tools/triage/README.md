@@ -1,4 +1,19 @@
-## F7=C · decisión vigente de Isaac, 14/10/2026
+## Texto del tester · decisión vigente de Isaac, 27/12/2026
+
+Lo que escribe el tester se envía, **solo a nuestro servidor y nunca a una IA**.
+Sustituye en eso a F7=C (14/10/2026), que lo dejaba en su PC. Se guarda en
+`testing_contributions` (título 120 caracteres, cuerpo 1000), lo leen el dueño y
+su autor, y se borra con la cuenta.
+
+Sigue prohibido:
+
+- Mandarlo, entero, resumido o en parte, a un modelo, a T3, a Intake, a un correo
+  o a un aviso. `test_review_1602_f7.py` falla si llega a alguno.
+- Que este worker lo lea: no pide `title` ni `body`, y el rol `vantare_triage` no
+  puede leerlos desde `20261227060000_texto_del_tester.sql`.
+- Enseñarlo como HTML o con enlaces activos: es texto ajeno.
+
+## F7=C · 14/10/2026, vigente para todo lo que sale de aquí
 
 Solo campos estructurados cerrados salen del informe. Título, cuerpo, notas y
 títulos de duplicados se omiten antes del proveedor, T3 e Intake. Summary es

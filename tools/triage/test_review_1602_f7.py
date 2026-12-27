@@ -1,8 +1,11 @@
-"""Isaac F7=C: no tester prose in provider, HTTP, Intake or old spools."""
+"""Decisión del 27-dic-2026: el texto del tester llega a nuestro servidor, nunca a la IA, T3, Intake ni spools."""
 import copy
 import json
+import re
 import tempfile
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 import analysis
 import triage
@@ -106,6 +109,35 @@ class F7(unittest.TestCase):
             self.assertNotIn(TEXTS[-1], json.dumps([sent, mock.calls]))
         _, content = plane_intake.content(payload)
         self.assertNotIn(TEXTS[-1], json.dumps(content))
+
+    def test_the_worker_never_asks_for_the_text(self):
+        queries = []
+        def psql(args, *, input, **_):
+            queries.append(input.decode())
+            page = [] if len(queries) > 1 else [{'id':report()['id'], 'created_at':report()['created_at']}]
+            value = page if 'limit 200' in queries[-1] else {'queue':[], 'history':[]}
+            return SimpleNamespace(returncode=0, stdout=json.dumps(value).encode())
+        with tempfile.TemporaryDirectory() as root:
+            credential = Path(root) / 'connection'
+            credential.write_text('postgresql://vantare_triage.' + triage.PROJECT +
+                                  ':fixture@fixture.pooler.supabase.com:5432/postgres', encoding='utf-8')
+            state = State(Path(root) / 'state')
+            try:
+                with patch.object(triage.subprocess, 'run', side_effect=psql):
+                    triage.read_reports({'ca':'fixture'}, state, credential)
+            finally:
+                state.close()
+        self.assertEqual(len(queries), 2)
+        for query in queries:
+            self.assertIsNone(re.search(r'\b(title|body)\b|\*', query), query)
+
+    def test_only_submit_and_owner_admin_functions_touch_reports(self):
+        # Correos, avisos y agentes no leen informes: el texto no tiene por dónde salir.
+        functions = Path(__file__).resolve().parents[2] / 'supabase/functions'
+        users = {path.relative_to(functions).parts[0] for path in functions.rglob('*.ts')
+                 if 'node_modules' not in path.parts and not path.name.endswith('.test.ts')
+                 and re.search(r'testing_contribution|testing_report_|list_reports', path.read_text(encoding='utf-8'))}
+        self.assertEqual(users, {'native-admin', 'testing-report-submit'})
 
 
 if __name__ == '__main__':

@@ -334,3 +334,34 @@ Deno.test("report data is closed and only travels with a log", () => {
     if (accepted) throw new Error(`accepted ${JSON.stringify(body)}`);
   }
 });
+
+// Decisión del 27-dic-2026: lo que escribe el tester se envía y se guarda tal cual.
+Deno.test("the tester's text is accepted with the log, within its limits", () => {
+  const text = "<b>No arranca</b>\nhttps://ejemplo.invalid ñ 🏁";
+  validateReportV2({ ...combined, title: "No arranca", body: text });
+  validateReportV2({
+    ...combined,
+    title: "🏁".repeat(120),
+    body: "ñ".repeat(1000),
+  });
+  // Un cliente ya instalado sigue mandando el texto fijo.
+  validateReportV2(combined);
+  for (
+    const change of [
+      { title: "a".repeat(121) },
+      { body: "a".repeat(1001) },
+      { title: " " },
+      { body: "" },
+      { body: 7 },
+      { body: "a\u0000b" },
+    ]
+  ) {
+    let accepted = true;
+    try {
+      validateReportV2({ ...combined, ...change });
+    } catch {
+      accepted = false;
+    }
+    if (accepted) throw new Error(`accepted ${JSON.stringify(change)}`);
+  }
+});

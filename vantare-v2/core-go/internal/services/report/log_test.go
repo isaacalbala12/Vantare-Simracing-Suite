@@ -50,7 +50,7 @@ func TestReportAndLogAreOneRequestAndOneReceipt(t *testing.T) {
 	q := request(t, s)
 	r := restored(t, store)
 	preview := prepareWithLog(t, r, q, draft(t, store, suggestion()))
-	if preview.Log == nil || strings.Contains(preview.Payload, "privada") || !strings.Contains(preview.Payload, `"p_kind": "idea"`) {
+	if preview.Log == nil || !strings.Contains(preview.Payload, "prosa privada C") || !strings.Contains(preview.Payload, `"p_kind": "idea"`) {
 		t.Fatal(preview)
 	}
 	_, state, err := r.Send(q, preview.ID, store)
@@ -63,6 +63,7 @@ func TestReportAndLogAreOneRequestAndOneReceipt(t *testing.T) {
 	}
 	var body struct {
 		ReportID    string `json:"report_id"`
+		Title, Body string
 		Variant     string
 		Report      map[string]string
 		Attachments []ipc.TriageAttachment
@@ -72,7 +73,8 @@ func TestReportAndLogAreOneRequestAndOneReceipt(t *testing.T) {
 	}
 	want := map[string]string{"app_version": "1.2.3", "os_family": "windows", "os_version": "Windows 11", "module": "hub", "kind": "idea"}
 	if body.Variant != "triage" || body.ReportID != preview.Log.Packet.ID || len(body.Report) != len(want) ||
-		len(body.Attachments) != 1 || body.Attachments[0] != preview.Log.Packet.Attachments[0] || strings.Contains(sent[1].Body, "privada") {
+		len(body.Attachments) != 1 || body.Attachments[0] != preview.Log.Packet.Attachments[0] ||
+		body.Title != "prosa privada C" || body.Body != written {
 		t.Fatal(sent[1].Body)
 	}
 	for key, value := range want {
@@ -80,9 +82,9 @@ func TestReportAndLogAreOneRequestAndOneReceipt(t *testing.T) {
 			t.Error(key, body.Report[key])
 		}
 	}
-	// Recibido, el registro no se queda guardado.
-	if strings.Contains(string(store.Docs["report-attempt"]), "app_log") {
-		t.Error("registro conservado")
+	// Recibido, ni el registro ni el texto se quedan guardados.
+	if saved := string(store.Docs["report-attempt"]); strings.Contains(saved, "app_log") || strings.Contains(saved, "privada") {
+		t.Error("conservado", saved)
 	}
 }
 
@@ -175,8 +177,10 @@ func TestTheWholeEnvelopeFitsTheRequestLimit(t *testing.T) {
 	for range 2000 {
 		log.Record(100, true, "request")
 	}
-	metadata := (&submission{AppVersion: "1.2.3", OSFamily: osFamily, OSVersion: strings.Repeat("9", 64), Module: "telemetry_analysis", Kind: "idea"}).metadata()
-	build := func(p *ipc.TriagePacket) (ipc.ReportV2, error) { return triage.Envelope(p, "testers", metadata) }
+	// El texto más largo que se admite también cuenta.
+	payload := &submission{Channel: "testers", ActionText: strings.Repeat("\"", 80), ObservedText: strings.Repeat("\"", bodyMax),
+		AppVersion: "1.2.3", OSFamily: osFamily, OSVersion: strings.Repeat("9", 64), Module: "telemetry_analysis", Kind: "idea"}
+	build := payload.withLog
 	packet, err := log.Collect("testers", triage.ReportItems[1:], 100, build)
 	if err != nil {
 		t.Fatal(err)

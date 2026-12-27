@@ -63,7 +63,7 @@ func TestPacketKeepsProseAndUnknownValuesLocal(t *testing.T) {
 		!strings.Contains(text, `"overlays_active":["OBS"]`) || !strings.Contains(text, `"accepted_at":"1970-01-01T00:21:40+00:00"`) {
 		t.Fatal(text)
 	}
-	body, _ := Envelope(&preview.Packet, "testers", nil)
+	body, _ := Envelope(&preview.Packet, "testers", LocalText, LocalText, nil)
 	wire, _ := jsonx.Marshal(body)
 	if len(wire) > services.RequestLimit || len(preview.Packet.Attachments) != 1 ||
 		preview.Packet.Attachments[0].Sha256 != services.ContentHash([]byte(preview.Packet.Attachments[0].Content)) {
@@ -83,11 +83,13 @@ func TestPacketKeepsProseAndUnknownValuesLocal(t *testing.T) {
 func TestOversizedAttachmentKeepsItsTail(t *testing.T) {
 	packet := ipc.TriagePacket{ID: "15940000-0000-4000-8000-000000000001", Title: "t", Body: "t", Context: []byte(`{}`),
 		Attachments: []ipc.TriageAttachment{{Kind: "app_log", Content: strings.Repeat("ñ\n", 60_000) + "FIN"}}}
-	build := func(p *ipc.TriagePacket) (ipc.ReportV2, error) { return Envelope(p, "testers", nil) }
+	build := func(p *ipc.TriagePacket) (ipc.ReportV2, error) {
+		return Envelope(p, "testers", LocalText, LocalText, nil)
+	}
 	if err := fitHTTPBudget(&packet, build); err != nil {
 		t.Fatal(err)
 	}
-	body, _ := Envelope(&packet, "testers", nil)
+	body, _ := Envelope(&packet, "testers", LocalText, LocalText, nil)
 	wire, _ := jsonx.Marshal(body)
 	a := packet.Attachments[0]
 	if len(wire) > services.RequestLimit || len(wire) < services.RequestLimit-8 || !strings.HasSuffix(a.Content, "FIN") ||

@@ -128,7 +128,9 @@ it("reviews the host preview, revokes consent on edits and sends only its id onc
   await mount();
   edit();
   await reviewed();
-  expect(screen.getByText(ui.staysHere)).toBeTruthy();
+  expect(screen.getByRole("region", { name: ui.all }).textContent).toContain(
+    "Se quedó vacío",
+  );
   fireEvent.change(box(ui.field), { target: { value: "Cambio posterior" } });
   noConsent();
   expect(screen.queryByRole("button", { name: text.send })).toBeNull();

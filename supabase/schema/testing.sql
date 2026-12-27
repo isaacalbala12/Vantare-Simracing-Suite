@@ -10098,22 +10098,6 @@ GRANT SELECT(channel) ON TABLE public.testing_contributions TO vantare_triage;
 
 --
 
--- Name: COLUMN testing_contributions.title; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(title) ON TABLE public.testing_contributions TO vantare_triage;
-
-
---
-
--- Name: COLUMN testing_contributions.body; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(body) ON TABLE public.testing_contributions TO vantare_triage;
-
-
---
-
 -- Name: COLUMN testing_contributions.state; Type: ACL; Schema: public; Owner: -
 --
 

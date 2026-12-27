@@ -18,7 +18,8 @@ import (
 )
 
 const (
-	// LocalText ocupa el título y el cuerpo que exige el servidor.
+	// LocalText ocupa el título y el cuerpo del paquete: lo que escribe el tester
+	// no es parte del registro, va en el informe que lo lleva.
 	LocalText = "[contenido retirado por privacidad]"
 	logWindow = 1800
 	logLimit  = 2000
@@ -130,7 +131,7 @@ func (t *Triage) Prepare(channel string, input Input, now uint64) (ipc.TriagePre
 		return none, services.ErrProtocol
 	}
 	packet, err := t.Collect(channel, input.Selection.Items, now, func(p *ipc.TriagePacket) (ipc.ReportV2, error) {
-		return Envelope(p, channel, nil)
+		return Envelope(p, channel, p.Title, p.Body, nil)
 	})
 	if err != nil {
 		return none, err
@@ -214,17 +215,17 @@ func (t *Triage) Collect(channel string, items []ipc.TriageItem, now uint64, bod
 		return none, services.ErrProtocol
 	}
 	packet := ipc.TriagePacket{
-		ID: id[:8] + "-" + id[8:12] + "-4" + id[13:16] + "-" + strconv.FormatUint(variant&3|8, 16) + id[17:20] + "-" + id[20:32],
-		// SQL exige texto, pero la prosa del tester se queda en el equipo.
+		ID:    id[:8] + "-" + id[8:12] + "-4" + id[13:16] + "-" + strconv.FormatUint(variant&3|8, 16) + id[17:20] + "-" + id[20:32],
 		Title: LocalText, Body: LocalText, Context: context, Attachments: attachments,
 	}
 	return packet, fitHTTPBudget(&packet, body)
 }
 
-// Envelope es el único sobre con registro; report son los datos del informe. El
-// registro cambia en cada recogida, así que la clave sale de su paquete.
-func Envelope(packet *ipc.TriagePacket, channel string, report any) (ipc.ReportV2, error) {
-	return reportv2.Build(packet.ID, channel, packet.Title, packet.Body, reportv2.KeyFromID(packet.ID),
+// Envelope es el único sobre con registro; title y body son lo que ha escrito el
+// tester y report los datos del informe. El registro cambia en cada recogida, así
+// que la clave sale de su paquete.
+func Envelope(packet *ipc.TriagePacket, channel, title, body string, report any) (ipc.ReportV2, error) {
+	return reportv2.Build(packet.ID, channel, title, body, reportv2.KeyFromID(packet.ID),
 		json.RawMessage(packet.Context), packet.Attachments, report)
 }
 

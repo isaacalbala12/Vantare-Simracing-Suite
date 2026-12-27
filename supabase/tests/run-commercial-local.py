@@ -10,6 +10,7 @@ from commercial_storage_race import run_storage_owners, run_storage_multipart, r
 from commercial_roadmap_role import run_roadmap_role_regression, run_existing_role_regression
 from commercial_owner_alert import run_owner_alert_race
 from commercial_checkout_terminal import run_terminal_checkout_race
+from commercial_report_text import run_report_text
 from commercial_report_with_log import run_report_with_log
 from commercial_unclaimed_purchases import run_unclaimed_purchases
 from commercial_migration_lock import run_migration_lock_regression
@@ -1596,6 +1597,7 @@ $$;
     run_terminal_checkout_race(BIN,conn,ENV,run,OUT)
     run_unclaimed_purchases(BIN,conn,ENV,run,OUT)
     run_report_with_log(BIN,conn,ENV,run)
+    run_report_text(BIN,conn,ENV,run,admin=admin_conn())
     run_owner_alert_race(run,conn,OUT)
    if args.deno_bin and not args.admin_effects_only:
     owner_tests=subprocess.run([args.deno_bin,'test','--cached-only','--no-lock','--allow-env',

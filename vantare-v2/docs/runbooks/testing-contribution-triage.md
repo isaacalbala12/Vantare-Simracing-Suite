@@ -7,7 +7,12 @@ Cron, LOGIN/contraseña, proveedor y despliegue siguen inactivos. Diseño r2 com
 DeepSeek `opencode-go/deepseek-v4.1-flash`; el worker propone y un owner
 autenticado confirma. No es una segunda llamada a otro modelo.
 
-## Decisión F7=C vigente · 14/10/2026
+## Texto del tester · 27/12/2026
+
+El texto se envía y se guarda solo en nuestro servidor; nunca va a una IA. Manda
+[tools/triage/README.md](../../../tools/triage/README.md) sobre lo que sigue.
+
+## Decisión F7=C · 14/10/2026 (sustituida en parte)
 
 El texto libre del tester se conserva solo localmente; no sale al servidor,
 proveedor, T3 ni Intake. SQL mantiene columnas compatibles con etiquetas fijas.

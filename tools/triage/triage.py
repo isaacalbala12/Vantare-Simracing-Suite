@@ -62,7 +62,8 @@ def read_reports(config, state, credential):
 
     # Reconcile the complete RLS-visible received window on every invocation.
     # Creation time orders a page, but is NOT a commit/visibility high-water mark.
-    # Only metadata is paged; up to 20 unseen/retryable bodies are fetched below.
+    # Only metadata is paged. The tester's title and body are never requested:
+    # the role cannot read them (20261227030000).
     ids=[];scan=None
     while len(ids)<20:
         after='true' if scan is None else "(c.created_at,c.id) > (timestamptz '"+utc(scan[0]).isoformat()+"','"+canonical_id(scan[1])+"'::uuid)"
@@ -81,12 +82,12 @@ def read_reports(config, state, credential):
             raise ValueError('readonly_page_not_advancing')
         scan=current
     selected='c.id in ('+','.join("'"+id+"'::uuid" for id in ids)+')' if ids else 'false'
-    projection = '''jsonb_build_object('id',c.id,'channel',c.channel,'created_at',c.created_at,'title',c.title,'body',c.body,
+    projection = '''jsonb_build_object('id',c.id,'channel',c.channel,'created_at',c.created_at,
       'context',(select jsonb_build_object('app_version',x.app_version,'app_channel',x.app_channel,'game',x.game,'game_version',x.game_version,
         'system',x.system,'telemetry_summary',x.telemetry_summary,'consent',x.consent) from public.testing_contribution_context x where x.contribution_id=c.id),
       'attachments',coalesce((select jsonb_agg(jsonb_build_object('kind',a.kind,'content',a.content,'sha256',a.sha256))
         from public.testing_contribution_attachments a where a.contribution_id=c.id),'[]'::jsonb))'''
-    history_projection = '''jsonb_build_object('id',c.id,'created_at',c.created_at,'title',c.title,
+    history_projection = '''jsonb_build_object('id',c.id,'created_at',c.created_at,
       'context',(select jsonb_build_object('app_version',x.app_version,'game',x.game,
         'consent',jsonb_build_object('version',x.consent->'version'),
         'telemetry_summary',jsonb_build_object('errors',coalesce((select jsonb_agg(jsonb_build_object('fingerprint',e->'fingerprint'))

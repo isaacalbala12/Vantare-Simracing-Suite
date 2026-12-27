@@ -527,7 +527,7 @@ Deno.test("F8: partial structured fields, account injection and missing consent 
       { ...structured, attachments: undefined },
       { ...structured, p_account: "account-b" },
       { ...structured, consent: false },
-      { ...structured, title: "OrdinaryPrivateTesterNote" },
+      { ...structured, title: "a".repeat(121) },
       { ...structured, context: { ...structured.context, consent: null } },
     ]
   ) {

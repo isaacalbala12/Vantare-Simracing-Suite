@@ -29,7 +29,7 @@ function hasNul(value: unknown): boolean {
   return false;
 }
 
-/** Datos del informe: cerrados, solo texto corto y nunca la prosa del tester. */
+/** Datos del informe: cerrados y cortos; lo que escribe el tester va en title y body. */
 function isReportData(value: unknown): boolean {
   return value !== null && typeof value === "object" && !Array.isArray(value) &&
     new TextEncoder().encode(JSON.stringify(value)).length <= 4096 &&
@@ -97,8 +97,6 @@ export function validateReportV2(body: Record<string, unknown>): void {
       (!Array.isArray(body.attachments) || body.attachments.length > 2)) ||
     (body.variant === "triage" &&
       (!record(context) || !record(consent) ||
-        body.title !== "[contenido retirado por privacidad]" ||
-        body.body !== "[contenido retirado por privacidad]" ||
         context.app_channel !== body.channel ||
         consent.version !== "triage-v2" ||
         !Array.isArray(consent.items) ||

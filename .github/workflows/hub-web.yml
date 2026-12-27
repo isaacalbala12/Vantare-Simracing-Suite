@@ -3,9 +3,10 @@ on:
   push:
     branches: [nightly]
     paths: ['vantare-v2/hub-web/**', '.github/workflows/hub-web.yml', 'supabase/functions/scripts/polar-launch-prices.json']
+  # Sin filtro de rutas: «Hub web» es obligatoria y con él se quedaría en «Pending»
+  # en los cambios que no tocan el Hub. Lo que hace falta lo decide `scope`.
   pull_request:
     branches: [nightly]
-    paths: ['vantare-v2/hub-web/**', '.github/workflows/hub-web.yml', 'supabase/functions/scripts/polar-launch-prices.json']
   workflow_dispatch:
 concurrency:
   group: hub-web-${{ github.ref }}
@@ -13,7 +14,28 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  scope:
+    # Las mismas rutas que arriba. Ante la duda, se comprueba todo.
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    outputs:
+      hub: ${{ steps.rutas.outputs.hub }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: rutas
+        run: |
+          hub=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && cambios="$(git diff --name-only --no-renames HEAD^1 HEAD)" && [ -n "$cambios" ] &&
+            ! grep -qE '^"?(vantare-v2/hub-web/|\.github/workflows/hub-web\.yml$|supabase/functions/scripts/polar-launch-prices\.json$)' <<<"$cambios"; then
+            hub=false
+          fi
+          echo "hub=$hub" | tee -a "$GITHUB_OUTPUT"
   web:
+    needs: scope
+    if: needs.scope.outputs.hub != 'false'
     # Verificación estática y vitest (~4 min). Mismo nombre de siempre.
     # Hub web se reparte en tres jobs en paralelo (VANTA-138); 20 min corta un cuelgue.
     timeout-minutes: 20
@@ -41,6 +63,8 @@ jobs:
       - name: Verify settings field guard
         run: bun scripts/settings-field-guard.ts
   web-pages:
+    needs: scope
+    if: needs.scope.outputs.hub != 'false'
     # Páginas del Hub en Chromium (a11y + interacciones), en dos mitades a la vez, y
     # ajustes; 20 deja margen y corta un cuelgue.
     name: web-pages (${{ matrix.mitad }}/2)
@@ -140,6 +164,8 @@ jobs:
       - if: matrix.mitad == 1
         run: bun scripts/settings-web.ts
   web-analysis:
+    needs: scope
+    if: needs.scope.outputs.hub != 'false'
     # Análisis y Estrategia en Chromium; 20 deja margen y corta un cuelgue.
     timeout-minutes: 20
     env:
@@ -230,6 +256,19 @@ jobs:
           exit 1
       - run: bun run build
       - run: bun scripts/web-a11y.ts --parte=analisis
+  resultado:
+    # La que se exige para fusionar. Saltarse las demás solo vale si no se toca el Hub.
+    name: Hub web
+    needs: [scope, web, web-pages, web-analysis]
+    if: always()
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -e '(if .scope.outputs.hub == "false" then "skipped" else "success" end) as $want
+            | .scope.result == "success" and all(del(.scope)[]; .result == $want)' <<<"$RESULTS"
   windows-smoke:
     if: github.event_name == 'workflow_dispatch'
     timeout-minutes: 15

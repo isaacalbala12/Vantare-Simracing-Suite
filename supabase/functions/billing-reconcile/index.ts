@@ -9,7 +9,10 @@ import {
 import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 import { loadPolarProductMap } from "../_shared/mapping.ts";
 import { errorResponse, jsonResponse } from "../_shared/responses.ts";
-import { isManualPurchase } from "../_shared/unclaimed-purchases.ts";
+import { isUnclaimedPurchase } from "../_shared/unclaimed-purchases.ts";
+import { createPolarReader } from "./polar-reader.ts";
+import { runUnclaimedRefundMails } from "./unclaimed-refund-mail.ts";
+import { runUnclaimedRefunds } from "./unclaimed-refunds.ts";
 import { type Cursor, type Page, reconcilePage, RESOURCES } from "./worker.ts";
 
 export function serviceKeyMatches(provided: string, expected: string): boolean {
@@ -86,6 +89,18 @@ export async function handleReconciliation(req: Request): Promise<Response> {
     });
     if (maintenance.error) throw new Error("checkout_maintenance_unavailable");
     await runCheckoutCompensation(environment, compensationStore, polar);
+    try {
+      const reader = createPolarReader(environment, token);
+      const unclaimed = { supabase: admin, reader, polar, map: map.map };
+      await runUnclaimedRefunds(unclaimed);
+      await runUnclaimedRefundMails(unclaimed, {
+        apiKey: Deno.env.get("BREVO_API_KEY"),
+        sender: Deno.env.get("BREVO_MARKETING_SENDER"),
+      });
+    } catch {
+      // Queda pendiente en su tabla. Que falle esto no para la conciliación.
+      console.error("unclaimed_refunds_unavailable");
+    }
     await deliverCheckoutOwnerAlerts(environment, compensationStore, {
       url: Deno.env.get("BILLING_OWNER_ALERT_URL") ?? "",
       secret: Deno.env.get("BILLING_OWNER_ALERT_SECRET") ?? "",
@@ -137,9 +152,9 @@ export async function handleReconciliation(req: Request): Promise<Response> {
         environment,
         supabase: admin,
         observeCheckoutOrder: async (order) => {
-          // El procesador ya apunta y avisa estas compras; aquí darían un
-          // segundo correo y entrarían en la cola de devolución automática.
-          if (await isManualPurchase(admin, environment, order)) return;
+          // El procesador ya las apunta y tienen su propia devolución; aquí
+          // darían un segundo aviso.
+          if (await isUnclaimedPurchase(admin, environment, order)) return;
           await compensationStore.observe(order, map.map);
         },
         resolveCheckoutOrder: (order, result) =>

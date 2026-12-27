@@ -921,6 +921,27 @@ end $_$;
 
 --
 
+-- Name: unclaimed_purchase_linked(text, text); Type: FUNCTION; Schema: private; Owner: -
+--
+
+CREATE FUNCTION private.unclaimed_purchase_linked(p_environment text, p_purchase_id text) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select exists (
+    select 1 from private.billing_unclaimed_purchases u
+    where u.environment = p_environment and u.purchase_id = p_purchase_id and u.checkout_id is not null
+      and (exists (select 1 from public.billing_checkout_bindings b
+          where b.environment = p_environment and b.provider_checkout_id = u.checkout_id)
+        or exists (select 1 from public.billing_checkout_attempts t
+          where t.environment = p_environment
+            and u.checkout_id in (t.provider_checkout_id, t.recovery_checkout_id::text)))
+  )
+$$;
+
+
+--
+
 -- Name: apply_clerk_user_event(text, text, text, text, text, timestamp with time zone, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3047,6 +3068,14 @@ REVOKE ALL ON FUNCTION private.storage_abort_probe() FROM PUBLIC;
 --
 
 REVOKE ALL ON FUNCTION private.storage_owner_accounts(p_row jsonb) FROM PUBLIC;
+
+
+--
+
+-- Name: FUNCTION unclaimed_purchase_linked(p_environment text, p_purchase_id text); Type: ACL; Schema: private; Owner: -
+--
+
+REVOKE ALL ON FUNCTION private.unclaimed_purchase_linked(p_environment text, p_purchase_id text) FROM PUBLIC;
 
 
 --

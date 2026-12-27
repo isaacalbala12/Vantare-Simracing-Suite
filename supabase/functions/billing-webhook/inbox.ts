@@ -148,6 +148,23 @@ export function sanitizeWebhookErrorCode(error: unknown): string {
   return /^[a-z0-9_]{1,64}$/.test(code) ? code : "processing_failed";
 }
 
+/** Reembolso guardado cuyo pedido no ha llegado (compra sin cuenta, #1506). */
+export const AWAITING_ORDER = "order_refund_ledger_missing_order";
+
+/** Si un aviso en espera de reintento falló solo porque falta su pedido. */
+export async function awaitsOrder(
+  supabase: Pick<SupabaseClient, "from">,
+  environment: string,
+  eventId: string,
+): Promise<boolean> {
+  const { data, error } = await supabase.from("billing_webhook_inbox")
+    .select("last_error_code").eq("provider", "polar").eq(
+      "environment",
+      environment,
+    ).eq("provider_event_id", eventId).maybeSingle();
+  return !error && data?.last_error_code === AWAITING_ORDER;
+}
+
 export function createSupabaseWebhookInbox(
   supabase: SupabaseClient,
 ): WebhookInbox {

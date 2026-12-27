@@ -19,6 +19,8 @@ export type CompensationJob = {
   currency: string;
   attempt_count: number;
   refund_amount_basis: "net" | "gross";
+  /** Motivo que queda escrito en la devolución de Polar. */
+  reason?: string;
 };
 export interface CompensationStore {
   observe(order: Json, map: PolarProductMap): Promise<void>;
@@ -52,7 +54,7 @@ export function record(value: unknown): Json {
   }
   return value as Json;
 }
-function cents(value: unknown): number {
+export function cents(value: unknown): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
     throw new Error("invalid_polar_amount");
   }
@@ -249,6 +251,7 @@ export function createPolarRefundClient(
         revoke_benefits: job.subscription_id === null,
         metadata: {
           vantare_compensation: job.environment + ":" + job.order_id,
+          ...(job.reason ? { vantare_reason: job.reason } : {}),
         },
       }),
     async revoke(job: CompensationJob) {
@@ -368,7 +371,7 @@ export async function refundUnlicensedCheckout(
   // Even a 201/succeeded needs the authoritative full order/tax confirmation.
   return { outcome: "pending", refundId: created.id };
 }
-function errorCode(error: unknown): string {
+export function errorCode(error: unknown): string {
   return error instanceof Error && /^[a-z0-9_]{1,64}$/.test(error.message)
     ? error.message
     : "polar_refund_unavailable";

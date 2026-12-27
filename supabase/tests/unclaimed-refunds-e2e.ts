@@ -1,0 +1,375 @@
+// Devolución automática de una compra sin cuenta (#1506): conciliación y cliente
+// de Polar reales contra PostgreSQL local. Polar es un doble a nivel HTTP.
+// Lo lanza run-unclaimed-purchases-local.py; nunca recibe una base de fuera.
+import {
+  assertEquals,
+  assertRejects,
+} from "https://deno.land/std@0.224.0/assert/mod.ts";
+import {
+  access,
+  account,
+  at,
+  database,
+  due,
+  dump,
+  lap,
+  laps,
+  monthly,
+  notices,
+  Polar,
+  policy,
+  psql,
+  reconcile,
+  reset,
+  state,
+  Store,
+  webhook,
+} from "./unclaimed-purchases-fixture.ts";
+
+Deno.test("apagado, o encendido sin fecha de corte: ni una llamada a Polar ni un cambio", async () => {
+  assertEquals(
+    await psql(
+      `select string_agg(enabled||':'||coalesce(cutoff_at::text,'sin fecha'),',')
+ from private.billing_unclaimed_refund_policy`,
+    ),
+    "false:sin fecha,false:sin fecha",
+    "de fábrica",
+  );
+  for (
+    const [enabled, cutoff] of [[false, null], [false, at(-10)], [
+      true,
+      null,
+    ]] as const
+  ) {
+    await reset(enabled, cutoff);
+    const store = await monthly();
+    const before = await dump();
+    const polar = new Polar([store]);
+    await laps(polar, 3);
+    assertEquals([polar.calls, polar.writes], [0, []]);
+    assertEquals(await dump(), before);
+  }
+});
+
+Deno.test("mensual: devuelve todo por el neto, cancela y no repite nada", async () => {
+  await reset();
+  const store = await monthly();
+  const polar = new Polar([store]);
+  await laps(polar, 1);
+  assertEquals(polar.writes, ["devolver 599", "cancelar"]);
+  assertEquals(await state(store), "refunding", "falta que Polar lo confirme");
+  await laps(polar, 1);
+  assertEquals(await state(store), "refunded");
+  const order = store.orders[0];
+  assertEquals(
+    [order.refunded_amount, order.refunded_tax_amount, order.status],
+    [599, 126, "refunded"],
+  );
+  // Los avisos de Polar repetidos y desordenados, y más vueltas.
+  await webhook("order.paid", {
+    ...order,
+    status: "paid",
+    modified_at: at(-1),
+  });
+  await webhook("order.refunded", order);
+  await webhook("subscription.revoked", store.subscription!);
+  await reconcile("orders", [order]);
+  await reconcile("refunds", store.refunds);
+  await laps(polar, 4);
+  assertEquals(polar.writes, ["devolver 599", "cancelar"]);
+  assertEquals(await state(store), "refunded");
+  assertEquals(await notices(store, "devolucion_sin_cuenta_atascada"), "0");
+});
+
+Deno.test("pago único y renovaciones: vuelve cada cobro, una vez", async () => {
+  await reset();
+  const single = new Store();
+  single.order();
+  await webhook("order.paid", single.orders[0]);
+  const renewed = await monthly();
+  renewed.order({ checkout_id: null, billing_reason: "subscription_cycle" });
+  await webhook("order.paid", renewed.orders[1]);
+  const polar = new Polar([single, renewed]);
+  await laps(polar, 3);
+  assertEquals(polar.writes.toSorted(), [
+    "cancelar",
+    "devolver 599",
+    "devolver 599",
+    "devolver 599",
+  ]);
+  assertEquals([await state(single), await state(renewed)], [
+    "refunded",
+    "refunded",
+  ]);
+});
+
+Deno.test("ya devuelta en parte: solo vuelve lo que falta", async () => {
+  await reset();
+  const store = await monthly();
+  store.refund(store.orders[0], 200);
+  const polar = new Polar([store]);
+  await laps(polar, 2);
+  assertEquals(polar.writes, ["devolver 399", "cancelar"]);
+  assertEquals(await state(store), "refunded");
+});
+
+Deno.test("suscripción sin cobro: solo se cancela; si el cobro llega después, vuelve", async () => {
+  await reset();
+  const trial = new Store().subscribe("trialing");
+  await webhook("subscription.created", trial.subscription!);
+  const polar = new Polar([trial]);
+  await laps(polar, 2);
+  assertEquals([polar.writes, await state(trial)], [["cancelar"], "refunded"]);
+  // El primer cobro estaba a medias cuando se miró.
+  const late = trial.order({ status: "pending", paid: false });
+  await laps(polar, 1);
+  assertEquals(polar.writes, ["cancelar"]);
+  Object.assign(late, { status: "paid", paid: true });
+  await webhook("order.paid", late);
+  await laps(polar, 2);
+  assertEquals(polar.writes, ["cancelar", "devolver 599"]);
+  assertEquals(await state(trial), "refunded");
+});
+
+Deno.test("un cobro pendiente deja la compra abierta hasta saber en qué queda", async () => {
+  await reset();
+  const store = new Store().subscribe();
+  const order = store.order({ status: "pending", paid: false });
+  await webhook("subscription.active", store.subscription!);
+  const polar = new Polar([store]);
+  await laps(polar, 2);
+  assertEquals([polar.writes, await state(store)], [["cancelar"], "refunding"]);
+  Object.assign(order, { status: "paid", paid: true });
+  await laps(polar, 2);
+  assertEquals(polar.writes, ["cancelar", "devolver 599"]);
+  assertEquals(await state(store), "refunded");
+});
+
+Deno.test("si Polar no enseña un cobro que ya conocemos, ni se cancela ni se da por devuelta", async () => {
+  await reset();
+  const store = await monthly();
+  const [hidden] = store.orders.splice(0);
+  const polar = new Polar([store]);
+  await laps(polar, 2);
+  assertEquals([polar.writes, await state(store)], [[], "refunding"]);
+  store.orders.push(hidden);
+  await laps(polar, 2);
+  assertEquals(polar.writes, ["devolver 599", "cancelar"]);
+  assertEquals(await state(store), "refunded");
+});
+
+Deno.test("dos vueltas a la vez: una sola devolución", async () => {
+  await reset();
+  const store = await monthly();
+  const polar = new Polar([store]);
+  // La segunda entra entera mientras la primera está leyendo.
+  let nested = false;
+  polar.before = async () => {
+    if (nested) return;
+    nested = true;
+    await lap(polar);
+  };
+  await lap(polar);
+  assertEquals(polar.writes, ["devolver 599", "cancelar"]);
+  // Y varias de golpe, sin orden.
+  await reset();
+  const other = await monthly();
+  const crowd = new Polar([other]);
+  await Promise.all(Array.from({ length: 5 }, () => lap(crowd)));
+  await due();
+  await Promise.all(Array.from({ length: 5 }, () => lap(crowd)));
+  assertEquals(crowd.writes, ["devolver 599", "cancelar"]);
+});
+
+Deno.test("una vuelta lenta que perdió el turno no devuelve otra vez", async () => {
+  await reset();
+  const store = await monthly();
+  const polar = new Polar([store]);
+  let taken = false;
+  // Lee las devoluciones, se duerme, y otra vuelta hace todo el trabajo.
+  polar.after = async (method, path) => {
+    if (taken || method !== "GET" || path !== "/refunds/") return;
+    taken = true;
+    await due();
+    await lap(polar);
+    // Lo que la lenta leyó ya no vale; sin la última puerta, pediría otra.
+  };
+  await lap(polar);
+  assertEquals(polar.writes, ["devolver 599", "cancelar"]);
+});
+
+/** El proceso muere: desde ese punto no responde ni Polar ni la base. */
+function dyingAfter(polar: Polar, method: string, path: string) {
+  let dead = false;
+  const die = () => {
+    if (dead) throw new Error("proceso muerto");
+  };
+  polar.before = die;
+  polar.after = (m, p) => {
+    if (m === method && p.startsWith(path)) dead = true;
+    die();
+  };
+  return {
+    supabase: database(() => {
+      die();
+      return Promise.resolve();
+    }),
+    revive: () => {
+      dead = false;
+      polar.after = () => {};
+    },
+  };
+}
+
+Deno.test("corte entre devolver y cancelar: la siguiente vuelta solo cancela", async () => {
+  await reset();
+  const store = await monthly();
+  const polar = new Polar([store]);
+  const { supabase, revive } = dyingAfter(polar, "POST", "/refunds/");
+  await assertRejects(() => lap(polar, supabase));
+  assertEquals(polar.writes, ["devolver 599"]);
+  assertEquals(store.subscription!.status, "active");
+  revive();
+  await lap(polar); // Aún tiene el turno la muerta: no hace nada.
+  assertEquals(polar.writes, ["devolver 599"]);
+  await due();
+  await laps(polar, 3);
+  assertEquals(polar.writes, ["devolver 599", "cancelar"]);
+  assertEquals(await state(store), "refunded");
+});
+
+Deno.test("corte tras cancelar, antes de apuntarlo: no repite nada", async () => {
+  await reset();
+  const store = await monthly();
+  const polar = new Polar([store]);
+  const { supabase, revive } = dyingAfter(polar, "DELETE", "/subscriptions/");
+  await assertRejects(() => lap(polar, supabase));
+  revive();
+  await due();
+  await laps(polar, 2);
+  assertEquals(polar.writes, ["devolver 599", "cancelar"]);
+  assertEquals(await state(store), "refunded");
+});
+
+Deno.test("ligada a una cuenta antes de devolver: no se toca", async () => {
+  const bind = async (store: Store) => {
+    const owner = await account();
+    await psql(
+      `insert into public.billing_checkout_bindings(environment,provider_checkout_id,user_id,attempt_id,checkout_key,catalog_version)
+ values('sandbox','${store.checkout}','${owner}',gen_random_uuid(),'pro_monthly','fixture')`,
+    );
+    return owner;
+  };
+  await reset();
+  const early = await monthly();
+  await bind(early);
+  // Esta se liga cuando la vuelta ya la ha cogido y está leyendo Polar.
+  const late = await monthly();
+  const polar = new Polar([early, late]);
+  let owner = "";
+  polar.before = async (method, path) => {
+    if (method === "GET" && path === "/disputes/" && !owner) {
+      owner = await bind(late);
+    }
+  };
+  await laps(polar, 3);
+  assertEquals(polar.writes, []);
+  assertEquals([await state(early), await state(late)], ["linked", "linked"]);
+  // Y sigue el camino normal: da su licencia.
+  await webhook("order.paid", late.orders[0]);
+  await webhook("subscription.updated", {
+    ...late.subscription!,
+    modified_at: at(0),
+  });
+  assertEquals(await access(owner), "vantare.plan.pro");
+});
+
+Deno.test("lo que no se devuelve solo: avisa al dueño una vez y no toca Polar", async () => {
+  const cases: [string, () => Promise<Store>][] = [
+    ["compra_sin_cuenta_sin_checkout", async () => {
+      const store = new Store();
+      store.order({ checkout_id: null });
+      await webhook("order.paid", store.orders[0]);
+      return store;
+    }],
+    ["compra_sin_cuenta_fuera_de_catalogo", async () => {
+      const store = new Store();
+      store.order({ product_id: crypto.randomUUID() });
+      await webhook("order.paid", store.orders[0]);
+      return store;
+    }],
+    ["compra_sin_cuenta_anterior_al_corte", async () => {
+      // Antigua, aunque su renovación sea de hoy y nunca la hubiéramos visto.
+      const store = new Store().subscribe();
+      store.subscription!.created_at = at(-40);
+      store.order({ created_at: at(-40), checkout_id: null });
+      store.order({ created_at: at(-1), checkout_id: null });
+      await webhook("order.paid", store.orders[1]);
+      return store;
+    }],
+    ["compra_sin_cuenta_en_disputa", async () => {
+      const store = await monthly();
+      store.dispute(store.orders[0], "lost");
+      return store;
+    }],
+    ["compra_sin_cuenta_no_coincide", async () => {
+      const store = await monthly();
+      store.orders[0].organization_id = crypto.randomUUID();
+      return store;
+    }],
+  ];
+  for (const [code, make] of cases) {
+    await reset();
+    const store = await make();
+    assertEquals(await notices(store, "compra_sin_cuenta"), "1", code);
+    const polar = new Polar([store]);
+    await laps(polar, 3);
+    assertEquals(polar.writes, [], code);
+    assertEquals([await state(store), await notices(store, code)], [
+      "owner",
+      "1",
+    ], code);
+  }
+});
+
+Deno.test("si Polar no deja devolver, cancela igual, reintenta y avisa al dueño", async () => {
+  await reset();
+  const store = await monthly();
+  const polar = new Polar([store]);
+  polar.before = (method, path) => {
+    if (method === "POST" && path === "/refunds/") {
+      throw new Error("polar_refund_http_403");
+    }
+  };
+  await laps(polar, 2);
+  assertEquals(polar.writes, ["cancelar"]);
+  assertEquals(await notices(store, "devolucion_sin_cuenta_atascada"), "0");
+  await laps(polar, 1);
+  assertEquals(await notices(store, "devolucion_sin_cuenta_atascada"), "1");
+  polar.before = () => {};
+  await laps(polar, 2);
+  assertEquals(polar.writes, ["cancelar", "devolver 599"]);
+  assertEquals(await state(store), "refunded");
+});
+
+Deno.test("apagar el interruptor a media vuelta la para antes de mover dinero", async () => {
+  await reset();
+  const store = await monthly();
+  const polar = new Polar([store]);
+  polar.before = async (method, path) => {
+    if (method === "GET" && path === "/disputes/") await policy(false, at(-10));
+  };
+  await laps(polar, 3);
+  assertEquals(polar.writes, []);
+  await policy(true, at(-10));
+  polar.before = () => {};
+  await laps(polar, 2);
+  assertEquals(polar.writes, ["devolver 599", "cancelar"]);
+});
+
+Deno.test("la cola de compensaciones de siempre no se entera", async () => {
+  assertEquals(
+    await psql(`select count(*) from private.billing_checkout_compensations`),
+    "0",
+  );
+});

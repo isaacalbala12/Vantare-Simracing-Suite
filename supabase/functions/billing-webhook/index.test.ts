@@ -11,7 +11,11 @@ import {
 } from "./index.ts";
 import { computeWebhookPayloadHash } from "./inbox.ts";
 import type { BillingSignal } from "./observability.ts";
-import type { ProcessResult } from "./process.ts";
+import { processPolarWebhookEvent, type ProcessResult } from "./process.ts";
+import { MemoryOrderRefundLedger } from "./order-refund-ledger.ts";
+import { MemoryWebhookInbox } from "./test-inbox.ts";
+import { loadPolarProductMap } from "../_shared/mapping.ts";
+import { VALID_POLAR_PRODUCT_MAP_JSON } from "../_shared/test-fixtures.ts";
 
 const TEST_WEBHOOK_SECRET = "whsec_dGVzdC13ZWJob29rLXNlY3JldC1rZXkhIQ==";
 const LAUNCH_PRODUCT_ID = "00000000-0000-0000-0000-000000000001";
@@ -460,4 +464,121 @@ Deno.test("billing-webhook: invalid operator format returns 503 before persisten
   assertEquals(response.status, 503);
   assertEquals(persisted, false);
   assertEquals((await response.json()).error, "webhook_not_configured");
+});
+
+// #1506: cada reembolso son tres avisos. Con error, Polar los repite y acaba
+// apagando el receptor, aunque ya estén guardados y solo falte su pedido.
+function orphanRefundWebhook() {
+  let now = new Date("2026-12-27T12:00:00Z");
+  let ledgerError: unknown = null;
+  let storeDown = false;
+  let readDown = false;
+  const inbox = new MemoryWebhookInbox(() => now);
+  const ledger = new MemoryOrderRefundLedger();
+  const recordRefund = ledger.recordRefund.bind(ledger);
+  ledger.recordRefund = (input) =>
+    ledgerError ? Promise.reject(ledgerError) : recordRefund(input);
+  const fail = inbox.fail.bind(inbox);
+  inbox.fail = (...args) =>
+    storeDown ? Promise.reject(new Error("db_down")) : fail(...args);
+  const supabase = {
+    from: () => {
+      let eventId = "";
+      const chain = {
+        select: () => chain,
+        eq: (column: string, value: string) => {
+          if (column === "provider_event_id") eventId = value;
+          return chain;
+        },
+        maybeSingle: () =>
+          Promise.resolve(
+            readDown ? { data: null, error: { code: "fixture" } } : {
+              data: { last_error_code: inbox.snapshot(eventId).lastErrorCode },
+              error: null,
+            },
+          ),
+      };
+      return chain;
+    },
+  } as unknown as SupabaseClient;
+  const send = async (type = "refund.updated") =>
+    await handleWebhookRequest(
+      await signedWebhookRequest({
+        type,
+        data: {
+          id: "refund-orphan",
+          order_id: "order-orphan",
+          status: "succeeded",
+          amount: 599,
+          currency: "usd",
+          created_at: "2026-12-27T10:00:00Z",
+          modified_at: null,
+        },
+      }, { eventId: "evt_orphan_refund" }),
+      {
+        getSecret: () => TEST_WEBHOOK_SECRET,
+        getSupabase: () => supabase,
+        now: () => now,
+        processEvent: (event, id, deps) =>
+          processPolarWebhookEvent(event, id, {
+            ...deps,
+            inbox,
+            orderRefundLedger: ledger,
+            loadMap: () =>
+              loadPolarProductMap(VALID_POLAR_PRODUCT_MAP_JSON, {
+                environment: "sandbox",
+              }),
+            now: () => now,
+          }),
+        signalSink: { emit: () => {} },
+      },
+    );
+  return {
+    send,
+    inbox,
+    advance: (minutes: number) => {
+      now = new Date(now.getTime() + minutes * 60_000);
+    },
+    failWith: (error: unknown) => {
+      ledgerError = error;
+    },
+    loseStore: () => {
+      storeDown = true;
+    },
+    loseRead: () => {
+      readDown = true;
+    },
+  };
+}
+
+Deno.test("#1506 un reembolso guardado al que solo le falta el pedido contesta 202", async () => {
+  for (const type of ["refund.created", "refund.updated"]) {
+    const fixture = orphanRefundWebhook();
+    const first = await fixture.send(type);
+    assertEquals(first.status, 202);
+    assertEquals((await first.json()).reason, "awaiting_order");
+    // Repetido enseguida (en espera) y repetido cuando ya toca probar otra vez.
+    assertEquals((await fixture.send(type)).status, 202);
+    fixture.advance(90);
+    assertEquals((await fixture.send(type)).status, 202);
+    const row = fixture.inbox.snapshot("evt_orphan_refund");
+    // Sigue pendiente, no se da por aplicado.
+    assertEquals([row.status, row.attempts], ["failed", 2]);
+  }
+});
+
+Deno.test("#1506 un reembolso que falla de verdad sigue dando error", async () => {
+  const broken = orphanRefundWebhook();
+  broken.failWith({ code: "db_down" });
+  assertEquals((await broken.send()).status, 500);
+  assertEquals((await broken.send()).status, 503); // En espera, por otra causa.
+  // Falta el pedido, pero no se ha podido dejar guardado.
+  const lost = orphanRefundWebhook();
+  lost.loseStore();
+  assertEquals((await lost.send()).status, 500);
+  // En espera y sin poder saber por qué: tampoco se da por bueno.
+  const unread = orphanRefundWebhook();
+  await unread.send();
+  unread.loseRead();
+  assertEquals((await unread.send()).status, 503);
 });

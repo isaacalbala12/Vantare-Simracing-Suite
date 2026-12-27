@@ -29,6 +29,7 @@ import {
   SupabaseCommercialProjection,
 } from "./commercial-projection.ts";
 import {
+  AWAITING_ORDER,
   computeWebhookPayloadHash,
   createSupabaseWebhookInbox,
   sanitizeWebhookErrorCode,
@@ -487,7 +488,7 @@ function unsafeLedgerOutcome(
   return `order_refund_ledger_${outcome}`;
 }
 
-export function validFoundersPrice(
+function validFoundersPrice(
   data: Record<string, unknown>,
   config: CheckoutKeyConfig,
 ): boolean {
@@ -1258,12 +1259,10 @@ async function processClaimedWebhook(
     // until the order arrives, bounded by the existing retry limit/backoff.
     if (
       result.status === "ignored" &&
-      ["missing_order", "order_refund_ledger_missing_order"].includes(
-        result.reason,
-      )
+      ["missing_order", AWAITING_ORDER].includes(result.reason)
     ) {
       throw Object.assign(new Error("Order awaiting delivery"), {
-        code: "order_refund_ledger_missing_order",
+        code: AWAITING_ORDER,
       });
     }
     const unsafeReason = quarantineReason(result);

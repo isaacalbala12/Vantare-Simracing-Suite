@@ -52,7 +52,7 @@ func draft(t *testing.T, store *Store, f ipc.ReportFields) ipc.ReportDraft {
 }
 
 func prepare(t *testing.T, r *Reports, q *bridge.Request, d ipc.ReportDraft) ipc.ReportPreview {
-	p, err := r.Prepare(q, d, env, nil)
+	p, err := r.Prepare(q, d, env, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestUncertainKeepsTheExactPayload(t *testing.T) {
 	other := fields
 	other.Module = "launcher"
 	edited := draft(t, store, other)
-	_, err = r.Prepare(q, edited, env, nil)
+	_, err = r.Prepare(q, edited, env, nil, nil)
 	IsErr(t, err, services.ErrConflict)
 	_, err = r.PrepareRetry(q, "nightly")
 	IsErr(t, err, services.ErrAuthentication)
@@ -153,7 +153,7 @@ func TestEditsAfterPreviewAndCapturesBlockBeforeHTTP(t *testing.T) {
 	if err != nil || len(images) != 1 {
 		t.Fatal(err)
 	}
-	_, err = r.Prepare(q, edited, env, images)
+	_, err = r.Prepare(q, edited, env, images, nil)
 	IsErr(t, err, services.ErrEvidencePending)
 	removed, err := RemoveImage(store, image.ID)
 	if err != nil || len(removed.Screenshots) != 0 || removed.Fields != edited.Fields || removed.IdempotencyKey == edited.IdempotencyKey {

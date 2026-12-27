@@ -19,6 +19,7 @@ type ServicesCommand struct {
 	Selection                    TriageSelection `wire:"selection" required:"true"`
 	PreviewID                    string          `wire:"preview_id" required:"true"`
 	Fields                       ReportFields    `wire:"fields" required:"true"`
+	IncludeLog                   bool            `wire:"include_log"`
 	ConfirmEmail                 string          `wire:"confirm_email" required:"true"`
 	DraftSaveExpectedRevision    *string         `wire:"expected_revision"`
 	DraftDiscardExpectedRevision *string         `wire:"expected_revision"`
@@ -57,7 +58,6 @@ const (
 	ServicesCommandTestingCredit          = "TestingCredit"
 	ServicesCommandTestingNoticeRead      = "TestingNoticeRead"
 	ServicesCommandTriagePrepare          = "TriagePrepare"
-	ServicesCommandTriageSend             = "TriageSend"
 	ServicesCommandDraftLoad              = "DraftLoad"
 	ServicesCommandDraftSave              = "DraftSave"
 	ServicesCommandDraftDiscard           = "DraftDiscard"
@@ -102,13 +102,12 @@ var servicesCommandFields = map[string][]string{
 	ServicesCommandTestingCredit:          {"ID", "Consent"},
 	ServicesCommandTestingNoticeRead:      {"ID", "UpdatedAt"},
 	ServicesCommandTriagePrepare:          {"Title", "Body", "Selection", "Consent"},
-	ServicesCommandTriageSend:             {"PreviewID"},
 	ServicesCommandDraftLoad:              nil,
 	ServicesCommandDraftSave:              {"Fields", "DraftSaveExpectedRevision"},
 	ServicesCommandDraftDiscard:           {"DraftDiscardExpectedRevision"},
 	ServicesCommandReportCapture:          {"Fields"},
 	ServicesCommandReportRemoveScreenshot: {"ID", "Fields"},
-	ServicesCommandReportPrepare:          nil,
+	ServicesCommandReportPrepare:          {"IncludeLog"},
 	ServicesCommandReportRetryPrepare:     nil,
 	ServicesCommandReportSend:             {"PreviewID"},
 	ServicesCommandShutdown:               nil,

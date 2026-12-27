@@ -250,3 +250,87 @@ Deno.test("real Rust simple and triage wire fixtures pass the Edge contract", as
     validateReportV2(fixture);
   }
 });
+
+// Un informe con su registro: el sobre triage lleva además los datos del informe.
+const combined = {
+  ...base,
+  variant: "triage",
+  title: "[contenido retirado por privacidad]",
+  body: "[contenido retirado por privacidad]",
+  context: {
+    app_version: "1.2.3",
+    app_channel: "master",
+    game: "none",
+    system: {},
+    consent: {
+      version: "triage-v2",
+      items: [],
+      accepted_at: "2026-11-03T12:00:00Z",
+    },
+  },
+  attachments: [],
+  report: {
+    app_version: "1.2.3",
+    os_family: "windows",
+    os_version: "Windows 10.0.1",
+    module: "hub",
+    kind: "bug",
+  },
+};
+
+Deno.test("a report with its log is one admission, one write and one receipt", async () => {
+  const admitted: unknown[][] = [];
+  const written: unknown[] = [];
+  const response = await handleTestingReportSubmit(request(combined), {
+    now: () => new Date("2026-11-03T12:00:00Z"),
+    account: () => Promise.resolve(account),
+    admit: (...args) => {
+      admitted.push(args);
+      return Promise.resolve(true);
+    },
+    rpc: (_name, args) => {
+      written.push(args.p_report);
+      return Promise.resolve({
+        error: null,
+        data: [{
+          report_id: id,
+          report_state: "received",
+          idempotent: false,
+          created_at: "2026-11-03T12:00:00Z",
+        }],
+      });
+    },
+  });
+  const receipts = await response.json();
+  if (
+    response.status !== 200 || admitted.length !== 1 ||
+    admitted[0][3] !== key || receipts.length !== 1 ||
+    JSON.stringify(written) !== JSON.stringify([combined])
+  ) throw new Error(`combined report diverged: ${response.status}`);
+});
+
+Deno.test("report data is closed and only travels with a log", () => {
+  const diagnostic = { ...base, variant: "diagnostic" };
+  validateReportV2({ ...diagnostic, context: { module: "hub", kind: "idea" } });
+  for (
+    const body of [
+      { ...combined, report: null },
+      { ...combined, report: [] },
+      { ...combined, report: { ...combined.report, note: "prosa" } },
+      { ...combined, report: { ...combined.report, kind: "prosa" } },
+      { ...combined, report: { ...combined.report, module: 7 } },
+      { ...combined, report: { module: "x".repeat(4096) } },
+      { ...base, variant: "simple", report: combined.report },
+      { ...diagnostic, context: { module: "hub" }, report: combined.report },
+      { ...diagnostic, context: { module: "hub", kind: "prosa" } },
+    ]
+  ) {
+    let accepted = true;
+    try {
+      validateReportV2(body);
+    } catch {
+      accepted = false;
+    }
+    if (accepted) throw new Error(`accepted ${JSON.stringify(body)}`);
+  }
+});

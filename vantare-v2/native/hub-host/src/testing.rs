@@ -291,6 +291,10 @@ pub struct ReportPreviewView {
     pub channel: String,
     pub retry: bool,
     pub screenshots: Vec<ReportScreenshot>,
+    /// `bug`, `idea` o vacío si el borrador no lo dice.
+    pub kind: String,
+    /// El registro que viaja en el mismo envío, tal como sale.
+    pub log: Option<String>,
 }
 pub fn preview(value: &report_document::Preview) -> Result<ReportPreviewView, HostError> {
     if !SCREENSHOTS_AVAILABLE && !value.screenshots.is_empty() {
@@ -313,6 +317,11 @@ pub fn preview(value: &report_document::Preview) -> Result<ReportPreviewView, Ho
         context_text: text("p_context_text")?,
         module: text("p_module")?,
     };
+    let kind = report
+        .get("p_kind")
+        .map_or(Some(""), serde_json::Value::as_str)
+        .filter(|kind| matches!(*kind, "" | "bug" | "idea"))
+        .ok_or(HostError::Rejected)?;
     if !fields.valid()
         || !preview_id(&value.id)
         || !preview_id(&value.digest)
@@ -329,6 +338,8 @@ pub fn preview(value: &report_document::Preview) -> Result<ReportPreviewView, Ho
         channel: value.channel.clone(),
         retry: value.retry,
         screenshots: screenshots(&value.screenshots),
+        kind: kind.into(),
+        log: None,
     })
 }
 #[cfg_attr(any(test, feature = "bindings"), derive(TS))]
@@ -486,7 +497,8 @@ pub(crate) fn intent_with_note(
                 fields: fields.core(),
             },
         ),
-        Request::ReportPrepare {} => (Operation::Prepare, Command::ReportPrepare),
+        // El registro solo lo adjunta el núcleo en Go; aquí no sale a medias.
+        Request::ReportPrepare { log: false } => (Operation::Prepare, Command::ReportPrepare),
         Request::ReportRetryPrepare {} => (Operation::RetryPrepare, Command::ReportRetryPrepare),
         Request::ReportSend {
             preview_id,
@@ -709,7 +721,7 @@ mod tests {
                 Request::DraftDiscard {
                     expected_revision: None,
                 },
-                Request::ReportPrepare {},
+                Request::ReportPrepare { log: false },
                 Request::ReportRetryPrepare {},
                 Request::ReportSend {
                     preview_id: "a".repeat(PREVIEW_ID_LENGTH),
@@ -733,6 +745,18 @@ mod tests {
                 ));
             }
         }
+    }
+    #[test]
+    fn a_report_says_whether_it_carries_the_log() {
+        assert!(matches!(
+            intent(
+                &crate::protocol::Request::ReportPrepare { log: true },
+                &access(true)
+            ),
+            Err(HostError::Rejected)
+        ));
+        let silent = serde_json::json!({"method":"report.prepare"});
+        assert!(serde_json::from_value::<crate::protocol::Request>(silent).is_err());
     }
     #[test]
     fn untyped_service_errors_and_unexpected_families_are_rejected_without_text() {

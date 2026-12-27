@@ -10,6 +10,7 @@ import {
   isTesting,
   isTestingId,
 } from "../testing-validation";
+import { isTriageLog } from "../triage-validation";
 import { exact, integer } from "../validation-common";
 
 export { testingMethods as methods } from "../generated/testing";
@@ -84,6 +85,7 @@ export function isRequest(value: Record<string, unknown>): boolean {
     case "report.capture":
       return exact(value, ["method", "fields"]) && isReportFields(value.fields);
     case "report.prepare":
+      return exact(value, ["method", "log"]) && typeof value.log === "boolean";
     case "report.retryPrepare":
     case "testing.refresh":
     case "draft.load":
@@ -108,7 +110,10 @@ export function isReply(value: Record<string, unknown>): boolean {
       return exact(value, ["method", "value"]) && isReportDraft(value.value);
     case "report.prepare":
     case "report.retryPrepare":
-      return exact(value, ["method", "value"]) && isReportPreview(value.value);
+      return (
+        exact(value, ["method", "value"]) &&
+        isReportPreview(value.value, isTriageLog)
+      );
     case "report.send":
       return exact(value, ["method", "value"]) && isReportReceipt(value.value);
     default:

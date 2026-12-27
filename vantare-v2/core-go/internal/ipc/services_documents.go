@@ -163,6 +163,8 @@ type ReportV2 struct {
 	Variant         string           `json:"variant" required:"true"`
 	Context         *json.RawMessage `json:"context,omitzero"`
 	Attachments     *json.RawMessage `json:"attachments,omitzero"`
+	// Report son los datos del informe cuando el sobre lleva también el registro.
+	Report *json.RawMessage `json:"report,omitzero"`
 }
 
 func (v *ReportV2) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
@@ -204,6 +206,7 @@ type ReportPreview struct {
 	Channel     string                 `json:"channel" required:"true"`
 	Retry       bool                   `json:"retry" required:"true"`
 	Screenshots Vec[ScreenshotPreview] `json:"screenshots"`
+	Log         *TriagePreview         `json:"log,omitempty"`
 }
 
 func (v *ReportPreview) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }

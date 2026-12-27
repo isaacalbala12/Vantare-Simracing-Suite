@@ -648,6 +648,7 @@ declare
   v_key text;
   v_variant text;
   v_digest text;
+  v_metadata jsonb;
   v_existing private.testing_report_v2_keys%rowtype;
   v_fields text[] := array['contract_version','report_id','channel','title','body','consent','idempotency_key','variant'];
 begin
@@ -657,8 +658,11 @@ begin
   v_variant := p_report->>'variant';
   if v_variant='triage' then
     v_fields := v_fields||array['context','attachments'];
+    if p_report ? 'report' then v_fields := v_fields||array['report']; end if;
+    v_metadata := p_report->'report';
   elsif v_variant='diagnostic' then
     v_fields := v_fields||array['context'];
+    v_metadata := p_report->'context';
   elsif v_variant is distinct from 'simple' then
     raise exception 'testing_report_v2_invalid' using errcode='22023'; end if;
   if p_report->>'contract_version' is distinct from 'testing.report.v2'
@@ -669,14 +673,16 @@ begin
     or length(trim(p_report->>'title')) not between 1 and 120
     or length(trim(p_report->>'body')) not between 1 and 1000
     or (p_report->>'idempotency_key') !~ '^draft_[0-9a-f]{64}$'
-    or (v_variant='diagnostic' and jsonb_typeof(p_report->'context') is distinct from 'object')
+    or (v_metadata is not null and jsonb_typeof(v_metadata)<>'object')
+    or (v_variant='diagnostic' and v_metadata is null)
     or (v_variant='triage' and (jsonb_typeof(p_report->'context') is distinct from 'object'
       or jsonb_typeof(p_report->'attachments') is distinct from 'array')) then
     raise exception 'testing_report_v2_invalid' using errcode='22023'; end if;
-  if v_variant='diagnostic' and (
-    octet_length((p_report->'context')::text)>8192
-    or (p_report->'context') - array['app_version','os_family','os_version','module'] <> '{}'::jsonb
-    or exists(select 1 from jsonb_each(p_report->'context') x where jsonb_typeof(x.value)<>'string')) then
+  if v_metadata is not null and (
+    octet_length(v_metadata::text)>8192
+    or v_metadata - array['app_version','os_family','os_version','module','kind'] <> '{}'::jsonb
+    or exists(select 1 from jsonb_each(v_metadata) x where jsonb_typeof(x.value)<>'string')
+    or v_metadata->>'kind' not in ('bug','idea')) then
     raise exception 'testing_report_v2_invalid' using errcode='22023'; end if;
   if v_variant='triage' and octet_length((p_report->'context')::text)>65536 then
     raise exception 'testing_report_v2_invalid' using errcode='22023'; end if;
@@ -703,8 +709,8 @@ begin
   end if;
   perform private.testing_report_submit_for_account(
     p_account,v_id,p_report->>'channel',p_report->>'title',p_report->>'body',true);
-  if v_variant='diagnostic' then
-    update public.testing_report_followup set report_metadata=p_report->'context'
+  if v_metadata is not null then
+    update public.testing_report_followup set report_metadata=v_metadata
       where contribution_id=v_id;
   end if;
   insert into private.testing_report_v2_keys(account_id,idempotency_key,payload_digest,report_id)

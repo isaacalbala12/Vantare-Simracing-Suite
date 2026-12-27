@@ -39,7 +39,7 @@ pub enum Request {
         fields: crate::testing::ReportFields,
     },
     #[serde(rename = "report.prepare")]
-    ReportPrepare {},
+    ReportPrepare { log: bool },
     #[serde(rename = "report.retryPrepare")]
     ReportRetryPrepare {},
     #[serde(rename = "report.send")]

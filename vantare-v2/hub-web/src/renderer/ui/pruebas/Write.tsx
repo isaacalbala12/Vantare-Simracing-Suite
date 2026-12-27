@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   type ReportFields,
   reportModules,
@@ -41,7 +41,6 @@ export function Write() {
   const [discarding, setDiscarding] = useState(false);
   const [problem, setProblem] = useState<"text" | "where">();
   const [dismissed, setDismissed] = useState<string>();
-  const [logFailed, setLogFailed] = useState(false);
   const form = useRef<HTMLDivElement>(null);
   const review = useRef<HTMLElement>(null);
   const { fields, preview, available } = state;
@@ -90,6 +89,7 @@ export function Write() {
   function toggleLog(on: boolean) {
     setAttach(on);
     setPanel(false);
+    state.withdraw();
     if (on) {
       triage.choose("system", true);
       triage.choose("session", true);
@@ -120,16 +120,23 @@ export function Write() {
     }
     setProblem(undefined);
     setPanel(true);
-    if (log && !triage.preview) triage.accept(true);
     if (retry) run(() => state.prepare(true));
-    else if (sending && !preview) run(() => state.prepare());
+    else if (sending && !preview) run(() => state.prepare(false, log));
+    else if (log && !triage.preview) triage.accept(true);
   }
-  // El contenido del registro lo arma el núcleo; se pide al abrir la revisión.
+  // Sin envío, el registro que iría se pide solo para enseñarlo.
   // biome-ignore lint/correctness/useExhaustiveDependencies: las funciones cambian en cada pintado.
   useEffect(() => {
-    if (panel && log && triage.consent && !triage.preview && available)
+    if (
+      !sending &&
+      panel &&
+      log &&
+      triage.consent &&
+      !triage.preview &&
+      available
+    )
       run(triage.prepareReport);
-  }, [panel, log, triage.consent, triage.preview, available]);
+  }, [sending, panel, log, triage.consent, triage.preview, available]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: el foco va a cada revisión nueva.
   useEffect(() => {
     if (panel) review.current?.focus();
@@ -145,16 +152,6 @@ export function Write() {
   const consent = useRef(state.setConsent);
   consent.current = state.setConsent;
   useEffect(() => () => consent.current(false), []);
-
-  async function send() {
-    setLogFailed(false);
-    await state.send();
-    if (log)
-      await triage.sendReport().catch((error) => {
-        setLogFailed(true);
-        throw error;
-      });
-  }
 
   if (exporting)
     return (
@@ -189,17 +186,15 @@ export function Write() {
         <Callout
           tone="err"
           title={
-            logFailed
-              ? text.logFailed
-              : state.failure === "draftConflict"
-                ? draftConflictText
-                : state.failure === "coreUnavailable"
-                  ? testingText.offline
-                  : state.failure === "denied"
-                    ? testingText.denied
-                    : state.failure === "evidencePending"
-                      ? testingText.evidencePending
-                      : testingText.failed
+            state.failure === "draftConflict"
+              ? draftConflictText
+              : state.failure === "coreUnavailable"
+                ? testingText.offline
+                : state.failure === "denied"
+                  ? testingText.denied
+                  : state.failure === "evidencePending"
+                    ? testingText.evidencePending
+                    : testingText.failed
           }
           actions={
             <>
@@ -252,6 +247,7 @@ export function Write() {
       </>
     );
 
+  const shownLog = sending ? preview?.log : log && triage.preview?.payload;
   const prepareBlocked =
     blocked || !state.loaded || !valid || state.screenshots.length > 0;
   return (
@@ -449,78 +445,42 @@ export function Write() {
             </Button>
           </header>
           {!sending ? (
-            <dl>
-              <Fact
-                name={text.written}
-                value={
-                  fields.observedText
-                    ? text.letters(Array.from(fields.observedText).length)
-                    : text.nothingYet
-                }
-              />
-              <Fact
-                name={text.where}
-                value={
-                  fields.module === "unknown"
-                    ? text.whereEmpty
-                    : (places.find((p) => p.value === fields.module)?.label ??
-                      fields.module)
-                }
-              />
-              <Fact
-                name={text.log}
-                value={log ? text.attachHelp : text.noLog}
-              />
-            </dl>
+            <Going
+              kind={suggestion ? "idea" : "bug"}
+              module={fields.module}
+              log={log}
+            >
+              <Fact name={text.pc} value={text.pcHelp} />
+            </Going>
           ) : preview ? (
             <>
               {preview.retry && <p>{reportText.retryOriginal}</p>}
-              <dl>
-                <Fact name={text.oldTitle} value={preview.fields.actionText} />
-                <Fact name={text.field} value={preview.fields.observedText} />
-                <Fact
-                  name={text.oldExpected}
-                  value={preview.fields.expectedText}
-                />
-                <Fact
-                  name={text.oldContext}
-                  value={preview.fields.contextText}
-                />
-                <Fact
-                  name={text.where}
-                  value={
-                    places.find((p) => p.value === preview.fields.module)
-                      ?.label ?? preview.fields.module
-                  }
-                />
+              <Going
+                kind={preview.kind}
+                module={preview.fields.module}
+                log={preview.log !== null}
+              >
                 <Fact name={text.version} value={preview.appVersion} />
                 <Fact name={text.osVersion} value={preview.osVersion} />
                 <Fact name={text.channel} value={preview.channel} />
-              </dl>
+              </Going>
             </>
           ) : (
             !state.error && <p role="status">{text.preparing}</p>
           )}
-          {log && triage.preview && (
-            <pre className="h-pruebas-log">{triage.preview.payload}</pre>
-          )}
-          {log && !triage.preview && !sending && available && (
-            <p>{text.preparing}</p>
-          )}
+          {shownLog && <pre className="h-pruebas-log">{shownLog}</pre>}
+          {log && !shownLog && !sending && available && <p>{text.preparing}</p>}
           {sending && preview && (
             <>
               <Checkbox
                 label={
-                  log
+                  preview.log
                     ? `${reportText.consent}. ${testingTriageText.consent}`
                     : reportText.consent
                 }
                 checked={state.consent}
                 disabled={blocked}
-                onCheckedChange={(value) => {
-                  state.setConsent(value);
-                  if (log) triage.accept(value);
-                }}
+                onCheckedChange={state.setConsent}
               />
               <p className="h-pruebas-note">{text.limits}</p>
               <div className="h-pruebas-actions">
@@ -530,10 +490,9 @@ export function Write() {
                     blocked ||
                     !state.consent ||
                     state.dirty ||
-                    state.screenshots.length > 0 ||
-                    (log && !triage.preview)
+                    state.screenshots.length > 0
                   }
-                  onClick={() => run(send)}
+                  onClick={() => run(state.send)}
                 >
                   {reportText.send}
                 </Button>
@@ -542,6 +501,42 @@ export function Write() {
           )}
         </section>
       )}
+    </>
+  );
+}
+
+/** Lo que sale del PC, y lo que no. */
+function Going({
+  kind,
+  module,
+  log,
+  children,
+}: {
+  kind: string;
+  module: string;
+  log: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <>
+      <dl>
+        <Fact
+          name={text.kind}
+          value={kind === "idea" ? text.idea : kind === "bug" ? text.bug : ""}
+        />
+        <Fact
+          name={text.where}
+          value={
+            module === "unknown"
+              ? text.whereEmpty
+              : (places.find((place) => place.value === module)?.label ??
+                module)
+          }
+        />
+        {children}
+        <Fact name={text.log} value={log ? text.withLog : text.noLog} />
+      </dl>
+      <p className="h-pruebas-note">{text.staysHere}</p>
     </>
   );
 }

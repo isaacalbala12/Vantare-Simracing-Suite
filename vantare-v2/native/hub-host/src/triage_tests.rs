@@ -54,7 +54,7 @@ fn fixture() -> document::Preview {
     }
 }
 #[test]
-fn tester_rights_are_required_for_both_commands() {
+fn tester_rights_are_required() {
     for access in [
         AccessView::default(),
         AccessView {
@@ -66,15 +66,10 @@ fn tester_rights_are_required_for_both_commands() {
             ..access()
         },
     ] {
-        for request in [
-            request(),
-            Request::TriageSend {
-                preview_id: "a".repeat(64),
-                consent: true,
-            },
-        ] {
-            assert!(matches!(intent(&request, &access), Err(HostError::Denied)));
-        }
+        assert!(matches!(
+            intent(&request(), &access),
+            Err(HostError::Denied)
+        ));
     }
 }
 #[test]
@@ -102,18 +97,6 @@ fn preparation_never_sends_local_prose_and_requires_unique_closed_selection_and_
             selection: TriageSelection {
                 items: vec![TriageItem::System, TriageItem::System],
             },
-            consent: true,
-        },
-        Request::TriageSend {
-            preview_id: "a".repeat(64),
-            consent: false,
-        },
-        Request::TriageSend {
-            preview_id: "a".repeat(1024 * 1024),
-            consent: true,
-        },
-        Request::TriageSend {
-            preview_id: "A".repeat(64),
             consent: true,
         },
     ] {
@@ -209,19 +192,12 @@ fn service_errors_and_other_families_are_rejected_without_forwarding_message() {
     ));
     assert!(matches!(
         complete(
-            Operation::Send,
-            core::Reply::TriagePreview { preview: fixture() }
-        ),
-        Err(HostError::Rejected)
-    ));
-    assert!(matches!(
-        complete(
-            Operation::Send,
+            Operation::Prepare,
             core::Reply::Testing {
                 data: core::testing_document::Participation::default()
             }
         ),
-        Ok(Reply::TriageSend { .. })
+        Err(HostError::Rejected)
     ));
 }
 

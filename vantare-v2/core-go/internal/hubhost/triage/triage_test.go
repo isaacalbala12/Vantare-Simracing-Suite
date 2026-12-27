@@ -7,7 +7,6 @@ import (
 
 	"vantare/core/internal/hubhost/corpustest"
 	"vantare/core/internal/hubhost/module"
-	center "vantare/core/internal/hubhost/testing"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/services"
 )
@@ -22,12 +21,8 @@ func TestCorpus(t *testing.T) {
 			continue
 		case m.Where == "request" && m.Name == "triage.prepare":
 			target = &prepareParams{}
-		case m.Where == "request":
-			target = &sendParams{}
 		case m.Name == "triage.prepare":
 			target = &module.Value[Preview]{}
-		case m.Name == "triage.send":
-			target = &module.Value[center.View]{}
 		default:
 			t.Errorf("sin tipo Go: %s %s", m.Where, m.Name)
 			continue
@@ -56,12 +51,9 @@ func ask(access module.AccessView, params string) (*module.Remote, error) {
 const prepareAll = `{"method":"triage.prepare","selection":{"items":["posthog_session","system","session","app_log","telemetry_fragment"]},"consent":true}`
 
 func TestRightsAndClosedSelection(t *testing.T) {
-	send := `{"method":"triage.send","previewId":"` + hex64 + `","consent":true}`
 	for _, access := range []module.AccessView{{}, {Verified: true}, {Verified: true, Tester: true, Blocked: true}, {Tester: true}} {
-		for _, params := range []string{prepareAll, send} {
-			if _, err := ask(access, params); err != module.ErrDenied {
-				t.Error(access, err)
-			}
+		if _, err := ask(access, prepareAll); err != module.ErrDenied {
+			t.Error(access, err)
 		}
 	}
 	r, err := ask(tester, prepareAll)
@@ -75,9 +67,6 @@ func TestRightsAndClosedSelection(t *testing.T) {
 	for _, params := range []string{
 		`{"method":"triage.prepare","selection":{"items":[]},"consent":false}`,
 		`{"method":"triage.prepare","selection":{"items":["system","system"]},"consent":true}`,
-		`{"method":"triage.send","previewId":"` + hex64 + `","consent":false}`,
-		`{"method":"triage.send","previewId":"` + strings.Repeat("a", 1<<20) + `","consent":true}`,
-		`{"method":"triage.send","previewId":"` + strings.Repeat("A", 64) + `","consent":true}`,
 	} {
 		if _, err := ask(tester, params); err != module.ErrRejected {
 			t.Error(params[:40], err)
@@ -123,9 +112,9 @@ func newFixture() *fixture {
 		Attachments: []ipc.TriageAttachment{}}}, contextMap()}
 }
 
-func (f *fixture) view() (Preview, error) {
+func (f *fixture) view() (string, error) {
 	f.preview.Packet.Context, _ = json.Marshal(f.context)
-	return view(&f.preview)
+	return View(&f.preview)
 }
 
 func (f *fixture) set(path string, value any) {
@@ -158,13 +147,13 @@ func TestExactPayload(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Claves ordenadas, con la sangría de serde_json.
-	if !strings.HasPrefix(out.Payload, "{\n  \"p_attachments\": [\n    {\n      \"content\": ") {
-		t.Fatal(out.Payload[:80])
+	if !strings.HasPrefix(out, "{\n  \"p_attachments\": [\n    {\n      \"content\": ") {
+		t.Fatal(out[:80])
 	}
 	at := 0
 	for _, key := range []string{"p_body", "p_channel", "p_context", "app_channel", "app_version", "accepted_at", "items", "version",
 		"game", "game_version", "posthog_session_id", "system", "telemetry_summary", "p_id", "p_title"} {
-		i := strings.Index(out.Payload[at:], `"`+key+`":`)
+		i := strings.Index(out[at:], `"`+key+`":`)
 		if i < 0 {
 			t.Fatal(key)
 		}
@@ -218,19 +207,9 @@ func TestUnexpectedContentNeverReachesTheRenderer(t *testing.T) {
 
 func TestRepliesOfOtherFamiliesAreRejected(t *testing.T) {
 	prepare, _ := ask(tester, prepareAll)
-	send, _ := ask(tester, `{"method":"triage.send","previewId":"`+hex64+`","consent":true}`)
-	for _, c := range []struct {
-		r     *module.Remote
-		reply ipc.ServicesReply
-	}{
-		{prepare, ipc.ServicesReply{Result: ipc.ServicesReplyError, Message: "private core error"}},
-		{send, ipc.ServicesReply{Result: ipc.ServicesReplyTriagePreview}},
-	} {
-		if _, err := c.r.Done(nil, c.reply, nil); err != module.ErrRejected {
+	for _, reply := range []ipc.ServicesReply{{Result: ipc.ServicesReplyError, Message: "private core error"}, {Result: ipc.ServicesReplyTesting}} {
+		if _, err := prepare.Done(nil, reply, nil); err != module.ErrRejected {
 			t.Error(err)
 		}
-	}
-	if p, err := send.Done(nil, ipc.ServicesReply{Result: ipc.ServicesReplyTesting}, nil); err != nil || p == nil {
-		t.Error(err)
 	}
 }

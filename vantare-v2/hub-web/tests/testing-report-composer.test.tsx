@@ -128,7 +128,7 @@ it("reviews the host preview, revokes consent on edits and sends only its id onc
   await mount();
   edit();
   await reviewed();
-  expect(screen.getByText("Informe estructurado")).toBeTruthy();
+  expect(screen.getByText(ui.staysHere)).toBeTruthy();
   fireEvent.change(box(ui.field), { target: { value: "Cambio posterior" } });
   noConsent();
   expect(screen.queryByRole("button", { name: text.send })).toBeNull();
@@ -334,6 +334,8 @@ it("can review a pending host attempt after draft loading failed and still recov
           channel: "nightly",
           retry: true,
           screenshots: [],
+          kind: "bug",
+          log: null,
         },
       };
     return original.call(this, request);
@@ -396,6 +398,8 @@ it("keeps draft images separate from an original pending preview and revokes it 
             channel: "nightly",
             retry: true,
             screenshots: [],
+            kind: "",
+            log: null,
           },
         };
       if (request.method === "report.removeScreenshot")

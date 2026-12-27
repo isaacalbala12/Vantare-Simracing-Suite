@@ -172,8 +172,6 @@ func diagnosticOperation(command string) string {
 	switch command {
 	case ipc.ServicesCommandTriagePrepare:
 		return "triage-prepare"
-	case ipc.ServicesCommandTriageSend:
-		return "triage-send"
 	case ipc.ServicesCommandTestingRefresh, ipc.ServicesCommandTestingAnswer, ipc.ServicesCommandTestingContribute:
 		return "participation"
 	case ipc.ServicesCommandReportSend:
@@ -188,7 +186,7 @@ func (a *App) Handle(command ipc.ServicesCommand) ipc.ServicesReply {
 	if name == ipc.ServicesCommandAccountEmail {
 		return a.emailAccount(&command.Action)
 	}
-	reportSend := name == ipc.ServicesCommandReportSend || name == ipc.ServicesCommandTriageSend
+	reportSend := name == ipc.ServicesCommandReportSend
 	accountAction := false
 	switch name {
 	case ipc.ServicesCommandAccountBegin, ipc.ServicesCommandAccountCancel, ipc.ServicesCommandAccountCopyLink,
@@ -296,7 +294,7 @@ func (a *App) execute(command ipc.ServicesCommand) (ipc.ServicesReply, error) {
 	case ipc.ServicesCommandTestingRefresh, ipc.ServicesCommandTestingAnswer, ipc.ServicesCommandTestingCredit,
 		ipc.ServicesCommandTestingNoticeRead, ipc.ServicesCommandTestingContribute:
 		return a.testingReply(command)
-	case ipc.ServicesCommandTriagePrepare, ipc.ServicesCommandTriageSend:
+	case ipc.ServicesCommandTriagePrepare:
 		return a.triageReply(command)
 	case ipc.ServicesCommandPurchase:
 		return a.purchaseReply(command.Product)

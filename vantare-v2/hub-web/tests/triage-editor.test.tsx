@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
 
-// «Adjuntar el registro»: es la recogida de datos del PC del núcleo (triage),
-// con las tres partes del registro y nada de lo escrito.
+// «Adjuntar el registro»: va dentro del informe, en un solo envío y con una sola
+// revisión, y nada de lo escrito sale del PC.
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { triageItems } from "../src/contract/generated/triage";
 import { Client } from "../src/renderer/bridge/client";
 import { reportText } from "../src/renderer/i18n/testing-report";
 import { testingTriageText } from "../src/renderer/i18n/testing-triage";
@@ -27,19 +26,12 @@ afterEach(teardown);
 beforeEach(() => setup("testing-tester-reports"));
 
 const consent = `${reportText.consent}. ${testingTriageText.consent}`;
-const attached = {
-  method: "triage.prepare",
-  selection: {
-    items: triageItems.filter((item) =>
-      ["system", "session", "app_log"].includes(item),
-    ),
-  },
-  consent: true,
-};
-const prepares = (calls: { mock: { calls: unknown[][] } }) =>
+/** Lo que pide la pantalla al anfitrión para revisar y enviar, en orden. */
+const asked = (calls: { mock: { calls: unknown[][] } }) =>
   calls.mock.calls
     .map((call) => call[0] as { method: string })
-    .filter((request) => request.method === "triage.prepare");
+    .filter(({ method }) => /^(triage|report)\./.test(method));
+const log = () => document.querySelector(".h-pruebas-log");
 
 async function fill() {
   await mount();
@@ -56,38 +48,41 @@ it("is off unless the tester turns it on", async () => {
   expect(
     await screen.findByRole("checkbox", { name: reportText.consent }),
   ).toBeTruthy();
-  expect(
-    calls.mock.calls.filter(([request]) =>
-      request.method.startsWith("triage."),
-    ),
-  ).toEqual([]);
+  expect(asked(calls)).toEqual([{ method: "report.prepare", log: false }]);
+  expect(log()).toBeNull();
 });
 
-it("shows the log before sending, without the written text, and sends each once", async () => {
+it("reviews report and log together and sends them in one request", async () => {
   await fill();
   const calls = vi.spyOn(Client.prototype, "request");
   attach();
   fireEvent.click(button(ui.review));
   const accept = await screen.findByRole("checkbox", { name: consent });
-  await waitFor(() =>
-    expect(document.querySelector(".h-pruebas-log")).toBeTruthy(),
-  );
-  expect(prepares(calls)).toEqual([attached]);
-  expect(document.querySelector(".h-pruebas-log")?.textContent).not.toContain(
-    "TEXTO_PRIVADO",
-  );
+  expect(log()?.textContent).toContain("p_attachments");
+  expect(
+    screen.getByRole("region", { name: ui.all }).textContent,
+  ).not.toContain("TEXTO_PRIVADO");
+  expect(button(reportText.send).disabled).toBe(true);
   fireEvent.click(accept);
   await waitFor(() => expect(button(reportText.send).disabled).toBe(false));
+  const previewId = reports.preview?.id;
   fireEvent.click(button(reportText.send));
   expect(await screen.findByRole("heading", { name: ui.sent })).toBeTruthy();
-  await waitFor(() =>
-    expect(
-      calls.mock.calls.filter(([request]) => request.method === "triage.send"),
-    ).toHaveLength(1),
-  );
-  expect(
-    calls.mock.calls.filter(([request]) => request.method === "report.send"),
-  ).toHaveLength(1);
+  expect(asked(calls)).toEqual([
+    { method: "report.prepare", log: true },
+    { method: "report.send", previewId, consent: true },
+  ]);
+});
+
+it("says what goes out and that the written text does not", async () => {
+  await fill();
+  fireEvent.click(button(ui.review));
+  await screen.findByRole("checkbox", { name: reportText.consent });
+  const panel = screen.getByRole("region", { name: ui.all }).textContent;
+  for (const part of [ui.staysHere, ui.kind, ui.bug, ui.where, ui.version])
+    expect(panel).toContain(part);
+  // El relleno que exige el servidor no se enseña como si fuera del tester.
+  expect(panel).not.toContain("Informe estructurado");
 });
 
 it("revokes the reviewed log when the text changes", async () => {
@@ -97,17 +92,45 @@ it("revokes the reviewed log when the text changes", async () => {
   await screen.findByRole("checkbox", { name: consent });
   fireEvent.change(box(ui.field), { target: { value: "Otra cosa" } });
   expect(screen.queryByRole("checkbox", { name: consent })).toBeNull();
-  expect(document.querySelector(".h-pruebas-log")).toBeNull();
+  expect(log()).toBeNull();
 });
 
-it("retries Busy without losing the selection", async () => {
-  window.history.replaceState(null, "", "/?escena=testing-tester-triage-busy");
+it.each([true, false])(
+  "asks again when the log is switched after reviewing (starting with it: %s)",
+  async (first) => {
+    await fill();
+    if (first) attach();
+    fireEvent.click(button(ui.review));
+    fireEvent.click(await screen.findByRole("checkbox"));
+    expect(reports.consent).toBe(true);
+    attach();
+    expect(reports.consent).toBe(false);
+    expect(reports.preview).toBeUndefined();
+    fireEvent.click(button(ui.review));
+    const again = await screen.findByRole("checkbox");
+    expect(again.getAttribute("aria-checked")).toBe("false");
+    expect(log() !== null).toBe(!first);
+  },
+);
+
+it("drops a review that arrives after switching the log", async () => {
   await fill();
-  const calls = vi.spyOn(Client.prototype, "request");
-  attach();
+  const original = Client.prototype.request;
+  let deliver: (() => void) | undefined;
+  vi.spyOn(Client.prototype, "request").mockImplementation(function (
+    this: Client,
+    request,
+  ) {
+    const reply = original.call(this, request);
+    if (request.method !== "report.prepare") return reply;
+    return new Promise((resolve) => {
+      deliver = () => resolve(reply);
+    });
+  });
   fireEvent.click(button(ui.review));
-  await waitFor(() =>
-    expect(document.querySelector(".h-pruebas-log")).toBeTruthy(),
-  );
-  expect(prepares(calls)).toEqual([attached, attached]);
+  await waitFor(() => expect(deliver).toBeDefined());
+  attach();
+  await act(async () => deliver?.());
+  await waitFor(() => expect(reports.busy).toBe(false));
+  expect(reports.preview).toBeUndefined();
 });

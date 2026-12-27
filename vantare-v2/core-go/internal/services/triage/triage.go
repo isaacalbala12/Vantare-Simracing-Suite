@@ -1,5 +1,6 @@
-// Package triage prepara en local el paquete consentido y lo envía tal cual. El
-// modelo nunca se ejecuta en el PC del tester.
+// Package triage recoge en local el registro que acompaña a un informe. No envía
+// nada: el paquete viaja dentro del informe. El modelo nunca se ejecuta en el PC
+// del tester.
 package triage
 
 import (
@@ -13,16 +14,14 @@ import (
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/jsonx"
 	"vantare/core/internal/services"
-	"vantare/core/internal/services/bridge"
-	"vantare/core/internal/services/participation"
 	"vantare/core/internal/services/reportv2"
 )
 
 const (
-	localTextLabel = "[contenido retirado por privacidad]"
-	logWindow      = 1800
-	logLimit       = 2000
-	previewTTL     = 1800
+	// LocalText ocupa el título y el cuerpo que exige el servidor.
+	LocalText = "[contenido retirado por privacidad]"
+	logWindow = 1800
+	logLimit  = 2000
 )
 
 type entry struct {
@@ -35,18 +34,17 @@ type line struct {
 	operation string
 }
 
-type prepared struct {
-	account string
-	until   uint64
-	preview ipc.TriagePreview
+// Triage guarda 30 minutos de resultados propios.
+type Triage struct {
+	logs    []line
+	observe func(system bool) (observed, error)
 }
 
-// Triage guarda la última vista previa y 30 minutos de resultados propios.
-type Triage struct {
-	prepared *prepared
-	logs     []line
-	observe  func(system bool) (observed, error)
-}
+// Body arma el envío que llevaría el paquete, para medirlo.
+type Body func(*ipc.TriagePacket) (ipc.ReportV2, error)
+
+// ReportItems es lo que acompaña a un informe con «Adjuntar el registro».
+var ReportItems = []ipc.TriageItem{ipc.TriageItemSystem, ipc.TriageItemSession, ipc.TriageItemAppLog}
 
 // Input es lo que escribe y consiente el tester.
 type Input struct {
@@ -55,8 +53,8 @@ type Input struct {
 	Consent     bool
 }
 
-// Cancel olvida vista previa y registro.
-func (t *Triage) Cancel() { t.prepared, t.logs = nil, nil }
+// Cancel olvida el registro.
+func (t *Triage) Cancel() { t.logs = nil }
 
 // Record anota el resultado de una operación de servicios.
 func (t *Triage) Record(now uint64, failed bool, operation string) {
@@ -121,18 +119,36 @@ type appLog struct {
 	RelativeMs uint64 `json:"relative_ms"`
 }
 
-// Prepare observa el PC y arma el paquete exacto que se enviaría.
-func (t *Triage) Prepare(account, channel string, input Input, now uint64) (ipc.TriagePreview, error) {
+// Prepare enseña el registro que se adjuntaría, sin preparar ningún envío.
+func (t *Triage) Prepare(channel string, input Input, now uint64) (ipc.TriagePreview, error) {
 	var none ipc.TriagePreview
-	t.prepared = nil
-	if !input.Consent || channel != "testers" && channel != "nightly" {
+	if !input.Consent {
 		return none, services.ErrDenied
 	}
 	if utf8.RuneCountInString(input.Title) > 120 || utf8.RuneCountInString(input.Body) > 1000 ||
 		strings.ContainsRune(input.Title, 0) || strings.ContainsRune(input.Body, 0) {
 		return none, services.ErrProtocol
 	}
-	selected := func(item ipc.TriageItem) bool { return slices.Contains(input.Selection.Items, item) }
+	packet, err := t.Collect(channel, input.Selection.Items, now, func(p *ipc.TriagePacket) (ipc.ReportV2, error) {
+		return Envelope(p, channel, nil)
+	})
+	if err != nil {
+		return none, err
+	}
+	id, err := services.RandomID()
+	if err != nil {
+		return none, err
+	}
+	return ipc.TriagePreview{ID: id, Channel: channel, Packet: packet}, nil
+}
+
+// Collect observa el PC y arma el paquete exacto, recortado para que quepa en body.
+func (t *Triage) Collect(channel string, items []ipc.TriageItem, now uint64, body Body) (ipc.TriagePacket, error) {
+	var none ipc.TriagePacket
+	if channel != "testers" && channel != "nightly" {
+		return none, services.ErrDenied
+	}
+	selected := func(item ipc.TriageItem) bool { return slices.Contains(items, item) }
 	observe := t.observe
 	if observe == nil {
 		observe = capture
@@ -186,7 +202,6 @@ func (t *Triage) Prepare(account, channel string, input Input, now uint64) (ipc.
 	if seen.GameVersion != nil {
 		gameVersion = Version(*seen.GameVersion)
 	}
-	items := input.Selection.Items
 	if items == nil {
 		items = []ipc.TriageItem{}
 	}
@@ -201,57 +216,24 @@ func (t *Triage) Prepare(account, channel string, input Input, now uint64) (ipc.
 	packet := ipc.TriagePacket{
 		ID: id[:8] + "-" + id[8:12] + "-4" + id[13:16] + "-" + strconv.FormatUint(variant&3|8, 16) + id[17:20] + "-" + id[20:32],
 		// SQL exige texto, pero la prosa del tester se queda en el equipo.
-		Title: localTextLabel, Body: localTextLabel, Context: context, Attachments: attachments,
+		Title: LocalText, Body: LocalText, Context: context, Attachments: attachments,
 	}
-	if err := fitHTTPBudget(&packet, channel); err != nil {
-		return none, err
-	}
-	previewID, err := services.RandomID()
-	if err != nil {
-		return none, err
-	}
-	preview := ipc.TriagePreview{ID: previewID, Channel: channel, Packet: packet}
-	t.prepared = &prepared{account, now + previewTTL, preview}
-	return preview, nil
+	return packet, fitHTTPBudget(&packet, body)
 }
 
-// Send envía exactamente lo consentido; ante una respuesta incierta lo conserva.
-func (t *Triage) Send(request *bridge.Request, channel, id string, now uint64) (ipc.Participation, error) {
-	var none ipc.Participation
-	p := t.prepared
-	if p == nil || p.preview.ID != id || p.account != request.AccountID() || p.preview.Channel != channel || now >= p.until {
-		return none, services.ErrConflict
-	}
-	body, err := report(&p.preview.Packet, channel)
-	if err != nil {
-		return none, err
-	}
-	response, err := request.Post("functions/v1/testing-report-submit", body)
-	if err != nil {
-		return none, err
-	}
-	if err := response.Success(); err != nil {
-		return none, err
-	}
-	data, err := participation.Execute(request, channel, ipc.ServicesCommand{Command: ipc.ServicesCommandTestingRefresh})
-	if err != nil {
-		return none, err
-	}
-	t.prepared = nil
-	return data, nil
-}
-
-func report(packet *ipc.TriagePacket, channel string) (ipc.ReportV2, error) {
+// Envelope es el único sobre con registro; report son los datos del informe. El
+// registro cambia en cada recogida, así que la clave sale de su paquete.
+func Envelope(packet *ipc.TriagePacket, channel string, report any) (ipc.ReportV2, error) {
 	return reportv2.Build(packet.ID, channel, packet.Title, packet.Body, reportv2.KeyFromID(packet.ID),
-		json.RawMessage(packet.Context), packet.Attachments)
+		json.RawMessage(packet.Context), packet.Attachments, report)
 }
 
 // fitHTTPBudget recorta los adjuntos por delante hasta que la RPC completa, con
 // su escapado, cabe en el límite antes de pedir consentimiento.
-func fitHTTPBudget(packet *ipc.TriagePacket, channel string) error {
+func fitHTTPBudget(packet *ipc.TriagePacket, build Body) error {
 	var failure error
 	fits := func() bool {
-		body, err := report(packet, channel)
+		body, err := build(packet)
 		if err != nil {
 			failure = err
 			return false

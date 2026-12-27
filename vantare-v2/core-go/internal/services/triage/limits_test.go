@@ -4,22 +4,19 @@ import (
 	"strings"
 	"testing"
 
-	"vantare/core/internal/ipc"
 	"vantare/core/internal/services"
-	"vantare/core/internal/services/bridge"
 	. "vantare/core/internal/services/servicestest"
-	"vantare/core/internal/services/servicestest/fixture"
 )
 
 func TestTesterTextAndLocalLogAreBounded(t *testing.T) {
 	triage := Triage{observe: seen}
-	_, err := triage.Prepare("a", "testers", Input{Consent: true, Title: strings.Repeat("ñ", 120), Body: strings.Repeat("ñ", 1000)}, 100)
+	_, err := triage.Prepare("testers", Input{Consent: true, Title: strings.Repeat("ñ", 120), Body: strings.Repeat("ñ", 1000)}, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, in := range []Input{{Body: strings.Repeat("a", 1001)}, {Title: "a\x00"}, {Body: "\x00"}} {
 		in.Consent = true
-		_, err := triage.Prepare("a", "testers", in, 100)
+		_, err := triage.Prepare("testers", in, 100)
 		IsErr(t, err, services.ErrProtocol)
 	}
 	for range logLimit + 1 {
@@ -57,27 +54,5 @@ func TestObservationIsAClosedSmallShape(t *testing.T) {
 	clean := System(map[string]any{"os": map[string]any{"name": "Ada OS", "build": "ada-pc"}})["os"].(map[string]any)
 	if clean["name"] != other || clean["build"] != other {
 		t.Fatal(clean)
-	}
-}
-
-func TestAPreviewOnlyServesItsAccount(t *testing.T) {
-	const account = `{"version":1,"account_id":"15350000-0000-0000-0000-000000000002","data_access_token":"data-fixture","expires_at":160}`
-	s := Start(t, Reply{200, account})
-	a, h := fixture.Account(t, s), HTTP(t)
-	authorize, _ := services.ParseURL(s.URL("functions/v1/native-account-authorize"))
-	cfg := &bridge.Config{Authorize: authorize, Supabase: s.Base, AnonKey: "public-fixture"}
-	session, err := cfg.Open(h, a, 100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	triage := Triage{observe: seen}
-	preview, err := triage.Prepare("otra-cuenta", "testers", Input{Consent: true, Selection: ipc.TriageSelection{}}, 100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = triage.Send(session.Request(h, cfg, a, 100), "testers", preview.ID, 100)
-	IsErr(t, err, services.ErrConflict)
-	if len(s.Requests()) != 1 {
-		t.Fatal("nada enviado")
 	}
 }

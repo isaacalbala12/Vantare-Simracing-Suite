@@ -11,12 +11,6 @@ pub enum Request {
         selection: crate::triage::TriageSelection,
         consent: bool,
     },
-    #[serde(rename = "triage.send")]
-    TriageSend {
-        #[serde(rename = "previewId")]
-        preview_id: String,
-        consent: bool,
-    },
 }
 #[cfg_attr(any(test, feature = "bindings"), derive(TS))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,8 +18,6 @@ pub enum Request {
 pub enum Reply {
     #[serde(rename = "triage.prepare")]
     TriagePrepare { value: crate::triage::TriagePreview },
-    #[serde(rename = "triage.send")]
-    TriageSend { value: crate::testing::TestingView },
 }
 #[cfg(any(test, feature = "bindings"))]
 pub(crate) mod bindings;

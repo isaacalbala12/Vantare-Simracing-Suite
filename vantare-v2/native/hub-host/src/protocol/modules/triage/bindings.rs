@@ -37,7 +37,7 @@ pub(crate) fn typescript() -> String {
     }
     text
 }
-pub(crate) fn corpus() -> serde_json::Value {
+fn sample() -> crate::triage::TriagePreview {
     let preview = vantare_ipc::services_protocol::triage_document::Preview {
         id: "a".repeat(64),
         channel: "nightly".into(),
@@ -49,32 +49,23 @@ pub(crate) fn corpus() -> serde_json::Value {
             attachments: vec![],
         },
     };
-    let host: Vec<_> = [
-        Reply::TriagePrepare {
-            value: crate::triage::view(&preview).expect("safe triage corpus"),
+    crate::triage::view(&preview).expect("safe triage corpus")
+}
+/// Ejemplo del registro que viaja dentro de un informe.
+pub(crate) fn log() -> String {
+    sample().payload
+}
+pub(crate) fn corpus() -> serde_json::Value {
+    let host: Vec<_> = [Reply::TriagePrepare { value: sample() }]
+        .into_iter()
+        .map(sample_response)
+        .collect();
+    let ui: Vec<_> = [Request::TriagePrepare {
+        selection: crate::triage::TriageSelection {
+            items: crate::triage::TriageItem::ALL.to_vec(),
         },
-        Reply::TriageSend {
-            value: crate::testing::TestingView {
-                reports: vec![],
-                questionnaires: vec![],
-            },
-        },
-    ]
-    .into_iter()
-    .map(sample_response)
-    .collect();
-    let ui: Vec<_> = [
-        Request::TriagePrepare {
-            selection: crate::triage::TriageSelection {
-                items: crate::triage::TriageItem::ALL.to_vec(),
-            },
-            consent: true,
-        },
-        Request::TriageSend {
-            preview_id: "a".repeat(64),
-            consent: true,
-        },
-    ]
+        consent: true,
+    }]
     .into_iter()
     .map(|request| UiToHost::Request { id: 1, request })
     .collect();

@@ -39,10 +39,14 @@ func (n *notes) previous(owner string, id string) *string {
 type Module struct {
 	notes  notes
 	legacy legacy
+	log    LogView
 }
 
+// LogView valida el registro de una vista previa y lo escribe para la pantalla.
+type LogView func(*ipc.TriagePreview) (string, error)
+
 // New crea el módulo sobre la carpeta de datos del Hub.
-func New(data string) *Module { return &Module{legacy: newLegacy(data)} }
+func New(data string, log LogView) *Module { return &Module{legacy: newLegacy(data), log: log} }
 
 func (*Module) Methods() []string {
 	return []string{"testing.answer", "testing.contribute", "testing.credit", "testing.noticeRead", "testing.refresh",
@@ -95,7 +99,7 @@ func (m *Module) remote(method string, command ipc.ServicesCommand) *module.Remo
 			}
 			return m.remote(method, command), nil
 		}
-		payload, err := complete(method, reply)
+		payload, err := m.complete(method, reply)
 		if err != nil {
 			return nil, err
 		}

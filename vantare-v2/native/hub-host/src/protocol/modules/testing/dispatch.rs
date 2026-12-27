@@ -8,7 +8,7 @@ impl Session {
             | Request::TestingNoticeRead { .. }
             | Request::ReportCapture { .. }
             | Request::ReportRemoveScreenshot { .. }
-            | Request::ReportPrepare {}
+            | Request::ReportPrepare { .. }
             | Request::ReportRetryPrepare {}
             | Request::ReportSend { .. }
             | Request::TestingRefresh {}

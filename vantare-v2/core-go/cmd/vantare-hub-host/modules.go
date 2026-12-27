@@ -100,7 +100,7 @@ func assemble(args hubhost.Args, directory, channel string, confirm hubhost.Conf
 		shortcuts.Module{Files: files, Path: env.Launcher},
 		strategy.New(files, env.DataDir),
 		editor,
-		testing.New(env.DataDir),
+		testing.New(env.DataDir, triage.View),
 		transport.Module{},
 		triage.Module{},
 		updates.New(services.Version, channel),

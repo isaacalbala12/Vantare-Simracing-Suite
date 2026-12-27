@@ -67,12 +67,12 @@ func TestConsentIsForThatPreviewThatAccountAndThatReport(t *testing.T) {
 	_, _, err = r.Send(q, prepare(t, r, q, d).ID, store)
 	IsErr(t, err, services.ErrUncertain)
 	r.attempt.AccountID = "15350000-0000-0000-0000-000000000009"
-	_, err = r.Prepare(q, d, env, nil)
+	_, err = r.Prepare(q, d, env, nil, nil)
 	IsErr(t, err, services.ErrAuthentication)
 	// Lo confirmado no se vuelve a enviar.
 	r.attempt.AccountID = accountID
 	r.attempt.Phase = phase{confirmed, &ipc.ReportReceipt{}}
-	_, err = r.Prepare(q, d, env, nil)
+	_, err = r.Prepare(q, d, env, nil, nil)
 	IsErr(t, err, services.ErrConflict)
 	if len(s.Requests()) != 2 {
 		t.Fatal("un solo envío", len(s.Requests()))

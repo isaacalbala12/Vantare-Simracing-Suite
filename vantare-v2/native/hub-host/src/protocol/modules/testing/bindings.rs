@@ -63,7 +63,8 @@ pub(crate) fn testing_request_samples() -> Vec<Request> {
             consent: true,
         },
         Request::ReportRetryPrepare {},
-        Request::ReportPrepare {},
+        Request::ReportPrepare { log: false },
+        Request::ReportPrepare { log: true },
         Request::ReportRemoveScreenshot {
             id: "a".repeat(64),
             fields: crate::testing::ReportFields {
@@ -141,6 +142,8 @@ pub(crate) fn testing_reply_samples() -> Vec<Reply> {
                 channel: "nightly".into(),
                 retry: false,
                 screenshots: vec![],
+                kind: "bug".into(),
+                log: Some(crate::protocol::modules::triage::bindings::log()),
             },
         },
         Reply::ReportPrepare {
@@ -156,6 +159,8 @@ pub(crate) fn testing_reply_samples() -> Vec<Reply> {
                 channel: "nightly".into(),
                 retry: false,
                 screenshots: vec![],
+                kind: String::new(),
+                log: None,
             },
         },
         Reply::ReportRemoveScreenshot {

@@ -9,7 +9,7 @@ import {
 import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 import { loadPolarProductMap } from "../_shared/mapping.ts";
 import { errorResponse, jsonResponse } from "../_shared/responses.ts";
-import { isManualPurchase } from "../_shared/unclaimed-purchases.ts";
+import { isUnclaimedPurchase } from "../_shared/unclaimed-purchases.ts";
 import { createPolarReader } from "./polar-reader.ts";
 import { runUnclaimedRefundMails } from "./unclaimed-refund-mail.ts";
 import { runUnclaimedRefunds } from "./unclaimed-refunds.ts";
@@ -152,9 +152,9 @@ export async function handleReconciliation(req: Request): Promise<Response> {
         environment,
         supabase: admin,
         observeCheckoutOrder: async (order) => {
-          // El procesador ya apunta y avisa estas compras; aquí darían un
-          // segundo correo y entrarían en la cola de devolución automática.
-          if (await isManualPurchase(admin, environment, order)) return;
+          // El procesador ya las apunta y tienen su propia devolución; aquí
+          // darían un segundo aviso.
+          if (await isUnclaimedPurchase(admin, environment, order)) return;
           await compensationStore.observe(order, map.map);
         },
         resolveCheckoutOrder: (order, result) =>

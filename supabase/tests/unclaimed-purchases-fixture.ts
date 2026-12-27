@@ -1,5 +1,6 @@
 // Lo común a los recorridos de compras sin cuenta (#1506): PostgreSQL local por
 // psql, un cliente de Supabase mínimo y las compras tal como las da Polar.
+import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { loadPolarProductMap } from "../functions/_shared/mapping.ts";
 import {
@@ -11,6 +12,10 @@ import {
   reconcilePage,
   type Resource,
 } from "../functions/billing-reconcile/worker.ts";
+import { createPolarRefundClient } from "../functions/billing-reconcile/checkout-compensation.ts";
+import { createPolarReader } from "../functions/billing-reconcile/polar-reader.ts";
+import { runUnclaimedRefundMails } from "../functions/billing-reconcile/unclaimed-refund-mail.ts";
+import { runUnclaimedRefunds } from "../functions/billing-reconcile/unclaimed-refunds.ts";
 import { processPolarWebhookEvent } from "../functions/billing-webhook/process.ts";
 
 export type Json = Record<string, unknown>;
@@ -319,3 +324,189 @@ export const access = (id: string) =>
  from public.billing_effective_access_grants where user_id='${id}' and environment='sandbox'
   and status='active' and (valid_until is null or valid_until>now())`,
   );
+
+// ---- Devolución ----------------------------------------------------------
+/** Polar en memoria con lo que usa este circuito. */
+export class Polar {
+  /** Órdenes que cambian algo, en su orden. */
+  writes: string[] = [];
+  calls = 0;
+  before: (method: string, path: string) => void | Promise<void> = () => {};
+  after: (method: string, path: string) => void | Promise<void> = () => {};
+  constructor(readonly stores: Store[]) {}
+  fetch = (async (input: string | URL, init: RequestInit = {}) => {
+    const url = new URL(String(input));
+    assertEquals(url.origin, "https://sandbox-api.polar.sh");
+    const method = init.method ?? "GET";
+    const path = url.pathname.replace("/v1", "");
+    this.calls++;
+    await this.before(method, path);
+    const response = this.answer(method, path, url, init);
+    await this.after(method, path);
+    return response;
+  }) as typeof fetch;
+
+  private answer(
+    method: string,
+    path: string,
+    url: URL,
+    init: RequestInit,
+  ): Response {
+    const all = (key: "orders" | "refunds" | "disputes") =>
+      this.stores.flatMap((store) => store[key]);
+    const page = (items: Json[]) =>
+      Response.json({ items, pagination: { max_page: 1 } });
+    const id = path.split("/")[2];
+    if (path.startsWith("/subscriptions/")) {
+      const sub = this.stores.map((s) => s.subscription).find((s) =>
+        s?.id === id
+      );
+      if (!sub) return new Response("{}", { status: 404 });
+      if (method === "DELETE") {
+        this.writes.push("cancelar");
+        Object.assign(sub, { status: "canceled", modified_at: at(0) });
+      }
+      return Response.json(sub);
+    }
+    if (path === "/refunds/" && method === "POST") {
+      const body = JSON.parse(String(init.body));
+      const store = this.stores.find((s) =>
+        s.orders.some((order) => order.id === body.order_id)
+      )!;
+      const order = store.orders.find((row) => row.id === body.order_id)!;
+      // Se apunta lo pedido, aunque Polar lo rechace.
+      this.writes.push(`devolver ${body.amount}`);
+      // Como Polar: se pide el neto y él devuelve también el impuesto.
+      if (
+        body.amount > Number(order.net_amount) - Number(order.refunded_amount)
+      ) {
+        return new Response("{}", { status: 422 });
+      }
+      assertEquals(body.metadata.vantare_reason, "purchase_without_account");
+      return Response.json(store.refund(order, body.amount, 0), {
+        status: 201,
+      });
+    }
+    if (path === "/refunds/") {
+      return page(
+        all("refunds").filter((r) =>
+          r.order_id === url.searchParams.get("order_id")
+        ),
+      );
+    }
+    if (path === "/disputes/") return page(all("disputes"));
+    if (path === "/orders/") {
+      return page(
+        all("orders").filter((o) =>
+          o.customer_id === url.searchParams.get("customer_id")
+        ),
+      );
+    }
+    const order = all("orders").find((row) => row.id === id);
+    return order ? Response.json(order) : new Response("{}", { status: 404 });
+  }
+}
+
+/** Brevo en memoria: recuerda las claves, como el de verdad durante 30 minutos. */
+export class Brevo {
+  sent: { to: string; subject: string; text: string }[] = [];
+  requests = 0;
+  keys = new Set<string>();
+  before: () => void = () => {};
+  after: () => void = () => {};
+  fetch =
+    ((input: string | URL, init: RequestInit = {}) =>
+      Promise.resolve().then(() => {
+        assertEquals(String(input), "https://api.brevo.com/v3/smtp/email");
+        const body = JSON.parse(String(init.body));
+        this.requests++;
+        this.before();
+        const key = body.headers.idempotencyKey;
+        if (this.keys.has(key)) {
+          return Response.json({ code: "duplicate_parameter" }, {
+            status: 400,
+          });
+        }
+        this.keys.add(key);
+        this.sent.push({
+          to: body.to[0].email,
+          subject: body.subject,
+          text: body.textContent,
+        });
+        this.after();
+        return Response.json({ messageId: "fixture" }, { status: 201 });
+      })) as typeof fetch;
+}
+const mailConfig = { apiKey: "fixture", sender: "hola@example.invalid" };
+
+export const lap = async (
+  polar: Polar,
+  supabase = database(),
+  brevo = new Brevo(),
+  config: { apiKey?: string; sender?: string } = mailConfig,
+) => {
+  const deps = {
+    supabase,
+    reader: createPolarReader("sandbox", "fixture", polar.fetch),
+    polar: createPolarRefundClient("sandbox", "fixture", polar.fetch),
+    map,
+  };
+  await runUnclaimedRefunds(deps);
+  await runUnclaimedRefundMails(
+    deps,
+    { apiKey: config.apiKey, sender: config.sender },
+    brevo.fetch,
+  );
+};
+/** El reloj de los reintentos, sin esperar de verdad. */
+export const due = () =>
+  psql(`update private.billing_unclaimed_refunds set next_attempt_at=now(),
+ lease_until=case when lease_until is null then null else now() end where state='refunding';
+update private.billing_unclaimed_mails set next_attempt_at=now(),
+ lease_until=case when lease_until is null then null else now() end where state='pending'`);
+export const laps = async (
+  polar: Polar,
+  count: number,
+  brevo = new Brevo(),
+) => {
+  for (let i = 0; i < count; i++) {
+    await lap(polar, database(), brevo);
+    await due();
+  }
+};
+export const policy = (enabled: boolean, cutoff: string | null) =>
+  psql(`update private.billing_unclaimed_refund_policy set enabled=${enabled},
+ cutoff_at=${cutoff ? `'${cutoff}'` : "null"} where environment='sandbox'`);
+export const state = (store: Store) =>
+  psql(
+    `select coalesce(max(state),'nada') from private.billing_unclaimed_refunds
+ where purchase_id='${store.purchaseId}'`,
+  );
+export const notices = (store: Store, code: string) =>
+  psql(
+    `select count(*) from private.billing_owner_notices where correlation_hash=
+ encode(sha256(convert_to('${store.purchaseId}:${code}','UTF8')),'hex')`,
+  );
+/** Cada prueba empieza sin compras ajenas en la cola. */
+export const reset = async (
+  enabled = true,
+  cutoff: string | null = at(-10),
+) => {
+  await psql(`delete from private.billing_unclaimed_mails;
+delete from private.billing_unclaimed_refunds;
+delete from private.billing_unclaimed_purchases;`);
+  await policy(enabled, cutoff);
+};
+export async function monthly(): Promise<Store> {
+  const store = new Store().subscribe();
+  store.order();
+  await webhook("subscription.active", store.subscription!);
+  await webhook("order.paid", store.orders[0]);
+  return store;
+}
+export const dump = () =>
+  psql(`select jsonb_build_array(
+ (select jsonb_agg(to_jsonb(u) order by u.resource_id) from private.billing_unclaimed_purchases u),
+ (select count(*) from private.billing_unclaimed_refunds),
+ (select count(*) from private.billing_owner_notices),
+ (select count(*) from private.billing_checkout_compensations))`);

@@ -10,7 +10,7 @@ import socket
 import subprocess
 import tempfile
 
-from commercial_unclaimed_purchases import STEMS, assert_only_new, catalog, run_unclaimed_purchases
+from commercial_unclaimed_purchases import STEMS, assert_only_new, assert_only_unclaimed, catalog, run_unclaimed_purchases
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--pg-bin', required=True)
@@ -79,25 +79,36 @@ with tempfile.TemporaryDirectory(prefix='vantare-1506-') as tmp:
             up = ROOT / 'supabase/migrations' / (stem + '.sql')
             before = catalog(run, conn)
             run('psql', *conn, '-f', up)
-            print(stem, 'solo objetos nuevos:', len(assert_only_new(before, catalog(run, conn))), flush=True)
+            # La última cambia objetos, pero solo de este circuito.
+            check = assert_only_unclaimed if stem == STEMS[-1] else assert_only_new
+            print(stem, 'objetos:', len(check(before, catalog(run, conn))), flush=True)
             run('psql', *conn, '-f', down[stem])
             assert catalog(run, conn) == before, 'la vuelta atrás no deja la base como estaba'
             run('psql', *conn, '-f', up)
             print('vuelta atrás exacta y reaplicada', flush=True)
-        run_unclaimed_purchases(BIN, conn, ENV, run, OUT)
-        if args.deno_bin:
-            result = subprocess.run([args.deno_bin, 'test', '--frozen', '--allow-read', '--allow-env',
-                '--allow-run=' + str(BIN / 'psql.exe' if os.name == 'nt' else BIN / 'psql'),
-                '--config', str(ROOT / 'supabase/tests/license-e2e-deno.json'),
-                *(str(ROOT / 'supabase/tests' / name) for name in
-                  ('unclaimed-purchases-e2e.ts', 'unclaimed-refunds-e2e.ts'))],
-                env={**ENV, 'UNCLAIMED_PSQL': str(BIN / ('psql.exe' if os.name == 'nt' else 'psql')),
-                     'UNCLAIMED_PORT': str(port), 'NO_COLOR': '1'},
-                capture_output=True, text=True, encoding='utf-8', errors='replace')
-            (OUT / 'e2e.log').write_text(result.stdout + result.stderr, encoding='utf-8')
-            print(result.stdout[-6000:], result.stderr[-3000:], flush=True)
-            if result.returncode:
-                raise SystemExit(1)
+        # Cada recorrido, en su copia de la base, a la vez que las comprobaciones.
+        journeys = []
+        for name in ('purchases', 'refunds', 'mails') if args.deno_bin else ():
+            run('psql', *conn, '-d', 'template1', '-c', f'create database e2e_{name} template postgres')
+            run('psql', *conn, '-d', 'template1', '-c', f"alter database e2e_{name} set timezone='UTC'")
+        for name in ('purchases', 'refunds', 'mails') if args.deno_bin else ():
+            log = OUT / f'e2e-{name}.log'
+            with log.open('wb') as output:
+                journeys.append((log, subprocess.Popen([args.deno_bin, 'test', '--frozen', '--allow-read', '--allow-env',
+                    '--allow-run=' + str(BIN / 'psql.exe' if os.name == 'nt' else BIN / 'psql'),
+                    '--config', str(ROOT / 'supabase/tests/license-e2e-deno.json'),
+                    str(ROOT / f'supabase/tests/unclaimed-{name}-e2e.ts')],
+                    env={**ENV, 'UNCLAIMED_PSQL': str(BIN / ('psql.exe' if os.name == 'nt' else 'psql')),
+                         'UNCLAIMED_PORT': str(port), 'UNCLAIMED_DB': f'e2e_{name}', 'NO_COLOR': '1'},
+                    stdout=output, stderr=subprocess.STDOUT)))
+        try:
+            run_unclaimed_purchases(BIN, conn, ENV, run, OUT)
+        finally:
+            codes = [process.wait() for _, process in journeys]
+        for log, _ in journeys:
+            print(log.read_text(encoding='utf-8', errors='replace')[-6000:], flush=True)
+        if any(codes):
+            raise SystemExit(1)
         # Con compras apuntadas, la vuelta atrás conserva el rastro.
         for stem in reversed(STEMS):
             run('psql', *conn, '-f', down[stem])

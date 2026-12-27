@@ -488,7 +488,7 @@ function unsafeLedgerOutcome(
   return `order_refund_ledger_${outcome}`;
 }
 
-export function validFoundersPrice(
+function validFoundersPrice(
   data: Record<string, unknown>,
   config: CheckoutKeyConfig,
 ): boolean {

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import type { Browser, Page } from "playwright-core";
 import { analysisQaNow } from "../src/mock/analysis-scenes";
-import { openRoadmap } from "./nav.ts";
 import { until } from "./wait-for";
 
 /**
@@ -241,16 +240,10 @@ const PANTALLAS = [
     nav: "studio",
   },
   { pantalla: "Launcher", escena: "visual-dark:inicio-base", nav: "launcher" },
-  { pantalla: "Roadmap", escena: "visual-dark:roadmap-base", nav: "home" },
   {
     pantalla: "Calendario",
     escena: "visual-dark:calendar-reference",
     nav: "calendar",
-  },
-  {
-    pantalla: "Testing",
-    escena: "visual-dark:testing-reference",
-    nav: "home",
   },
   { pantalla: "Análisis", escena: "analysis-qa-lost-part" },
 ] as const;
@@ -278,9 +271,6 @@ async function otrasPantallas(browser: Browser, base: string) {
           await page
             .locator(`button[data-nav=${item.nav}][aria-current=page]`)
             .waitFor();
-          if (item.pantalla === "Roadmap") await openRoadmap(page);
-          if (item.pantalla === "Testing")
-            await page.locator('[data-menu="testing"]').click();
         }
         // La escena arranca en Ajustes: sus pestañas se van al montar la otra.
         // Análisis llega solo: esperar su pestaña, no la ausencia de las otras,

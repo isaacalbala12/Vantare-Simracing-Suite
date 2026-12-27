@@ -1,117 +1,112 @@
 // @vitest-environment jsdom
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   type CoreStatus,
   type Reply,
   reportFieldLimits,
 } from "../src/contract/generated/contract";
-import { AccountProvider } from "../src/renderer/app/AccountState";
-import { coreKey, HostProvider } from "../src/renderer/app/Host";
+import { coreKey } from "../src/renderer/app/Host";
 import { Client, HostFailure } from "../src/renderer/bridge/client";
 import { reportText as text } from "../src/renderer/i18n/testing-report";
+import { testingText } from "../src/renderer/screens/testing/es";
+import { pruebasText as ui } from "../src/renderer/screens/testing/pruebas.es";
 import {
-  ReportsProvider,
-  useReports,
-} from "../src/renderer/screens/testing/ReportsState";
-import { Reports } from "../src/renderer/screens/testing/Testing";
-import { ToastProvider } from "../src/renderer/ui/Layers";
+  box,
+  button,
+  cache,
+  mount,
+  reports,
+  setup,
+  teardown,
+  tree,
+} from "./pruebas-harness";
 
 // El envío está apagado (#3024); aquí se prueba la pantalla con él encendido.
 vi.mock("../src/renderer/screens/testing/report-sending", () => ({
   reportSendingAvailable: true,
 }));
 
-let cache: QueryClient;
-let reports: ReturnType<typeof useReports>;
-function DraftReady() {
-  reports = useReports();
-  return (
-    <output data-testid="draft-state">
-      {useReports().loaded ? "loaded" : "pending"}
-    </output>
-  );
-}
+beforeEach(() => setup("testing-tester-reports"));
+afterEach(teardown);
 
-beforeEach(async () => {
-  await import("../src/mock/host");
-  vi.stubGlobal("matchMedia", () => ({
-    matches: false,
-    addEventListener() {},
-    removeEventListener() {},
-  }));
-  window.history.replaceState(null, "", "/?escena=testing-tester-reports");
-  cache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-});
-afterEach(() => {
-  cleanup();
-  cache.clear();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-  window.history.replaceState(null, "", "/");
-});
-function renderReport() {
-  render(
-    <QueryClientProvider client={cache}>
-      <HostProvider>
-        <ToastProvider>
-          <AccountProvider>
-            <ReportsProvider>
-              <DraftReady />
-              <Reports view="compose" />
-            </ReportsProvider>
-          </AccountProvider>
-        </ToastProvider>
-      </HostProvider>
-    </QueryClientProvider>,
-  );
-}
-async function mount() {
-  renderReport();
-  await waitFor(() =>
-    expect(screen.getByTestId("draft-state").textContent).toBe("loaded"),
-  );
-}
-
+/** Escribe y elige sitio; el título y «qué esperabas» salen solos. */
 function edit() {
-  for (const [label, value] of [
-    [text.action, "Nota privada del piloto"],
-    [text.observed, "Se quedó vacío"],
-    [text.expected, "Ver el panel"],
-  ])
-    fireEvent.change(screen.getByRole("textbox", { name: label }), {
-      target: { value },
-    });
+  fireEvent.change(box(ui.field), { target: { value: "Se quedó vacío" } });
+  act(() => reports.edit({ module: "hub" }));
 }
-async function save() {
-  fireEvent.click(screen.getByRole("button", { name: text.save }));
-  await waitFor(() =>
-    expect(
-      screen
-        .getByRole("button", { name: text.prepare })
-        .hasAttribute("disabled"),
-    ).toBe(false),
-  );
+const review = () => fireEvent.click(button(ui.review));
+const consent = () => screen.findByRole("checkbox", { name: text.consent });
+const noConsent = () =>
+  expect(screen.queryByRole("checkbox", { name: text.consent })).toBeNull();
+async function reviewed() {
+  review();
+  fireEvent.click(await consent());
 }
-it("shows the GPUI controls and keeps local edits available when the service disconnects", async () => {
+
+it("fills what the server asks for from the single box", async () => {
   await mount();
-  expect(screen.getByText(text.notes)).toBeTruthy();
-  expect(screen.getByText("Capturas · 0/3")).toBeTruthy();
+  edit();
+  expect(reports.fields).toMatchObject({
+    actionText: "Se quedó vacío",
+    observedText: "Se quedó vacío",
+    expectedText: ui.unsaid,
+  });
+  expect(screen.queryByRole("textbox", { name: ui.oldTitle })).toBeNull();
+  expect(screen.queryByRole("textbox", { name: ui.oldExpected })).toBeNull();
+});
+it("shows and keeps everything an older draft had written", async () => {
+  const fields = {
+    module: "hub",
+    actionText: "Abrí el Lanzador",
+    expectedText: "Ver SimHub",
+    observedText: "No salía",
+    contextText: "Tipo: Sugerencia\nDisco D",
+  };
+  const original = Client.prototype.request;
+  vi.spyOn(Client.prototype, "request").mockImplementation(async function (
+    this: Client,
+    request,
+  ): Promise<Reply> {
+    if (request.method !== "draft.load") return original.call(this, request);
+    return {
+      method: "draft.load",
+      value: {
+        legacy: "none",
+        fields,
+        exists: true,
+        revision: "a".repeat(32),
+        screenshots: [],
+        message: "",
+      },
+    };
+  });
+  await mount();
+  expect(box(ui.field).value).toBe("No salía");
+  expect(box(ui.oldTitle).value).toBe("Abrí el Lanzador");
+  expect(box(ui.oldExpected).value).toBe("Ver SimHub");
+  expect(box(ui.oldContext).value).toBe("Disco D");
+  fireEvent.change(box(ui.field), { target: { value: "Sigue sin salir" } });
+  expect(reports.fields).toEqual({
+    ...fields,
+    observedText: "Sigue sin salir",
+  });
+});
+it("asks for a sentence and a place before reviewing", async () => {
+  await mount();
+  const calls = vi.spyOn(Client.prototype, "request");
+  fireEvent.click(button(ui.send));
+  expect(screen.getByText(ui.writeFirst)).toBeTruthy();
+  fireEvent.change(box(ui.field), { target: { value: "Se quedó vacío" } });
+  fireEvent.click(button(ui.send));
+  expect(screen.getByText(ui.whereFirst)).toBeTruthy();
   expect(
-    screen.getByRole("button", { name: text.logs }).hasAttribute("disabled"),
-  ).toBe(true);
-  expect(
-    screen.getByRole("button", { name: text.send }).hasAttribute("disabled"),
-  ).toBe(true);
+    calls.mock.calls.some(([request]) => request.method === "report.prepare"),
+  ).toBe(false);
+});
+it("keeps local edits available when the service disconnects", async () => {
+  await mount();
   const calls = vi.spyOn(Client.prototype, "request");
   act(() =>
     cache.setQueryData(coreKey, {
@@ -119,43 +114,32 @@ it("shows the GPUI controls and keeps local edits available when the service dis
       services: "unavailable",
     }),
   );
-  fireEvent.change(screen.getByRole("textbox", { name: text.context }), {
-    target: { value: "Nota conservada" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: text.suggestion }));
-  expect(
-    (screen.getByRole("textbox", { name: text.context }) as HTMLTextAreaElement)
-      .value,
-  ).toBe("Tipo: Sugerencia\nNota conservada");
-  expect(
-    screen.getByRole("button", { name: text.save }).hasAttribute("disabled"),
-  ).toBe(true);
+  fireEvent.change(box(ui.field), { target: { value: "Nota conservada" } });
+  fireEvent.click(screen.getByRole("button", { name: ui.idea }));
+  expect(box(ui.field).value).toBe("Nota conservada");
+  expect(reports.fields.contextText).toBe("Tipo: Sugerencia\n");
+  expect(button(ui.saveDraft).disabled).toBe(true);
+  expect(button(ui.send).disabled).toBe(true);
+  expect(screen.getByText(ui.offline)).toBeTruthy();
   expect(calls).not.toHaveBeenCalled();
 });
 it("reviews the host preview, revokes consent on edits and sends only its id once", async () => {
   const calls = vi.spyOn(Client.prototype, "request");
   await mount();
   edit();
-  await save();
-  fireEvent.click(screen.getByRole("button", { name: text.prepare }));
-  expect(await screen.findByText("Informe estructurado")).toBeTruthy();
-  fireEvent.click(screen.getByRole("checkbox", { name: text.consent }));
-  fireEvent.change(screen.getByRole("textbox", { name: text.context }), {
-    target: { value: "Cambio posterior" },
-  });
-  expect(screen.queryByRole("checkbox", { name: text.consent })).toBeNull();
-  expect(
-    screen.getByRole("button", { name: text.send }).hasAttribute("disabled"),
-  ).toBe(true);
-  await save();
-  fireEvent.click(screen.getByRole("button", { name: text.prepare }));
-  fireEvent.click(await screen.findByRole("checkbox", { name: text.consent }));
+  await reviewed();
+  expect(screen.getByText("Informe estructurado")).toBeTruthy();
+  fireEvent.change(box(ui.field), { target: { value: "Cambio posterior" } });
+  noConsent();
+  expect(screen.queryByRole("button", { name: text.send })).toBeNull();
+  await waitFor(() => expect(button(ui.review).disabled).toBe(false));
+  await reviewed();
   // Invoke the same closure twice before React can remove consent or disable the button.
   const send = reports.send;
   await act(async () => {
     await Promise.all([send(), send()]);
   });
-  expect(await screen.findByText(text.received, { exact: true })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: ui.sent })).toBeTruthy();
   const sends = calls.mock.calls.filter(
     ([request]) => request.method === "report.send",
   );
@@ -165,51 +149,37 @@ it("reviews the host preview, revokes consent on edits and sends only its id onc
     previewId: expect.any(String),
     consent: true,
   });
+  fireEvent.click(button(ui.another));
+  expect(box(ui.field).value).toBe("");
 });
-it("loads a draft explicitly and reviews a pending attempt without sending", async () => {
-  await mount();
-  const calls = vi.spyOn(Client.prototype, "request");
-  fireEvent.click(screen.getByRole("button", { name: text.loadDraft }));
-  await waitFor(() =>
-    expect(
-      calls.mock.calls.some(([request]) => request.method === "draft.load"),
-    ).toBe(true),
-  );
-  await waitFor(() =>
-    expect(
-      screen
-        .getByRole("button", { name: text.pending })
-        .hasAttribute("disabled"),
-    ).toBe(false),
-  );
-  fireEvent.click(screen.getByRole("button", { name: text.pending }));
-  await waitFor(() =>
-    expect(
-      calls.mock.calls.some(
-        ([request]) => request.method === "report.retryPrepare",
-      ),
-    ).toBe(true),
-  );
-  expect(
-    calls.mock.calls.some(([request]) => request.method === "report.send"),
-  ).toBe(false);
-  expect(
-    screen.getByRole("button", { name: text.send }).hasAttribute("disabled"),
-  ).toBe(true);
-});
-it("keeps the final action disabled after a failed preparation", async () => {
+it("reviews a pending attempt without sending", async () => {
   await mount();
   edit();
-  await save();
-  vi.spyOn(Client.prototype, "request").mockRejectedValueOnce(
-    new HostFailure({ kind: "rejected" }),
+  await act(async () => reports.save());
+  const calls = vi.spyOn(Client.prototype, "request");
+  fireEvent.click(button(text.pending));
+  expect(await screen.findByText(text.retryOriginal)).toBeTruthy();
+  expect(button(text.send).disabled).toBe(true);
+  expect(calls.mock.calls.map(([request]) => request.method)).not.toContain(
+    "report.send",
   );
-  fireEvent.click(screen.getByRole("button", { name: text.prepare }));
-  expect(await screen.findByText(text.failed, { exact: true })).toBeTruthy();
-  expect(screen.queryByRole("checkbox", { name: text.consent })).toBeNull();
-  expect(
-    screen.getByRole("button", { name: text.send }).hasAttribute("disabled"),
-  ).toBe(true);
+});
+it("keeps the final action away after a failed preparation", async () => {
+  await mount();
+  edit();
+  const original = Client.prototype.request;
+  vi.spyOn(Client.prototype, "request").mockImplementation(function (
+    this: Client,
+    request,
+  ): Promise<Reply> {
+    if (request.method === "report.prepare")
+      return Promise.reject(new HostFailure({ kind: "rejected" }));
+    return original.call(this, request);
+  });
+  review();
+  expect(await screen.findByText(testingText.failed)).toBeTruthy();
+  noConsent();
+  expect(screen.queryByRole("button", { name: text.send })).toBeNull();
 });
 
 it("keeps actions blocked while the initial host draft is pending", async () => {
@@ -225,20 +195,15 @@ it("keeps actions blocked while the initial host draft is pending", async () => 
         ? pending
         : original.call(this, request);
     });
-  renderReport();
+  const { render } = await import("@testing-library/react");
+  render(tree());
   await waitFor(() =>
     expect(
       calls.mock.calls.some(([request]) => request.method === "draft.load"),
     ).toBe(true),
   );
-  expect(
-    screen
-      .getByRole("button", { name: text.loadDraft })
-      .hasAttribute("disabled"),
-  ).toBe(true);
-  expect(
-    screen.getByRole("button", { name: text.send }).hasAttribute("disabled"),
-  ).toBe(true);
+  expect(box(ui.field).readOnly).toBe(true);
+  expect(button(ui.send).disabled).toBe(true);
   await act(async () =>
     resolveDraft({
       method: "draft.load",
@@ -258,13 +223,7 @@ it("keeps actions blocked while the initial host draft is pending", async () => 
       },
     }),
   );
-  await waitFor(() =>
-    expect(
-      screen
-        .getByRole("button", { name: text.loadDraft })
-        .hasAttribute("disabled"),
-    ).toBe(false),
-  );
+  await waitFor(() => expect(box(ui.field).readOnly).toBe(false));
 });
 it("keeps a legacy image on failure, then removes it once with the current local fields", async () => {
   const original = Client.prototype.request;
@@ -318,19 +277,19 @@ it("keeps a legacy image on failure, then removes it once with the current local
       return original.call(this, request);
     });
   await mount();
-  expect(screen.getByText("Capturas · 1/3")).toBeTruthy();
+  expect(screen.getByRole("img", { name: ui.oldShot(1) })).toBeTruthy();
   expect(
-    screen.getByRole("img", { name: "Captura 1" }).getAttribute("src"),
+    screen.getByRole("img", { name: ui.oldShot(1) }).getAttribute("src"),
   ).toBe("data:image/jpeg;base64,/9j/");
-  screen.getByRole("button", { name: text.removeScreenshot }).focus();
-  fireEvent.click(screen.getByRole("button", { name: text.removeScreenshot }));
-  expect(await screen.findByText(text.failed, { exact: true })).toBeTruthy();
-  expect(screen.getByText("Capturas · 1/3")).toBeTruthy();
-  const remove = screen.getByRole("button", { name: text.retry });
+  button(ui.removeShot(1)).focus();
+  fireEvent.click(button(ui.removeShot(1)));
+  expect(await screen.findByText(testingText.failed)).toBeTruthy();
+  expect(screen.getByRole("img", { name: ui.oldShot(1) })).toBeTruthy();
+  const remove = button(testingText.retry);
   remove.focus();
   fireEvent.click(remove);
   fireEvent.click(remove);
-  expect(await screen.findByText("Capturas · 0/3")).toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole("img")).toBeNull());
   const removals = calls.mock.calls.filter(
     ([request]) => request.method === "report.removeScreenshot",
   );
@@ -379,28 +338,18 @@ it("can review a pending host attempt after draft loading failed and still recov
       };
     return original.call(this, request);
   });
-  renderReport();
-  expect(await screen.findByText(text.failed, { exact: true })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: text.pending }));
+  const { render } = await import("@testing-library/react");
+  render(tree());
+  expect(await screen.findByText(testingText.failed)).toBeTruthy();
+  fireEvent.click(button(text.pending));
   expect(await screen.findByText(text.retryOriginal)).toBeTruthy();
   fireEvent.click(await screen.findByRole("checkbox", { name: text.consent }));
-  expect(
-    screen.getByRole("button", { name: text.send }).hasAttribute("disabled"),
-  ).toBe(false);
-  fireEvent.change(screen.getByRole("textbox", { name: text.context }), {
-    target: { value: "Nota nueva" },
-  });
+  expect(button(text.send).disabled).toBe(false);
+  fireEvent.change(box(ui.field), { target: { value: "Nota nueva" } });
   await act(async () => reports.load());
-  expect(reports.fields.contextText).toBe("Nota nueva");
-  expect(screen.queryByRole("checkbox", { name: text.consent })).toBeNull();
-  expect(
-    screen
-      .getByRole("button", { name: text.loadDraft })
-      .hasAttribute("disabled"),
-  ).toBe(true);
-  expect(
-    screen.getByRole("button", { name: text.send }).hasAttribute("disabled"),
-  ).toBe(true);
+  expect(reports.fields.observedText).toBe("Nota nueva");
+  noConsent();
+  expect(screen.queryByRole("button", { name: text.send })).toBeNull();
 });
 
 it("keeps draft images separate from an original pending preview and revokes it before removal", async () => {
@@ -456,17 +405,16 @@ it("keeps draft images separate from an original pending preview and revokes it 
       return original.call(this, request);
     });
   await mount();
-  fireEvent.click(screen.getByRole("button", { name: text.pending }));
+  fireEvent.click(button(text.pending));
   expect(await screen.findByText(text.retryOriginal)).toBeTruthy();
-  expect(screen.getByRole("heading", { name: "Capturas · 1/3" })).toBeTruthy();
-  expect(screen.getByText("Capturas · 0/3")).toBeTruthy();
+  expect(screen.getByRole("img", { name: ui.oldShot(1) })).toBeTruthy();
   fireEvent.click(screen.getByRole("checkbox", { name: text.consent }));
-  fireEvent.click(screen.getByRole("button", { name: text.removeScreenshot }));
+  fireEvent.click(button(ui.removeShot(1)));
   await waitFor(() => expect(completeRemoval).toBeTypeOf("function"));
-  expect(screen.queryByRole("region", { name: text.preview })).toBeNull();
+
   expect(screen.queryByRole("checkbox", { name: text.consent })).toBeNull();
-  expect(screen.getByRole("heading", { name: "Capturas · 1/3" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: text.send }));
+  expect(screen.getByRole("img", { name: ui.oldShot(1) })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: text.send })).toBeNull();
   expect(
     calls.mock.calls.some(([request]) => request.method === "report.send"),
   ).toBe(false);
@@ -483,100 +431,13 @@ it("keeps draft images separate from an original pending preview and revokes it 
       },
     }),
   );
-  expect(
-    await screen.findByRole("heading", { name: "Capturas · 0/3" }),
-  ).toBeTruthy();
-});
-
-it("loading replaces every field and revokes the previous host review and consent", async () => {
-  await mount();
-  edit();
-  await save();
-  fireEvent.click(screen.getByRole("button", { name: text.prepare }));
-  fireEvent.click(await screen.findByRole("checkbox", { name: text.consent }));
-  const fields = {
-    module: "launcher",
-    actionText: "Otro título",
-    expectedText: "Otro resultado",
-    observedText: "Otra nota",
-    contextText: "Tipo: Sugerencia\nOtro contexto",
-  };
-  vi.spyOn(Client.prototype, "request").mockResolvedValueOnce({
-    method: "draft.load",
-    value: {
-      fields,
-      screenshots: [],
-      exists: true,
-      revision: "a".repeat(32),
-      legacy: "none",
-      message: "",
-    },
-  } as Reply);
-  fireEvent.click(screen.getByRole("button", { name: text.loadDraft }));
-  await waitFor(() => expect(reports.fields).toEqual(fields));
-  expect(reports.preview).toBeUndefined();
-  expect(reports.consent).toBe(false);
-  expect(screen.queryByRole("checkbox", { name: text.consent })).toBeNull();
-  expect(reports.dirty).toBe(false);
-});
-
-it("explains why loading is blocked with unsaved changes and never creates a hybrid draft", async () => {
-  await mount();
-  edit();
-  const calls = vi.spyOn(Client.prototype, "request");
-  const load = screen.getByRole("button", { name: text.loadDraft });
-  expect(load.hasAttribute("disabled")).toBe(true);
-  expect(
-    document.getElementById(load.getAttribute("aria-describedby") ?? "")
-      ?.textContent,
-  ).toBe(text.loadDirty);
-  fireEvent.click(load);
-  await act(async () => reports.load());
-  expect(calls).not.toHaveBeenCalled();
-  expect(reports.fields.actionText).toBe("Nota privada del piloto");
-});
-
-it("persists the default kind without clicking it and restores it on a round trip", async () => {
-  await mount();
-  edit();
-  const calls = vi.spyOn(Client.prototype, "request");
-  const saveButton = screen.getByRole("button", { name: text.save });
-  saveButton.focus();
-  await save();
-  expect(reports.fields.contextText).toBe("Tipo: Algo falla\n");
-  expect(
-    calls.mock.calls.find(([r]) => r.method === "draft.save")?.[0],
-  ).toMatchObject({ fields: { contextText: "Tipo: Algo falla\n" } });
-  expect(document.activeElement).not.toBe(document.body);
-  await act(async () => reports.load());
-  expect(reports.fields.contextText).toBe("Tipo: Algo falla\n");
-  expect(reports.dirty).toBe(false);
-});
-
-it("changing kind revokes consent and gives the new preview focus", async () => {
-  await mount();
-  edit();
-  await save();
-  const prepare = screen.getByRole("button", { name: text.prepare });
-  prepare.focus();
-  fireEvent.click(prepare);
-  const consent = await screen.findByRole("checkbox", { name: text.consent });
-  expect(document.activeElement).toBe(
-    screen.getByRole("region", { name: text.preview }),
-  );
-  fireEvent.click(consent);
-  fireEvent.click(screen.getByRole("button", { name: text.suggestion }));
-  expect(reports.consent).toBe(false);
-  expect(reports.preview).toBeUndefined();
-  expect(screen.queryByRole("checkbox", { name: text.consent })).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("img")).toBeNull());
 });
 
 it("ignores a delayed send response after the session loses access", async () => {
   await mount();
   edit();
-  await save();
-  fireEvent.click(screen.getByRole("button", { name: text.prepare }));
-  fireEvent.click(await screen.findByRole("checkbox", { name: text.consent }));
+  await reviewed();
   const original = Client.prototype.request;
   let finish!: () => Promise<void>;
   vi.spyOn(Client.prototype, "request").mockImplementation(function (
@@ -615,33 +476,82 @@ it("ignores a delayed send response after the session loses access", async () =>
   expect(reports.preview).toBeUndefined();
 });
 
-it("describes invalid fields and kind limits outside button titles", async () => {
+it("loading replaces every field and revokes the previous host review and consent", async () => {
   await mount();
-  fireEvent.change(screen.getByRole("textbox", { name: text.action }), {
-    target: { value: "ab" },
-  });
-  const input = screen.getByRole("textbox", { name: text.action });
+  edit();
+  await reviewed();
+  await act(async () => reports.save());
+  const fields = {
+    module: "launcher",
+    actionText: "Otro título",
+    expectedText: "Otro resultado",
+    observedText: "Otra nota",
+    contextText: "Tipo: Sugerencia\nOtro contexto",
+  };
+  vi.spyOn(Client.prototype, "request").mockResolvedValueOnce({
+    method: "draft.load",
+    value: {
+      fields,
+      screenshots: [],
+      exists: true,
+      revision: "a".repeat(32),
+      legacy: "none",
+      message: "",
+    },
+  } as Reply);
+  await act(async () => reports.load());
+  expect(reports.fields).toEqual(fields);
+  expect(reports.preview).toBeUndefined();
+  expect(reports.consent).toBe(false);
+  noConsent();
+  expect(reports.dirty).toBe(false);
+});
+
+it("never loads over unsaved changes", async () => {
+  await mount();
+  edit();
+  const calls = vi.spyOn(Client.prototype, "request");
+  await act(async () => reports.load());
+  expect(calls).not.toHaveBeenCalled();
+  expect(reports.fields.observedText).toBe("Se quedó vacío");
+});
+
+it("persists the default kind without clicking it and restores it on a round trip", async () => {
+  await mount();
+  edit();
+  const calls = vi.spyOn(Client.prototype, "request");
+  fireEvent.click(button(ui.saveDraft));
+  await waitFor(() =>
+    expect(reports.fields.contextText).toBe("Tipo: Algo falla\n"),
+  );
   expect(
-    (input.getAttribute("aria-describedby") ?? "")
-      .split(" ")
-      .some((id) => document.getElementById(id)?.textContent === text.tooShort),
-  ).toBe(true);
-  // GPUI allows saving an incomplete draft; its review still requires complete fields.
-  expect(
-    screen.getByRole("button", { name: text.save }).hasAttribute("disabled"),
-  ).toBe(false);
-  fireEvent.change(screen.getByRole("textbox", { name: text.context }), {
-    target: { value: "a".repeat(reportFieldLimits[3]) },
-  });
-  const kind = screen.getByRole("button", { name: text.suggestion });
-  expect(
-    document.getElementById(kind.getAttribute("aria-describedby") ?? "")
-      ?.textContent,
-  ).toBe(text.kindLimit);
-  fireEvent.change(input, {
-    target: { value: "a".repeat(reportFieldLimits[0] + 1) },
+    calls.mock.calls.find(([r]) => r.method === "draft.save")?.[0],
+  ).toMatchObject({ fields: { contextText: "Tipo: Algo falla\n" } });
+  await act(async () => reports.load());
+  expect(reports.fields.contextText).toBe("Tipo: Algo falla\n");
+  expect(reports.dirty).toBe(false);
+});
+
+it("changing kind revokes consent and a new review takes the focus", async () => {
+  await mount();
+  edit();
+  await reviewed();
+  expect(document.activeElement).toBe(
+    screen.getByRole("region", { name: ui.all }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: ui.idea }));
+  expect(reports.consent).toBe(false);
+  expect(reports.preview).toBeUndefined();
+  noConsent();
+});
+
+it("describes text that is too long", async () => {
+  await mount();
+  fireEvent.change(box(ui.field), {
+    target: { value: "a".repeat(reportFieldLimits[2] + 1) },
   });
   expect(screen.getByText(text.tooLong)).toBeTruthy();
+  expect(button(ui.send).disabled).toBe(true);
 });
 
 it("does not create an untouched draft when the window blurs", async () => {
@@ -695,17 +605,17 @@ it.each([
         : { kind };
     return Promise.reject(new HostFailure(detail));
   });
-  fireEvent.click(screen.getByRole("button", { name: text.save }));
+  fireEvent.click(button(ui.saveDraft));
   const expected =
     kind === "draftConflict"
       ? approved
       : kind === "denied"
-        ? text.denied
+        ? testingText.denied
         : kind === "coreUnavailable"
-          ? text.offline
+          ? testingText.offline
           : kind === "evidencePending"
-            ? text.evidencePending
-            : text.failed;
+            ? testingText.evidencePending
+            : testingText.failed;
   await waitFor(() =>
     expect(screen.getAllByText(expected).length).toBeGreaterThan(0),
   );

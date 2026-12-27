@@ -150,7 +150,6 @@ function useReportsState() {
     setParticipation(value);
   }
   const inflight = useRef<Promise<unknown> | undefined>(undefined);
-  const attempt = useRef<string | undefined>(undefined);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const cancellation = useRef(new AbortController());
   const [message, setMessage] = useState("");
@@ -489,7 +488,6 @@ function useReportsState() {
     state.current.participation = { reports: [], questionnaires: [] };
     queue.current = Promise.resolve();
     inflight.current = undefined;
-    attempt.current = undefined;
     removingScreenshot.current = false;
     sending.current = false;
     answering.current = false;
@@ -588,7 +586,6 @@ function useReportsState() {
   function edit(patch: Partial<ReportFields>) {
     setSessionDiscarded(false);
     closePermit.current = undefined;
-    attempt.current = undefined;
     failedRequest.current = undefined;
     setError(false);
     state.current.fields = { ...state.current.fields, ...patch };
@@ -601,7 +598,6 @@ function useReportsState() {
     setSessionDiscarded(false);
     state.current.localNotes = { ...state.current.localNotes, ...patch };
     setLocalNotes(state.current.localNotes);
-    attempt.current = undefined;
     setConsent(false);
   }
   async function refresh() {
@@ -636,21 +632,6 @@ function useReportsState() {
       if (reply.method === "testing.answer") updateParticipation(reply.value);
     } finally {
       if (epoch === generation.current) answering.current = false;
-    }
-  }
-  async function contribute() {
-    if (!consent) return;
-    const id = attempt.current ?? crypto.randomUUID();
-    attempt.current = id;
-    setConsent(false);
-    const reply = await request({
-      method: "testing.contribute",
-      id,
-      consent: true,
-    });
-    if (reply.method === "testing.contribute") {
-      updateParticipation(reply.value);
-      attempt.current = undefined;
     }
   }
   async function credit(id: string, consent: boolean) {
@@ -890,6 +871,8 @@ function useReportsState() {
     dirty,
     error,
     failure,
+    /** Qué petición falló, para enseñar el aviso donde se hizo. */
+    failedMethod: failedRequest.current?.method,
     load,
     save,
     refresh,
@@ -897,7 +880,6 @@ function useReportsState() {
     setAnswerDraft,
     selectQuestionnaire,
     answer,
-    contribute,
     credit,
     notice,
     discard,

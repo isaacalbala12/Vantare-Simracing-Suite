@@ -138,12 +138,12 @@ const screens: Screen[] = [
   },
   {
     id: "testing",
-    name: "Testing Center · Resumen",
+    name: "Pruebas",
     mock: "testing-tester-reference",
     prepare: async (page) => {
       await mainNav(page).locator('[data-nav="home"]').click();
       await page.locator('[data-menu="testing"]').click();
-      await page.locator(".v-testing-summary").waitFor();
+      await page.locator(".h-pruebas").waitFor();
     },
   },
   {

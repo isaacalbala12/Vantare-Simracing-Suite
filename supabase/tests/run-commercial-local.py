@@ -1597,7 +1597,7 @@ $$;
     run_terminal_checkout_race(BIN,conn,ENV,run,OUT)
     run_unclaimed_purchases(BIN,conn,ENV,run,OUT)
     run_report_with_log(BIN,conn,ENV,run)
-    run_report_text(BIN,conn,ENV,run)
+    run_report_text(BIN,conn,ENV,run,admin=admin_conn())
     run_owner_alert_race(run,conn,OUT)
    if args.deno_bin and not args.admin_effects_only:
     owner_tests=subprocess.run([args.deno_bin,'test','--cached-only','--no-lock','--allow-env',

@@ -15,14 +15,18 @@ TITLE = MARK + ' <b>no arranca</b>'
 BODY = MARK + ' <script>alert(1)</script>\nhttps://ejemplo.invalid ñ 🏁'
 
 
-def run_report_text(bin_path, conn, env, run, migrated=True):
+def run_report_text(bin_path, conn, env, run, migrated=True, admin=None):
+    """admin: conexión que puede tomar el papel del clasificador, si conn no puede."""
     def sql(statement, role=None):
-        return run('psql', *conn, '-q', '-c', (f'set role {role}; ' if role else '') + statement).strip()
+        target = admin or conn if role == 'vantare_triage' else conn
+        return run('psql', *target, '-q', '-c', (f'set role {role}; ' if role else '') + statement).strip()
 
     def denied(statement, role=None):
         try:
             sql(statement, role)
         except RuntimeError as error:
+            # También es 42501, pero no prueba nada: la consulta no llega a hacerse.
+            assert 'to set role' not in str(error), str(error)
             return next(code for code in ('42501', '22023', '23514') if code in str(error))
         return None
 

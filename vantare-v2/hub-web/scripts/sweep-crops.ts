@@ -69,16 +69,6 @@ const specifications = [
       "La vista previa de overlays usa SVG estáticos y tiene una composición distinta al layout real del GPUI. Esta diferencia fue autorizada; se conserva sin disfrazarla como paridad.",
   },
   {
-    id: "D01",
-    owner: "pantalla de D · Testing Center",
-    priority: "P2 visual",
-    scene: "testing-center-cuestionarios",
-    expanded: false,
-    rect: [100, 279, 996, 603],
-    description:
-      "La lista del cuestionario pierde la altura libre del GPUI y adelanta el formulario de respuesta aproximadamente 200 px. También cambia el texto de estado del doble QA.",
-  },
-  {
     id: "A01",
     owner: "pantalla de A · Cuenta",
     priority: "desviación deliberada",

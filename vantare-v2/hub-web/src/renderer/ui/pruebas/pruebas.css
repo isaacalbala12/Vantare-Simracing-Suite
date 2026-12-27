@@ -1,0 +1,246 @@
+/* Pruebas: a la izquierda se cuenta, a la derecha en qué quedó. */
+.h-pruebas {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 16px 32px;
+}
+.h-pruebas[data-one] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: none;
+  grid-auto-rows: auto;
+  align-content: start;
+  overflow: auto;
+}
+.h-pruebas-all {
+  grid-column: 1 / -1;
+}
+.h-pruebas-card {
+  grid-row: 2;
+  align-self: start;
+  max-height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow: auto;
+  padding: 20px 24px;
+  border-radius: 18px;
+  background: var(--h-card);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 9%, transparent),
+    0 0 0 1px color-mix(in srgb, black 60%, transparent),
+    0 8px 20px color-mix(in srgb, black 50%, transparent);
+}
+[data-scheme="light"] .h-pruebas-card {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, black 11%, transparent),
+    0 4px 12px color-mix(in srgb, black 12%, transparent);
+}
+.h-pruebas[data-one] .h-pruebas-card {
+  grid-row: auto;
+  max-height: none;
+  overflow: visible;
+}
+.h-pruebas-card > * {
+  flex: none;
+}
+.h .h-pruebas h1,
+.h .h-pruebas h2,
+.h .h-pruebas p {
+  margin: 0;
+}
+.h .h-pruebas h1 {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.022em;
+  overflow-wrap: anywhere;
+}
+.h .h-pruebas h2 {
+  font-size: var(--h-heading);
+  font-weight: 600;
+}
+.h-pruebas-title,
+.h-pruebas-actions,
+.h-pruebas-panel > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.h .h-pruebas-title > h1,
+.h .h-pruebas-panel h2 {
+  margin-right: auto;
+}
+.h-pruebas-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.h-pruebas textarea {
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  min-height: 56px;
+}
+.h-pruebas-text textarea {
+  min-height: 110px;
+}
+.h-pruebas-text label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.h-pruebas-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 46px;
+  border-top: 1px solid var(--h-hair);
+}
+.h-pruebas-row > span {
+  display: flex;
+  flex-direction: column;
+  font-weight: 550;
+}
+.h-pruebas-row small,
+.h .h-pruebas-note {
+  color: var(--h-text-2);
+  font-size: var(--h-small);
+  font-weight: 450;
+}
+.h .h-pruebas-problem {
+  color: var(--h-accent-ink);
+}
+.h-pruebas-old {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.h-pruebas-shots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.h-pruebas-shots figure {
+  margin: 0;
+}
+.h-pruebas-shots img {
+  display: block;
+  max-width: 160px;
+  margin-bottom: 6px;
+}
+.h-pruebas-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--h-border);
+  border-radius: 14px;
+}
+.h-pruebas-panel dl {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+}
+.h-pruebas-panel dl > div {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  gap: 10px;
+}
+.h-pruebas-panel dt {
+  color: var(--h-text-2);
+}
+.h-pruebas-panel dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.h-pruebas-log {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.h-pruebas-mine {
+  grid-row: 2;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+.h-pruebas-mine > .h-section,
+.h-pruebas-mine > .h-section > .h-list {
+  flex: none;
+}
+.h-pruebas-mine .h-row {
+  flex: none;
+}
+.h-pruebas-score {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 20px;
+}
+.h-pruebas-score fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.h-pruebas-score fieldset button {
+  min-width: 40px;
+}
+.h-pruebas-score fieldset button[aria-pressed="true"] {
+  border-color: var(--h-accent-ink);
+  color: var(--h-accent-ink);
+}
+.h-pruebas-steps {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.h-pruebas-steps li {
+  flex: 1;
+  padding-top: 8px;
+  border-top: 3px solid var(--h-border-strong);
+  color: var(--h-text-2);
+  font-size: var(--h-small);
+}
+.h-pruebas-steps li[data-done] {
+  border-top-color: var(--h-ok);
+}
+.h-pruebas-steps li[aria-current] {
+  border-top-color: var(--h-accent-ink);
+  color: var(--h-text);
+  font-weight: 600;
+}
+.h-pruebas-done {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-block: 40px;
+}
+.h-pruebas-credit {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.h .h-pruebas-closed > div > p {
+  margin-block: 8px 16px;
+  color: var(--h-text-2);
+}

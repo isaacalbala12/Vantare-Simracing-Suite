@@ -1,62 +1,26 @@
 // @vitest-environment jsdom
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { HostToUi } from "../src/contract/generated/contract";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import type { CoreStatus, HostToUi } from "../src/contract/generated/contract";
 import corpus from "../src/contract/generated/corpus.json";
-import { AccountProvider } from "../src/renderer/app/AccountState";
-import { HostProvider } from "../src/renderer/app/Host";
-import {
-  SectionChromeProvider,
-  SectionRailSlot,
-  SectionTabsSlot,
-} from "../src/renderer/app/SectionChrome";
-import { UiProvider, useUi } from "../src/renderer/app/UiState";
+import { coreKey } from "../src/renderer/app/Host";
+import { useUi } from "../src/renderer/app/UiState";
 import { Client } from "../src/renderer/bridge/client";
-import { testingCommunityText } from "../src/renderer/i18n/testing-community";
-import { testingQuestionnairesText } from "../src/renderer/i18n/testing-questionnaires";
-import { testingSummaryText } from "../src/renderer/i18n/testing-summary";
-import TestingEntry from "../src/renderer/screens/testing/entry";
-import { testingText } from "../src/renderer/screens/testing/es";
+import { pruebasText as ui } from "../src/renderer/screens/testing/pruebas.es";
 import {
-  ReportsProvider,
-  useReports,
-} from "../src/renderer/screens/testing/ReportsState";
-import { ToastProvider } from "../src/renderer/ui/Layers";
+  box,
+  button,
+  cache,
+  reports,
+  mount as screenMount,
+  setup,
+  teardown,
+  tree,
+} from "./pruebas-harness";
 
-function ReportProbe({
-  read,
-}: {
-  read: (value: ReturnType<typeof useReports>) => void;
-}) {
-  read(useReports());
-  return null;
-}
-let cache: QueryClient;
-beforeEach(() => {
-  vi.stubGlobal("matchMedia", () => ({
-    matches: false,
-    addEventListener() {},
-    removeEventListener() {},
-  }));
-  window.history.replaceState(null, "", "/?escena=testing-tester-reference");
-  cache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-});
-afterEach(() => {
-  cleanup();
-  cache.clear();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-  window.history.replaceState(null, "", "/");
-});
+afterEach(teardown);
+
 function OpenReports() {
   const navigate = useUi((state) => state.navigate);
   return (
@@ -65,176 +29,70 @@ function OpenReports() {
     </button>
   );
 }
-async function mount(tab = "Resumen") {
-  render(
-    <QueryClientProvider client={cache}>
-      <HostProvider>
-        <ToastProvider>
-          <AccountProvider>
-            <ReportsProvider>
-              <UiProvider>
-                <SectionChromeProvider>
-                  <SectionTabsSlot />
-                  <TestingEntry />
-                  <SectionRailSlot fallback={null} />
-                  <OpenReports />
-                </SectionChromeProvider>
-              </UiProvider>
-            </ReportsProvider>
-          </AccountProvider>
-        </ToastProvider>
-      </HostProvider>
-    </QueryClientProvider>,
-  );
+const mount = () => screenMount(<OpenReports />);
+const listed = () =>
+  screen.getByRole("button", { name: /QA · documentación de una prueba/ });
+const notice = () => fireEvent.click(button("Abrir aviso de informe"));
+
+it("shows a report's progress and goes back to writing without losing the text", async () => {
+  await setup("testing-tester-community-reference");
+  await mount();
+  fireEvent.change(box(ui.field), { target: { value: "A medias" } });
+  fireEvent.click(listed());
+  expect(screen.getByRole("list", { name: ui.stepsLabel })).toBeTruthy();
+  expect(screen.queryByRole("textbox", { name: ui.field })).toBeNull();
+  fireEvent.click(button(ui.back));
+  expect(box(ui.field).value).toBe("A medias");
+});
+
+it("returns from a report to the composer when a notice is opened", async () => {
+  await setup("testing-tester-community-reference");
+  await mount();
+  fireEvent.click(listed());
+  notice();
+  expect(box(ui.field)).toBeTruthy();
+  expect(listed()).toBeTruthy();
+});
+
+it("asks again for what was sent when a notice is opened", async () => {
+  await setup("testing-tester-reports");
+  await mount();
+  const calls = vi.spyOn(Client.prototype, "request");
+  notice();
   await waitFor(() =>
     expect(
-      screen.getByRole("tab", { name: tab }).getAttribute("aria-selected"),
-    ).toBe("true"),
+      calls.mock.calls.some(
+        ([request]) => request.method === "testing.refresh",
+      ),
+    ).toBe(true),
   );
-}
-it("keeps the GPUI diagnostic overlay independent of the selected tab", async () => {
-  await mount();
-  fireEvent.click(screen.getByRole("button", { name: "Diagnóstico local" }));
-  expect(
-    screen.getByRole("heading", { name: "Informe de diagnóstico" }),
-  ).toBeTruthy();
-  expect(
-    screen.getByRole("tab", { name: "Resumen" }).getAttribute("aria-selected"),
-  ).toBe("true");
-  fireEvent.click(screen.getByRole("tab", { name: "Informes" }));
-  expect(
-    screen.getByRole("heading", { name: "Informe de diagnóstico" }),
-  ).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Diagnóstico local" }));
-  expect(
-    screen.queryByRole("heading", { name: "Informe de diagnóstico" }),
-  ).toBeNull();
-  expect(screen.getByRole("button", { name: "Ver mis informes" })).toBeTruthy();
-});
-it("preserves the reports subview across tabs and diagnostics, while New report explicitly selects compose", async () => {
-  await mount();
-  fireEvent.click(screen.getByRole("tab", { name: "Informes" }));
-  fireEvent.click(screen.getByRole("button", { name: "Ver mis informes" }));
-  expect(screen.getByRole("heading", { name: "Mis informes" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("tab", { name: "Resumen" }));
-  fireEvent.click(screen.getByRole("tab", { name: "Informes" }));
-  expect(screen.getByRole("heading", { name: "Mis informes" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Diagnóstico local" }));
-  fireEvent.click(screen.getByRole("button", { name: "Diagnóstico local" }));
-  expect(screen.getByRole("heading", { name: "Mis informes" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("tab", { name: "Resumen" }));
-  fireEvent.click(screen.getByRole("button", { name: "Nuevo informe" }));
-  expect(
-    screen.getByRole("tab", { name: "Informes" }).getAttribute("aria-selected"),
-  ).toBe("true");
-  expect(screen.queryByRole("heading", { name: "Mis informes" })).toBeNull();
-  // With sending off, the composer is the only place whose text is kept.
-  expect(
-    screen.getByRole("textbox", { name: "Título · qué hiciste" }),
-  ).toBeTruthy();
 });
 
-it("tells on each tab what is really sent and never mentions contributions while reports cannot be sent", async () => {
-  window.history.replaceState(
-    null,
-    "",
-    "/?escena=testing-tester-community-reference",
+it("keeps loaded reports visible when the service disconnects", async () => {
+  await setup("testing-tester-community-reference");
+  await mount();
+  const calls = vi.spyOn(Client.prototype, "request");
+  act(() =>
+    cache.setQueryData(coreKey, {
+      ...cache.getQueryData<CoreStatus>(coreKey),
+      services: "unavailable",
+    }),
   );
-  await mount();
-  const tab = (name: string) => {
-    fireEvent.click(screen.getByRole("tab", { name }));
-    expect(document.body.textContent).not.toMatch(/contribuci/i);
-  };
-  for (const [name, description] of [
-    ["Resumen", testingSummaryText.description],
-    ["Cuestionarios", testingQuestionnairesText.description],
-    ["Informes", testingText.description],
-    ["Comunidad", testingText.description],
-  ]) {
-    tab(name);
-    expect(screen.getByText(description)).toBeTruthy();
-    // Questionnaire answers do leave this computer, so the notes' promise is false there.
-    if (description !== testingText.description)
-      expect(screen.queryByText(testingText.description)).toBeNull();
-  }
-  expect(screen.getByText(testingCommunityText.empty)).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: /^Recargar$/ }));
-  await screen.findByText("QA · documentación de una prueba · En revisión");
-});
-it("acknowledges a successful refresh even when there are no reports", async () => {
-  window.history.replaceState(null, "", "/?escena=testing-tester-reports");
-  await mount();
-  fireEvent.click(screen.getByRole("button", { name: /^Recargar$/ }));
-  await screen.findByText("Datos confirmados por el servicio");
-  expect(screen.getByText("Aún no hay informes cargados")).toBeTruthy();
+  notice();
+  expect(listed()).toBeTruthy();
+  expect(calls).not.toHaveBeenCalled();
 });
 
-it("preserves questionnaire edits across Summary and the shared diagnostic overlay", async () => {
-  window.history.replaceState(null, "", "/?escena=testing-tester-reports");
+it("never mentions contributions while reports cannot be sent", async () => {
+  await setup("testing-tester-community-reference");
   await mount();
-  fireEvent.click(screen.getByRole("tab", { name: "Cuestionarios" }));
-  fireEvent.click(screen.getByRole("button", { name: /^Recargar$/ }));
-  fireEvent.click(
-    await screen.findByRole("button", { name: /Cuestionario local de QA/ }),
-  );
-  fireEvent.change(
-    screen.getByRole("textbox", { name: testingQuestionnairesText.note }),
-    { target: { value: "Nota privada entre pestañas" } },
-  );
-  fireEvent.click(screen.getByRole("tab", { name: "Resumen" }));
-  expect(
-    screen.getByRole("heading", { name: "Tu experiencia cuenta" }),
-  ).toBeTruthy();
-  fireEvent.click(screen.getByRole("tab", { name: "Cuestionarios" }));
-  expect(
-    (
-      screen.getByRole("textbox", {
-        name: testingQuestionnairesText.note,
-      }) as HTMLTextAreaElement
-    ).value,
-  ).toBe("Nota privada entre pestañas");
-  fireEvent.click(screen.getByRole("button", { name: "Diagnóstico local" }));
-  expect(
-    screen.getByRole("heading", { name: "Informe de diagnóstico" }),
-  ).toBeTruthy();
-  expect(
-    screen
-      .getByRole("tab", { name: "Cuestionarios" })
-      .getAttribute("aria-selected"),
-  ).toBe("true");
-  fireEvent.click(screen.getByRole("button", { name: "Diagnóstico local" }));
-  expect(
-    (
-      screen.getByRole("textbox", {
-        name: testingQuestionnairesText.note,
-      }) as HTMLTextAreaElement
-    ).value,
-  ).toBe("Nota privada entre pestañas");
-});
-
-it("opens the report list from an external notice, consumes the target and permits changing tabs", async () => {
-  await mount();
-  fireEvent.click(
-    screen.getByRole("button", { name: "Abrir aviso de informe" }),
-  );
-  await screen.findByRole("heading", { name: "Mis informes" });
-  expect(
-    screen.getByRole("tab", { name: "Informes" }).getAttribute("aria-selected"),
-  ).toBe("true");
-  fireEvent.click(screen.getByRole("tab", { name: "Resumen" }));
-  expect(
-    screen.getByRole("tab", { name: "Resumen" }).getAttribute("aria-selected"),
-  ).toBe("true");
-  fireEvent.click(
-    screen.getByRole("button", { name: "Abrir aviso de informe" }),
-  );
-  await screen.findByRole("heading", { name: "Mis informes" });
+  expect(document.body.textContent).not.toMatch(/contribuci/i);
 });
 
 it.each(["edit", "local", "discard", "close"] as const)(
   "keeps the discard notice until the user resumes or closes the report (%s)",
   async (action) => {
-    window.history.replaceState(null, "", "/?escena=testing-tester-reports");
+    await setup("testing-tester-reports");
     const listeners = new Set<(message: HostToUi) => void>();
     const listen = Client.prototype.listen;
     vi.spyOn(Client.prototype, "listen").mockImplementation(function (
@@ -248,37 +106,9 @@ it.each(["edit", "local", "discard", "close"] as const)(
         return stop();
       };
     });
-    let reports: ReturnType<typeof useReports> | undefined;
-    // Same production entry and providers as mount; the probe only exposes actions for this regression.
-    const tree = (showEntry = true) => (
-      <QueryClientProvider client={cache}>
-        <HostProvider>
-          <ToastProvider>
-            <AccountProvider>
-              <ReportsProvider>
-                <UiProvider>
-                  <SectionChromeProvider>
-                    <SectionTabsSlot />
-                    {showEntry && <TestingEntry />}
-                    <ReportProbe
-                      read={(value) => {
-                        reports = value;
-                      }}
-                    />
-                  </SectionChromeProvider>
-                </UiProvider>
-              </ReportsProvider>
-            </AccountProvider>
-          </ToastProvider>
-        </HostProvider>
-      </QueryClientProvider>
-    );
-    const mounted = render(tree());
-    await waitFor(() => expect(reports?.available).toBe(true));
-    await act(async () => {
-      await reports?.load();
-    });
-    act(() => reports?.editLocal({ title: "UNSAVED_PRIVATE_NOTE_A" }));
+    const mounted = await mount();
+
+    act(() => reports.editLocal({ title: "UNSAVED_PRIVATE_NOTE_A" }));
     const sample = (corpus.host as HostToUi[]).find(
       (m) => m.kind === "response" && m.result.method === "account.get",
     );
@@ -307,46 +137,39 @@ it.each(["edit", "local", "discard", "close"] as const)(
     expect(await screen.findByText(warning)).toBeTruthy();
     expect(screen.queryByText("UNSAVED_PRIVATE_NOTE_A")).toBeNull();
     await act(async () => {
-      await reports?.load();
-      await reports?.refresh();
+      await reports.load();
+      await reports.refresh();
     });
     act(() => {
       for (const receive of listeners) receive(event);
     });
-    fireEvent.click(screen.getByRole("tab", { name: "Cuestionarios" }));
     expect(screen.getByText(warning)).toBeTruthy();
-    expect(reports?.sessionDiscarded).toBe(true);
+    expect(reports.sessionDiscarded).toBe(true);
     await act(async () => {
-      await reports?.load();
+      await reports.load();
     });
     if (action === "edit")
-      act(() => reports?.edit({ actionText: "Nuevo informe" }));
+      act(() => reports.edit({ actionText: "Nuevo informe" }));
     else if (action === "local")
-      act(() => reports?.editLocal({ title: "Nueva nota" }));
+      act(() => reports.editLocal({ title: "Nueva nota" }));
     else if (action === "discard")
       await act(async () => {
-        await reports?.discard();
+        await reports.discard();
       });
     else {
-      mounted.rerender(tree(false));
-      mounted.rerender(tree());
+      mounted.rerender(tree(<OpenReports />, false));
+      mounted.rerender(tree(<OpenReports />));
     }
-    expect(reports?.sessionDiscarded).toBe(false);
+    expect(reports.sessionDiscarded).toBe(false);
     expect(screen.queryByText(warning)).toBeNull();
   },
 );
 it("opens a report notice without a lookup the host would deny to a non-tester", async () => {
-  window.history.replaceState(null, "", "/?escena=testing-reports");
+  await setup("testing-reports");
   const calls = vi.spyOn(Client.prototype, "request");
-  await mount("Informes");
-  await waitFor(() =>
-    expect(calls).toHaveBeenCalledWith({ method: "draft.load" }),
-  );
-  fireEvent.click(
-    screen.getByRole("button", { name: "Abrir aviso de informe" }),
-  );
-  expect(screen.queryByRole("heading", { name: "Mis informes" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Recargar" })).toBeNull();
+  await mount();
+  notice();
+  expect(screen.queryByText(ui.mine)).toBeNull();
   expect(
     calls.mock.calls.filter(
       ([request]) => request.method === "testing.refresh",

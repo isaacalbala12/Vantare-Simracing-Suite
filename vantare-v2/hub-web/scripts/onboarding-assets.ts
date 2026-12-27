@@ -15,7 +15,6 @@ for (const name of [
   "email.svg",
   "track.svg",
   "pro.png",
-  "plus.png",
 ]) {
   await cp(new URL(name, source), new URL(name, destination));
 }

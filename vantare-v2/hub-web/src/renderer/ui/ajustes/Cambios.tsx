@@ -17,11 +17,11 @@ type Channel = keyof typeof text.tabs;
 const channels = Object.keys(text.tabs) as Channel[];
 const shownAtFirst = 5;
 
-/** Las versiones de un canal, la más reciente primero. */
-export function versions(news: ReleaseNote[], channel: string) {
+/** Las versiones de un canal (o todas), la más reciente primero. */
+export function versions(news: ReleaseNote[], channel?: string) {
   const tags = new Map<string, ReleaseNote[]>();
   for (const note of news)
-    if (note.channel === channel)
+    if (!channel || note.channel === channel)
       tags.set(note.tag, [...(tags.get(note.tag) ?? []), note]);
   return [...tags]
     .map(([tag, notes]) => ({ tag, notes, date: newsDates[tag] ?? "" }))

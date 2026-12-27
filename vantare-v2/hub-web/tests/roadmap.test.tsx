@@ -1,29 +1,31 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   type Reply,
   roadmapRefreshMs,
+  type UpdatesView,
 } from "../src/contract/generated/contract";
 import { isHostMessage, isUiMessage } from "../src/contract/validation";
 import { createMockHost } from "../src/mock/host";
 import * as host from "../src/renderer/app/Host";
-import {
-  SectionChromeProvider,
-  SectionTabsSlot,
-} from "../src/renderer/app/SectionChrome";
+import { SectionChromeProvider } from "../src/renderer/app/SectionChrome";
+import { UiProvider } from "../src/renderer/app/UiState";
 import type { Client } from "../src/renderer/bridge/client";
 import { pollRoadmap } from "../src/renderer/screens/roadmap/poll";
 import { Roadmap } from "../src/renderer/screens/roadmap/Roadmap";
-import { TooltipProvider } from "../src/renderer/ui/Layers";
-import { RoadmapLayout } from "../src/renderer/ui/RoadmapLayout";
+import {
+  type NewsProps,
+  RoadmapLayout,
+} from "../src/renderer/ui/RoadmapLayout";
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 function publication() {
   const response = createMockHost("roadmap-published")({
@@ -38,32 +40,6 @@ function publication() {
     throw Error("fixture");
   return response.result.value.publication;
 }
-it("defaults to Board, preserves literal titles and switches all three presentations by keyboard", async () => {
-  const user = userEvent.setup();
-  const cache = new QueryClient();
-  cache.setQueryData(["roadmap"], publication());
-  render(
-    <QueryClientProvider client={cache}>
-      <SectionChromeProvider>
-        <SectionTabsSlot />
-        <Roadmap />
-      </SectionChromeProvider>
-    </QueryClientProvider>,
-  );
-  expect(
-    screen.getByRole("tab", { name: "Tablero" }).getAttribute("aria-selected"),
-  ).toBe("true");
-  expect(screen.getByText("Rework - Roadmap")).toBeTruthy();
-  await user.click(screen.getByRole("tab", { name: "Circuito" }));
-  expect(screen.getByText("En qué estamos")).toBeTruthy();
-  await user.keyboard("{End}");
-  expect(
-    screen
-      .getByRole("tab", { name: "Temporada" })
-      .getAttribute("aria-selected"),
-  ).toBe("true");
-  expect(screen.getByText(/sin garantía de release/)).toBeTruthy();
-});
 it("rejects open parameters and malformed public views", () => {
   expect(
     isUiMessage({
@@ -207,7 +183,7 @@ it("shares the refresh budget across leaving and re-entering the section", async
   ).toHaveLength(2);
   stop();
 });
-it("accepts an empty publication and displays its empty lanes", async () => {
+it("accepts an empty publication", () => {
   const empty = { id: "empty", publishedAt: "2026-11-10T00:00:00Z", items: [] };
   expect(
     isHostMessage({
@@ -219,90 +195,210 @@ it("accepts an empty publication and displays its empty lanes", async () => {
       },
     }),
   ).toBe(true);
-  const cache = new QueryClient();
-  cache.setQueryData(["roadmap"], empty);
-  render(
-    <QueryClientProvider client={cache}>
-      <SectionChromeProvider>
-        <SectionTabsSlot />
-        <Roadmap />
-      </SectionChromeProvider>
-    </QueryClientProvider>,
-  );
-  expect(screen.getAllByText("Sin hitos publicados")).toHaveLength(3);
-});
-it("does not claim to have a saved publication when the cache is absent", async () => {
-  vi.spyOn(host, "useHost").mockReturnValue({
-    client: {
-      request: vi.fn().mockResolvedValue({
-        method: "roadmap.cached",
-        value: { publication: null, stale: true },
-      }),
-    } as unknown as Client,
-  });
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <SectionChromeProvider>
-        <SectionTabsSlot />
-        <Roadmap />
-      </SectionChromeProvider>
-    </QueryClientProvider>,
-  );
-  expect(await screen.findByText("Sin publicación disponible")).toBeTruthy();
-  expect(screen.queryByText("Última publicación guardada")).toBeNull();
 });
 
-it("keeps the selected tab across section unmounts within the same Hub session", async () => {
-  const user = userEvent.setup();
-  const cache = new QueryClient();
+const note = (tag: string, title: string) => ({
+  schemaVersion: 1,
+  tag,
+  channel: "testers",
+  kind: "Mejora",
+  title,
+  summary: "",
+});
+const view: UpdatesView = {
+  installation: "installed",
+  version: "0.1.0.7-testers.2",
+  channel: "testers",
+  previous: false,
+  beta: null,
+  registrationWarning: null,
+  restartAvailable: false,
+  news: [
+    note("v0.1.0.7-testers.2", "Lo de la última"),
+    note("v0.1.0.7-testers.2", "Otra de la última"),
+    note("v0.1.0.7-testers.1", "Lo anterior"),
+  ],
+};
+function show(props: Partial<NewsProps> = {}) {
+  const actions = {
+    onRetry: vi.fn(),
+    onHistory: vi.fn(),
+    onReport: vi.fn(),
+  };
+  render(
+    <RoadmapLayout
+      view={view}
+      unreadable={false}
+      info={null}
+      seen={null}
+      roadmap={{
+        publication: publication() ?? null,
+        loading: false,
+        failed: false,
+      }}
+      restart={{ veto: false, failed: false, busy: false, run: vi.fn() }}
+      {...actions}
+      {...props}
+    />,
+  );
+  return actions;
+}
+const title = () => screen.getByRole("heading", { level: 1 }).textContent;
+
+it("counts what changed since the last look and lists only that", async () => {
+  const actions = show({
+    seen: {
+      at: Date.parse("2026-01-05T10:00:00"),
+      tags: ["v0.1.0.7-testers.1"],
+    },
+  });
+  expect(title()).toBe("2 cambios");
+  expect(
+    screen.getByText("Desde la última vez que miraste, el 5 de enero."),
+  ).toBeTruthy();
+  expect(screen.queryByText("Lo anterior")).toBeNull();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Ver todas las versiones" }),
+  );
+  expect(actions.onHistory).toHaveBeenCalledOnce();
+});
+it("says one change in singular", () => {
+  show({
+    view: { ...view, news: view.news.slice(2) },
+    seen: { at: 0, tags: [] },
+  });
+  expect(title()).toBe("1 cambio");
+});
+it("is up to date when nothing is new and keeps the last version at hand", () => {
+  show({
+    seen: {
+      at: Date.now(),
+      tags: ["v0.1.0.7-testers.1", "v0.1.0.7-testers.2"],
+    },
+  });
+  expect(title()).toBe("Al día");
+  expect(screen.getByRole("heading", { name: "Lo último que salió" }));
+  expect(screen.getByText("Lo de la última")).toBeTruthy();
+});
+it("shows what is coming without any dates or finished work", () => {
+  const value = publication();
+  if (!value) throw Error("fixture");
+  const item = (section: string, title: string) => ({
+    id: section,
+    section,
+    title,
+    body: "",
+    area: null,
+    version: "9.9",
+    dueDate: "2027-01-01",
+  });
+  show({
+    roadmap: {
+      publication: {
+        ...value,
+        items: [
+          item("now", "Ahora"),
+          item("later", "Luego"),
+          item("done", "Ya"),
+        ],
+      },
+      loading: false,
+      failed: false,
+    },
+  });
+  expect(screen.getByText("Ahora")).toBeTruthy();
+  expect(screen.getByText("Luego")).toBeTruthy();
+  expect(screen.queryByText("Ya")).toBeNull();
+  expect(document.body.textContent).not.toMatch(/2027|9\.9/);
+});
+it("says when there is nothing published and offers where to look", async () => {
+  const actions = show({
+    view: { ...view, news: [] },
+    roadmap: { publication: null, loading: false, failed: false },
+  });
+  expect(title()).toBe("Sin novedades aún");
+  expect(screen.getByText("Aún sin publicar.")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Contarlo" }));
+  expect(actions.onReport).toHaveBeenCalledOnce();
+});
+it("keeps the saved news when the server does not answer", () => {
+  show({
+    roadmap: {
+      publication: publication() ?? null,
+      loading: false,
+      failed: true,
+    },
+  });
+  expect(title()).toBe("2 cambios");
+  expect(
+    screen.getByText("Es lo último que se guardó. Puede haber más."),
+  ).toBeTruthy();
+  expect(screen.getByText("No se sabe si hay otra")).toBeTruthy();
+});
+it("offers to retry when nothing could be read", async () => {
+  const actions = show({
+    view: { ...view, news: [] },
+    roadmap: { publication: null, loading: false, failed: true },
+  });
+  expect(title()).toBe("No se han podido leer");
+  await userEvent.click(
+    screen.getByRole("button", { name: "Volver a intentarlo" }),
+  );
+  expect(actions.onRetry).toHaveBeenCalledOnce();
+});
+it("offers to install the downloaded version", () => {
+  show({
+    view: {
+      ...view,
+      restartAvailable: true,
+      beta: {
+        schema: 1,
+        state: "ready",
+        message: "",
+        version: "0.1.0.8",
+        notes: "",
+        rejectedVersion: null,
+      },
+    },
+  });
+  expect(title()).toBe("Versión lista");
+  expect(
+    screen.getByRole("button", { name: "Reiniciar e instalar" }),
+  ).toBeTruthy();
+});
+it("remembers on this PC what was looked at", async () => {
+  const saved = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => saved.set(key, value),
+  });
+  vi.spyOn(host, "useHost").mockReturnValue({
+    client: {
+      listen: () => () => {},
+      subscribe: () => () => {},
+      onCloseVeto: () => () => {},
+      request: vi.fn(async ({ method }) =>
+        method === "updates.get"
+          ? { method, value: view }
+          : { method, value: { publication: null, stale: false } },
+      ),
+    } as unknown as Client,
+  });
   const mount = () =>
     render(
-      <QueryClientProvider client={cache}>
-        <SectionChromeProvider>
-          <SectionTabsSlot />
-          <Roadmap />
-        </SectionChromeProvider>
+      <QueryClientProvider client={new QueryClient()}>
+        <UiProvider>
+          <SectionChromeProvider>
+            <Roadmap />
+          </SectionChromeProvider>
+        </UiProvider>
       </QueryClientProvider>,
     );
   const first = mount();
-  await user.click(screen.getByRole("tab", { name: "Temporada" }));
+  expect(
+    await screen.findByRole("heading", { name: "2 cambios" }),
+  ).toBeTruthy();
   first.unmount();
-  const second = mount();
-  expect(
-    screen
-      .getByRole("tab", { name: "Temporada" })
-      .getAttribute("aria-selected"),
-  ).toBe("true");
-  second.unmount();
-  cache.clear();
-});
-it("reveals the full current title in the shared tooltip and supplies its body", async () => {
-  const user = userEvent.setup();
-  const value = publication();
-  if (!value?.items[0]) throw Error("missing fixture");
-  const title = "Hito muy largo ".repeat(20);
-  value.items = [
-    {
-      ...value.items[0],
-      section: "now",
-      title,
-      body: "Detalle completo del hito",
-    },
-  ];
-  render(
-    <TooltipProvider delay={0}>
-      <RoadmapLayout publication={value} status="Publicado" view="circuit" />
-    </TooltipProvider>,
-  );
-  const heading = screen.getByRole("heading", { name: title.trim() });
-  await user.hover(within(heading).getByText(title.trim()));
-  expect(
-    (await screen.findByText(title.trim(), { selector: ".v-tooltip" }))
-      .textContent,
-  ).toBe(title);
-  expect(
-    within(screen.getByRole("region", { name: "En qué estamos" })).getByText(
-      "Detalle completo del hito",
-    ).className,
-  ).toBe("v-roadmap-current-body");
+  mount();
+  expect(await screen.findByRole("heading", { name: "Al día" })).toBeTruthy();
 });

@@ -15,7 +15,6 @@ import { onboardingScenes } from "./onboarding.ts";
 import { palettePreviewScenes } from "./palette-previews.ts";
 import { pilotScenes } from "./pilot.ts";
 import { privacyScenes } from "./privacy.ts";
-import { questionnaireNoteScenes } from "./questionnaire-note.ts";
 import { residentAnswerScenes } from "./resident-answer.ts";
 import { residentControlScenes } from "./resident-control.ts";
 import { residentRemovalScenes } from "./resident-removal.ts";
@@ -58,7 +57,6 @@ export const visualScenes: Record<string, VisualScene> = {
   ...studioWidgetFieldScenes,
   ...studioContentScenes,
   ...settingsSearchScenes,
-  ...questionnaireNoteScenes,
   ...launcherNoticeScenes,
   ...residentRemovalScenes,
   ...residentControlScenes,

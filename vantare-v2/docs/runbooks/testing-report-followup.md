@@ -2,7 +2,8 @@
 
 ## Contrato combinado vigente · #1594 / PR #1602 ronda 7
 
-F7=C conserva texto escrito local y etiquetas SQL fijas. Services IPC **v9**
+Desde el 27/12/2026 el texto escrito sí se envía, solo a nuestro servidor
+([regla](../../../tools/triage/README.md)). Services IPC **v9**
 combina #1610/#1594; recompilar Hub/services juntos. El preview estructurado
 de seis campos usa `testing-report-submit`, con la misma verificación de cuenta,
 admisión durable IP/cuenta y presupuesto del gateway #1610. La Edge llama a

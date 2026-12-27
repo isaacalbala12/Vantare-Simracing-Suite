@@ -24,4 +24,6 @@ En un entorno desechable, aplicar primero las dos migraciones y comprobar sus AC
 
 La variante triage admite un objeto opcional `report` con `app_version`, `os_family`, `os_version`, `module` y `kind` (`bug` o `idea`). El informe con registro usa ese sobre; sin registro sigue la variante diagnóstico, ahora con `kind` opcional. No hay variante nueva: los tres formatos anteriores se siguen aceptando, así que los clientes instalados no se rompen. Un cliente nuevo contra un servidor sin `20261227020000_informe_con_registro.sql` recibe un rechazo; el servidor va primero.
 
-Como el registro cambia en cada recogida, el UUID y la clave salen de su paquete, que se guarda hasta tener recibo: el reintento es idéntico. El texto libre del tester sigue sin salir del PC.
+Como el registro cambia en cada recogida, el UUID y la clave salen de su paquete, que se guarda hasta tener recibo: el reintento es idéntico.
+
+Desde el 27-dic-2026 `title` y `body` llevan lo que ha escrito el tester (120 y 1000 caracteres), solo a nuestro servidor y nunca a una IA. Los clientes anteriores siguen mandando el texto fijo y valen igual. La función Edge va antes que el cliente: la anterior rechaza el texto en la variante triage.

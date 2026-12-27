@@ -384,9 +384,22 @@ func TestGapsAndFailedCheckpoint(t *testing.T) {
 	}
 	for _, corrupt := range []string{"corrupto", "[1]", "[1,null]", "[1,2,3]", "[1.0,2]", "null", "[1,18446744073709551615]", strings.Repeat(" ", 129)} {
 		check(t, os.WriteFile(path, []byte(corrupt), 0o600))
-		if _, err := Resume(path); err == nil {
-			t.Error("sin respaldo ante corrupción", corrupt)
+		if _, err := LoadCursor(path); err == nil {
+			t.Error("dado por bueno", corrupt)
 		}
+		// Dañado cuenta como ninguno: base nueva, sin avisos viejos, y se rehace.
+		resumed, err := Resume(path)
+		if err != nil || resumed.Cursor() != nil {
+			t.Fatal("no vuelve a arrancar", corrupt, err)
+		}
+		applied, err := resumed.Apply(frame(t, next, restarted, nil), path)
+		check(t, err)
+		if saved, err := LoadCursor(path); !applied.Baseline || applied.Event != nil || applied.Fact != nil || err != nil || *saved != restarted.Tail() {
+			t.Fatal(corrupt, applied, saved, err)
+		}
+	}
+	if _, err := Resume(root); err == nil {
+		t.Error("un fallo del disco no es un archivo dañado")
 	}
 }
 

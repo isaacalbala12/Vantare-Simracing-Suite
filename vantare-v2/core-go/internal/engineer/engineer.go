@@ -30,10 +30,11 @@ type Engineer struct {
 	retryAt time.Time
 }
 
-// Resume parte del punto de control guardado.
+// Resume parte del punto de control guardado. Uno dañado cuenta como ninguno: se
+// toma base nueva, sin repetir avisos, en vez de no volver a arrancar nunca.
 func Resume(checkpoint string) (*Engineer, error) {
 	cursor, err := LoadCursor(checkpoint)
-	if err != nil {
+	if err != nil && !errors.Is(err, errDamagedCheckpoint) {
 		return nil, err
 	}
 	return &Engineer{cursor: cursor}, nil

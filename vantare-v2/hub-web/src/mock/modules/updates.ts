@@ -32,7 +32,16 @@ export function create(context: MockContext): MockHandler {
   const news = {
     ...installed,
     beta:
-      sceneName === "roadmap-lista" ? (updatesReady as UpdatesView).beta : null,
+      sceneName === "roadmap-lista"
+        ? {
+            schema: 1,
+            state: "ready",
+            message: "",
+            version: "0.1.0.8-testers.1",
+            notes: "",
+            rejectedVersion: null,
+          }
+        : null,
     restartAvailable: sceneName === "roadmap-lista",
     news: ["roadmap-vacia", "roadmap-caido"].includes(sceneName)
       ? []

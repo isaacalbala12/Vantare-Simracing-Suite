@@ -17,7 +17,7 @@ import {
   Switch,
   Tabs,
 } from "../src/renderer/ui/Forms";
-import { RailBlock, Sidebar } from "../src/renderer/ui/Frame";
+import { RailBlock } from "../src/renderer/ui/Frame";
 import { Dialog, TooltipProvider } from "../src/renderer/ui/Layers";
 
 function Demo() {
@@ -86,41 +86,6 @@ describe("public component behavior", () => {
     expect(button.querySelector("button")).toBeNull();
     await userEvent.click(button);
     expect(screen.getByRole("dialog")).toBeTruthy();
-  });
-  it("keeps one sidebar tab stop when the active section is hidden and moves it with arrows, Home and End", async () => {
-    render(
-      <Sidebar
-        label="Secciones"
-        groups={[
-          {
-            label: "Principal",
-            items: [
-              { id: "a", label: "Inicio", icon: "i-panel" },
-              { id: "b", label: "Ajustes", icon: "i-ajustes" },
-            ],
-          },
-        ]}
-        active="hidden"
-        collapsed={false}
-        onSelect={() => {}}
-        footer={null}
-      />,
-    );
-    const first = screen.getByRole("button", { name: "Inicio" }),
-      last = screen.getByRole("button", { name: "Ajustes" });
-    expect(first.tabIndex).toBe(0);
-    first.focus();
-    for (const [key, target] of [
-      ["{ArrowDown}", last],
-      ["{Home}", first],
-      ["{End}", last],
-      ["{ArrowUp}", first],
-    ] as const) {
-      await userEvent.keyboard(key);
-      expect(document.activeElement).toBe(target);
-      expect(target.tabIndex).toBe(0);
-    }
-    expect(last.tabIndex).toBe(-1);
   });
   it("toggles a checkbox with the keyboard and blocks a disabled one", async () => {
     const changed = vi.fn();
@@ -290,10 +255,10 @@ describe("public component behavior", () => {
   });
 });
 
-it("keeps tracked captions readable as complete accessible headings", () => {
+it("los títulos de grupo y de columna se leen enteros", () => {
   render(
     <>
-      <SettingGroup number={1} title="Interfaz">
+      <SettingGroup title="Interfaz">
         <p>Preferencias</p>
       </SettingGroup>
       <RailBlock title="Diagnóstico" icon="v-monitor">
@@ -301,46 +266,8 @@ it("keeps tracked captions readable as complete accessible headings", () => {
       </RailBlock>
     </>,
   );
-  expect(screen.getByRole("heading", { name: "01 Interfaz" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Interfaz" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Diagnóstico" })).toBeTruthy();
-});
-
-it("keeps a decorative Soon lock navigable while protecting a restricted item", async () => {
-  const select = vi.fn();
-  render(
-    <TooltipProvider delay={0}>
-      <Sidebar
-        label="Navegación"
-        footer={null}
-        collapsed
-        active="soon"
-        onSelect={select}
-        groups={[
-          {
-            label: "Módulos",
-            items: [
-              {
-                id: "soon",
-                label: "Próximamente",
-                icon: "v-gauge",
-                lockBadge: true,
-              },
-              {
-                id: "restricted",
-                label: "Restringido",
-                icon: "v-lock",
-                locked: "Sin acceso",
-              },
-            ],
-          },
-        ]}
-      />
-    </TooltipProvider>,
-  );
-  const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "Próximamente" }));
-  await user.click(screen.getByRole("button", { name: "Restringido" }));
-  expect(select.mock.calls).toEqual([["soon"]]);
 });
 
 it("preserves caller busy semantics and always announces an actual button operation", () => {

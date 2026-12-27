@@ -17,6 +17,7 @@ import {
 import { Button } from "../Button";
 
 const t = strategy.calc.accept;
+const alerts = strategy.calc.alerts;
 const shownChanges = 6;
 
 // What the host says of the accepted plan, in the words of the screen: the
@@ -49,6 +50,17 @@ export function ProposalLine({ unproven }: { unproven: boolean }) {
       )}
     </p>
   );
+}
+
+// The one-line summaries of the two notices of an accepted plan.
+export const acceptedLine = (accepted: StrategyAcceptedView) =>
+  accepted.saved ? alerts.saved : alerts.unsaved;
+export function staleLine(accepted: StrategyAcceptedView) {
+  if (accepted.state !== "staleUnreachable") return alerts.stale;
+  if (cannotReach(accepted.unreachable)) return alerts.unreachable;
+  return accepted.unreachable?.cause === "reserveNotMet"
+    ? alerts.reserve
+    : alerts.unchecked;
 }
 
 // The accepted plan is only in this session until the file is saved; when it is
@@ -295,19 +307,10 @@ export function StaleNotice({
       </div>
     </>
   );
-  return strong ? (
-    <div
-      className="strategy-notice strategy-stale"
-      data-tone="error"
-      role="alert"
-      aria-labelledby={`${id}-title`}
-    >
-      {body}
-    </div>
-  ) : (
+  return (
     <section
       className="strategy-notice strategy-stale"
-      data-tone="warn"
+      data-tone={strong ? "error" : "warn"}
       aria-labelledby={`${id}-title`}
     >
       {body}
@@ -337,9 +340,11 @@ export function AcceptedMenu({
         ref={triggerRef}
         disabled={disabled}
         aria-label={t.menu}
+        title={t.menu}
         className="v-button v-button--neutral v-button--md"
       >
-        {strategy.symbols.more}
+        {/* un ✓, para no confundirlo con el «⋯» del archivo */}
+        <Icon name="check" />
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner className="v-positioner" align="end" sideOffset={6}>

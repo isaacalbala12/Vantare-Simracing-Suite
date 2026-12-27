@@ -7,7 +7,6 @@ import type {
   StrategyEditStop,
   StrategyEditView,
   StrategyField,
-  StrategyMetrics,
   StrategyPit,
   StrategyPlanState,
   StrategyPlanView,
@@ -169,44 +168,15 @@ export function certificateNotice(result: StrategyCalculationView): Notice {
   };
 }
 
-export function planSubtitle(result: StrategyCalculationView) {
-  const { metrics, timeline } = result;
-  if (!metrics) return "";
-  if (metrics.pitCount === 0) return t.done.noStops(metrics.laps);
-  const stops = t.time.stops(metrics.pitCount);
-  return timeline
-    ? t.done.summary(t.time.stints(timeline.stints.length), stops, metrics.laps)
-    : t.done.stopsOnly(stops, metrics.laps);
-}
-
-// What the Paradas figure says about the tyres of the stops it has.
-export function tyresNote(pits: readonly StrategyPit[]) {
-  const fresh = pits.filter(({ changeTyres }) => changeTyres).length;
-  if (!pits.length) return "";
-  if (fresh === pits.length) return t.figures.allTyres;
-  return fresh === 0
-    ? t.figures.noTyres
-    : t.figures.someTyres(fresh, pits.length);
-}
-
-export function reserveNote(metrics: StrategyMetrics, finishLiters?: number) {
-  return [
-    t.figures.askedReserve(twoDecimals.format(metrics.fuelReserveRequiredLaps)),
-    finishLiters === undefined ? "" : liters(finishLiters),
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
-
-// «82,0 L · 100 %»; a resource the car does not use (0) is left out.
+// «82,0 L, 100 %»; a resource the car does not use (0) is left out.
 export function load(fuelLiters: number, vePercent: number) {
   const fuel = oneDecimal.format(fuelLiters);
   return [fuelLiters > 0 && `${fuel} L`, vePercent > 0 && percent(vePercent)]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
 }
 
-// The load added in a stop: «+78 L · +99 %»
+// The load added in a stop: «+78 L, +99 %»
 export function addedLoad(pit: StrategyPit) {
   return (
     [
@@ -214,7 +184,7 @@ export function addedLoad(pit: StrategyPit) {
       pit.vePercent > 0 && `+${percent(pit.vePercent)}`,
     ]
       .filter(Boolean)
-      .join(" · ") || t.noLoad
+      .join(", ") || t.noLoad
   );
 }
 
@@ -332,15 +302,6 @@ export function canAccept(plan: StrategyPlanView) {
   );
 }
 
-// A proposal that needs no warning: proven, with the step of the form.
-export function isCleanProposal(plan: StrategyPlanView) {
-  return (
-    canAccept(plan) &&
-    plan.result?.certificate === "proven" &&
-    !plan.result.degraded
-  );
-}
-
 // 2 seconds → «2,0 s»; 75 seconds → «1 min 15 s»
 export function secondsText(seconds: number) {
   const whole = Math.abs(seconds);
@@ -371,11 +332,11 @@ export function durationNote(compare: StrategyCompare | null) {
     : c.figureFaster(secondsText(compare.deltaSeconds));
 }
 
-// «6:01:04 · 5 paradas»
+// «6:01:04, 5 paradas»
 export function planSummary(result: StrategyCalculationView) {
   const { metrics } = result;
   return metrics
-    ? `${clock(metrics.totalSeconds)} · ${t.time.stops(metrics.pitCount)}`
+    ? `${clock(metrics.totalSeconds)}, ${t.time.stops(metrics.pitCount)}`
     : "";
 }
 
@@ -539,111 +500,6 @@ export function changedFields(plan: StrategyPlanView) {
   return new Set<StrategyField>(
     (plan.accepted?.changes ?? []).map(({ field }) => field),
   );
-}
-
-export type CardText = {
-  tag: Tag | null;
-  title: string;
-  certificate: string;
-  // a quiet line, or one that asks for attention
-  notes: { tone: "info" | "warn"; text: string }[];
-  // «Aceptar propuesta» in the card: only for a proposal that loses nothing and needs no warning
-  accept: boolean;
-};
-
-// The card of the Carrera tab: what the plan says in a line, or nothing.
-export function planCard(plan: StrategyPlanView): CardText | null {
-  const { result, accepted } = plan;
-  const c = t.card;
-  const none = { tag: null, certificate: "", notes: [], accept: false };
-  // only the accepted plan on view: its state is what the card says
-  if (!result && isAcceptedOnly(plan) && accepted)
-    return acceptedCard(accepted);
-  if (!result) return null;
-  const notice = certificateNotice(result);
-  const certificate = `${notice.title}.`;
-  if (result.certificate === "no_solution")
-    return { ...none, title: c.noSolution, certificate };
-  if (!result.metrics) return { ...none, title: c.unfinished, certificate };
-  if (plan.state === "calculating") return { ...none, title: c.recalculating };
-  if (plan.state === "edited")
-    return {
-      ...none,
-      title: c.modified,
-      notes: [{ tone: "warn", text: t.adjust.pending.accept }],
-    };
-  const duration = clock(result.metrics.totalSeconds);
-  const stops = t.time.stops(result.metrics.pitCount);
-  if (accepted && isAcceptedOnView(plan)) return acceptedCard(accepted);
-  if (!canAccept(plan))
-    return { ...none, title: c.done(duration, stops), certificate };
-  const difference = differsFromAccepted(plan)
-    ? differenceText(accepted?.compare ?? null)
-    : null;
-  // same stops as an accepted plan that is outdated: it brings it up to date
-  if (isOutdatedSame(plan))
-    return {
-      tag: { tone: "neutral", text: t.accept.tags.proposal },
-      title: c.done(duration, stops),
-      certificate,
-      notes: [{ tone: "warn", text: c.outdatedSame }],
-      accept: false,
-    };
-  return {
-    tag: { tone: "neutral", text: t.accept.tags.proposal },
-    title: c.done(duration, stops),
-    certificate,
-    notes:
-      difference === null
-        ? [{ tone: "info", text: t.accept.proposal }]
-        : [{ tone: "warn", text: c.differs(difference) }],
-    accept: isCleanProposal(plan) && difference === null,
-  };
-}
-
-function acceptedCard(accepted: StrategyAcceptedView): CardText {
-  const c = t.card;
-  const duration = clock(accepted.result.metrics?.totalSeconds ?? 0);
-  const stops = t.time.stops(accepted.result.metrics?.pitCount ?? 0);
-  const tag = acceptedTag(accepted);
-  if (accepted.state === "accepted")
-    return {
-      tag,
-      title: c.accepted(duration, stops),
-      certificate: `${certificateNotice(accepted.result).title}.`,
-      notes: [],
-      accept: false,
-    };
-  const [first] = accepted.changes;
-  const changed =
-    accepted.changes.length === 1 && first
-      ? first.before === null || first.after === null
-        ? c.changedHidden(changeLabel(first.field))
-        : c.changedOne(
-            changeLabel(first.field),
-            changeValue(first.field, first.before),
-            changeValue(first.field, first.after),
-          )
-      : accepted.changes.length === 0
-        ? c.changedUnknown
-        : c.changedMany(accepted.changes.length);
-  return {
-    tag,
-    title: c.acceptedOutdated(duration, stops),
-    certificate: changed,
-    notes: [
-      {
-        tone: "warn",
-        text:
-          accepted.state === "stale"
-            ? c.staleReaches
-            : accepted.unreachable
-              ? `${unreachableText(accepted.unreachable)} ${c.staleRecalculate}`
-              : c.staleRecalculate,
-      },
-    ],
-    accept: false,
-  };
 }
 
 // The line for the single role="status": says what changed in the plan since

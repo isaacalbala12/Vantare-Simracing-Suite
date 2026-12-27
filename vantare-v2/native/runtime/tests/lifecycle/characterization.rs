@@ -39,7 +39,6 @@ pub(super) fn scenarios() -> Vec<(&'static str, fn())> {
             "real_overlays_stop_exits_cleanly_on_eof_before_deadline",
             real_stop,
         ),
-        ("rust_session_hub_close_respects_live_state", hub_matrix),
         (
             "real_overlays_tray_hub_is_unowned_and_restart_is_unconsumed",
             tray_hub,
@@ -60,10 +59,6 @@ pub(super) fn scenarios() -> Vec<(&'static str, fn())> {
         (
             "normal_overlays_ignore_the_qa_handler_entry",
             normal_ignores_qa,
-        ),
-        (
-            "rust_session_restart_request_starts_a_new_session",
-            beta_restart_live,
         ),
         (
             "rust_session_crashed_hub_retries_without_stopping_overlays",
@@ -357,62 +352,6 @@ fn real_stop() {
     }
 }
 
-fn hub_matrix() {
-    use super::session::{Action, Event, Policy, Reason, Session};
-    use vantare_domain::SourceState;
-    for state in [
-        SourceState::Waiting,
-        SourceState::Live,
-        SourceState::Paused,
-        SourceState::Stale,
-        SourceState::Lost,
-    ] {
-        let now = Instant::now();
-        let mut session = Session::new(
-            [Policy::core(2), Policy::consumer(2), Policy::consumer(2)],
-            Duration::from_secs(5),
-            now,
-        );
-        assert_eq!(
-            session.paso(
-                Event::Tick {
-                    permitted: true,
-                    workers_done: false
-                },
-                now
-            ),
-            vec![Action::Spawn(0), Action::Spawn(1), Action::Spawn(2)]
-        );
-        for child in 0..3 {
-            session.paso(Event::Started(child), now);
-        }
-        let event = if state == SourceState::Live {
-            Event::Detached(2)
-        } else {
-            Event::Exited {
-                child: 2,
-                success: true,
-            }
-        };
-        let actions = session.paso(event, now);
-        if state == SourceState::Live {
-            assert_eq!(actions, [] as [crate::session::Action; 0]);
-            assert!(!session.stopping());
-            assert_eq!(session.paso(Event::OpenHub(2), now), vec![Action::Spawn(2)]);
-        } else {
-            assert!(actions.contains(&Action::StopWorkers), "{state:?}");
-            assert!(actions.contains(&Action::Close(1)), "{state:?}");
-            assert!(matches!(
-                session.phase,
-                super::session::Phase::Stopping {
-                    reason: Reason::Finished(2),
-                    ..
-                }
-            ));
-        }
-    }
-}
-
 fn tray_hub() {
     let mut real = Real::start("tray-hub");
     let overlays = real.ready();
@@ -579,56 +518,6 @@ fn normal_ignores_qa() {
         "el binario normal no tiene entrada de prueba"
     );
     real.stop();
-}
-
-fn beta_restart_live() {
-    use super::session::{Action, Event, Policy, Session};
-    let scenario = Scenario::new("rust-restart-live");
-    let now = Instant::now();
-    let mut session = Session::new(
-        [Policy::core(2), Policy::consumer(2), Policy::consumer(2)],
-        Duration::from_secs(5),
-        now,
-    );
-    session.paso(
-        Event::Tick {
-            permitted: true,
-            workers_done: false,
-        },
-        now,
-    );
-    for child in 0..3 {
-        session.paso(Event::Started(child), now);
-    }
-    fs::write(scenario.file("restart-request"), b"1").unwrap();
-    assert!(
-        session
-            .paso(
-                Event::Exited {
-                    child: 2,
-                    success: true
-                },
-                now
-            )
-            .contains(&Action::Close(1))
-    );
-    assert!(super::restart::take(&scenario.dir).unwrap());
-    assert!(!super::restart::take(&scenario.dir).unwrap());
-    let mut restarted = Session::new(
-        [Policy::core(2), Policy::consumer(2), Policy::consumer(2)],
-        Duration::from_secs(5),
-        now,
-    );
-    assert_eq!(
-        restarted.paso(
-            Event::Tick {
-                permitted: true,
-                workers_done: false
-            },
-            now
-        ),
-        vec![Action::Spawn(0), Action::Spawn(1), Action::Spawn(2)]
-    );
 }
 
 fn beta_hub_crash() {

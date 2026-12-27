@@ -32,7 +32,7 @@ foreach($case in @(
     Reject {Get-PublicArtifact 'vantare-hub.exe' $bad}
 }
 $payload=Join-Path $root 'payload'
-foreach($name in @('README.md','licenses/OFL-Inter.txt','dependencies.json','licenses/hub-web-notices.txt')+@($inventory.executables|ForEach-Object {"bin/$_"})+@($inventory.resources|ForEach-Object {"bin/fixtures/$_"})){
+foreach($name in @('README.md','licenses/OFL-Inter.txt','licenses/OFL-Rajdhani.txt','licenses/OFL-SpaceMono.txt','dependencies.json','licenses/hub-web-notices.txt')+@($inventory.executables|ForEach-Object {"bin/$_"})+@($inventory.resources|ForEach-Object {"bin/fixtures/$_"})){
     Put (Join-Path $payload $name) 'fixture'
 }
 foreach($name in $inventory.executables){Put (Join-Path $payload "bin/$name.sha256") "$(Get-NativeHash (Join-Path $payload "bin/$name"))  $name`n"}
@@ -111,6 +111,21 @@ Assert-NativeDistributionTree (Join-Path $root 'qa')
 $cleanArchive=Join-Path $root 'qa-asar-clean.zip'
 New-BuildZip (Join-Path $root 'qa') $cleanArchive
 Assert-NativeDistributionArchive $cleanArchive
+# El motor de instalación es obligatorio y se comprueba como los demás.
+$motor=Join-Path $payload 'bin/vantare-motor.exe'
+$motorBytes=[IO.File]::ReadAllBytes($motor)
+[IO.File]::Delete($motor)
+Reject {Assert-PublicInventory $payload $inventory $files}
+Put $motor 'motor manipulado'
+Reject {Assert-PublicInventory $payload $inventory $files}
+[IO.File]::WriteAllBytes($motor,$motorBytes)
+$extractedArchive=Join-Path $root 'inventory.zip'
+New-BuildZip $payload $extractedArchive
+$extracted=Join-Path $root 'extracted'
+[IO.Compression.ZipFile]::ExtractToDirectory($extractedArchive,$extracted)
+Assert-PublicInventory $extracted $inventory $files
+'PASS motor: required member, sidecar and hashes after ZIP extraction'
+
 'PASS public inventory: declared extra EXE/sidecar, sealed UI, tampering, QA ASAR and Hub update TEST authority'
 
 $project=Join-Path $root 'notices'

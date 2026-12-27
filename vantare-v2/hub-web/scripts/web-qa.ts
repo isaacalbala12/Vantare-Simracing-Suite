@@ -4,7 +4,12 @@ import { build, preview } from "vite";
 /** Browser-only QA stays outside out/, which is copied into the product package. */
 export async function webQaPreview() {
   const project = resolve(import.meta.dirname, "..");
-  const output = resolve(project, "test-results/web-renderer");
+  // Se vacía al compilar: dos guiones a la vez necesitan carpetas distintas.
+  const output = resolve(
+    project,
+    "test-results",
+    process.env.VANTARE_WEB_QA_DIR ?? "web-renderer",
+  );
   await build({
     configFile: resolve(project, "vite.web.config.ts"),
     logLevel: "error",

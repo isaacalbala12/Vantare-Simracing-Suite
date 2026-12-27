@@ -447,7 +447,8 @@ it("tells Main that real content mounted with the consent question (ISA-2785)", 
     { name: text.crashesLabel },
     { timeout: 10000 },
   );
-  expect(contentMounted).toHaveBeenCalled();
+  // The effect may run just after the screen is found: wait for it.
+  await waitFor(() => expect(contentMounted).toHaveBeenCalled());
 }, 20000);
 it("never tells Main that real content mounted on the load error (ISA-2785)", async () => {
   intercept((value) =>

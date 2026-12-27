@@ -202,6 +202,7 @@ pub(crate) mod tests {
     use std::io::Cursor;
     use std::time::Duration;
 
+    use vantare_domain::live_strategy::{Alert, Confidence, LiveStrategy, Reason, Verdict};
     use vantare_domain::{
         Capabilities, Capability, Car, CarId, Class, ClassId, Damage, Driver, DriverId,
         DriverRating, Flag, FlagKind, FlagScope, Fuel, Gap, Origin, PitService, Player, Pose,
@@ -292,6 +293,7 @@ pub(crate) mod tests {
             "delta_optimal_s",
             "delta_leader_s",
             "lap_invalid",
+            "live_strategy",
         ] {
             assert!(player.remove(field).is_some(), "{field}");
         }
@@ -441,6 +443,10 @@ pub(crate) mod tests {
             delta_optimal_s: Quality::Estimated(0.388),
             delta_leader_s: Quality::Reliable(-0.05),
             lap_invalid: Quality::Reliable(true),
+            live_strategy: Quality::Estimated(vantare_domain::live_strategy::LiveStrategy {
+                margin_laps: -0.6,
+                ..Default::default()
+            }),
             damage: Damage {
                 aero: Quality::Reliable(0.9),
                 body: Quality::Estimated(0.8),
@@ -451,6 +457,13 @@ pub(crate) mod tests {
                     Quality::Stale(0.5),
                     Quality::Reliable(0.25),
                 ],
+                suspension_wheels: Quality::Reliable([1.0, 0.75, 0.5, 0.25]),
+                zones: Quality::Reliable([0, 1, 2, 0, 1, 2, 0, 1]),
+                part_detached: Quality::Reliable(true),
+                wheels_detached: Quality::Stale([false, true, false, false]),
+                repair_s: Quality::Estimated(12.5),
+                vehicle_file: vantare_domain::VehicleFile::new("5_24_PRUEBA1")
+                    .map_or(Quality::Unavailable, Quality::Reliable),
             },
         }
     }
@@ -605,12 +618,32 @@ pub(crate) mod tests {
                     body: self.f(),
                     suspension: self.f(),
                     tyre_wear: [self.f(), self.f(), self.f(), self.f()],
+                    ..Damage::default()
                 },
                 delta_best_s: self.f(),
                 // Booleanos consecutivos: calidades distintas entre sí.
                 pit_limiter_active: self.yes(),
                 pit_stop_stopped: self.yes(),
                 lap_invalid: self.yes(),
+                live_strategy: self.q(|n| {
+                    let f = f64::from(n);
+                    LiveStrategy {
+                        verdict: Verdict::Stop,
+                        held: true,
+                        reason: Reason::Energy,
+                        confidence: Confidence::Sure,
+                        alert: Alert::Soon,
+                        age_s: f + 0.1,
+                        margin_laps: f + 0.2,
+                        race_laps: n + 1,
+                        first_stop_lap: n + 2,
+                        last_stop_lap: n + 3,
+                        stops: n + 4,
+                        fuel_add_l: f + 0.3,
+                        energy_add: f + 0.4,
+                        saving_per_lap: f + 0.5,
+                    }
+                }),
                 pit_loss_s: self.f(),
                 pit_service: PitService {
                     refuel_target_l: self.f(),
@@ -1133,6 +1166,44 @@ pub(crate) mod tests {
                 serde_json::json!(vec!["unavailable"; count]);
             assert!(serde_json::from_value::<SnapshotDto>(malformed).is_err());
         }
+    }
+
+    /// Una foto de antes, sin los daños nuevos, se lee; un fichero de coche que
+    /// no es un nombre llega como si no estuviera.
+    #[test]
+    fn new_damage_fields_are_optional_and_the_vehicle_file_is_only_a_name() {
+        let mut json = serde_json::to_value(SnapshotDto::from(&rich_snapshot(1, 1))).unwrap();
+        let read = |json: &serde_json::Value| {
+            crate::snapshot_from_json(&json.to_string())
+                .expect("foto")
+                .state
+                .player
+                .expect("jugador")
+                .damage
+        };
+        assert_eq!(
+            read(&json),
+            rich_snapshot(1, 1).state.player.unwrap().damage
+        );
+        for name in ["..\\otro", "../otro", "a/b", "", &"a".repeat(65)] {
+            json["state"]["player"]["damage_vehicle_file"] = serde_json::json!({"reliable": name});
+            assert_eq!(read(&json).vehicle_file, Quality::Unavailable, "{name}");
+        }
+        let player = json["state"]["player"].as_object_mut().unwrap();
+        for field in [
+            "damage_suspension_wheels",
+            "damage_zones",
+            "damage_part_detached",
+            "damage_wheels_detached",
+            "damage_repair_s",
+            "damage_vehicle_file",
+        ] {
+            player.remove(field);
+        }
+        let old = read(&json);
+        assert_eq!(old.zones, Quality::Unavailable);
+        assert_eq!(old.repair_s, Quality::Unavailable);
+        assert_eq!(old.aero, Quality::Reliable(0.9));
     }
 
     #[test]

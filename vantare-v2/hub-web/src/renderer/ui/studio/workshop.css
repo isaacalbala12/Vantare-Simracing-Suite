@@ -18,9 +18,9 @@
   min-width: 0;
 }
 .v-workshop-picker:first-child {
-  flex: 0.78;
+  flex: 0.9;
 }
-.v-workshop-picker > .v-button {
+.h .v-workshop-picker > .v-button {
   width: 30px;
   min-width: 30px;
   height: 48px;
@@ -33,11 +33,12 @@
   min-width: 0;
   height: 48px;
   gap: 10px;
-  padding: 0 10px 0 8px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--edge);
-  color: var(--text-1);
-  background: var(--surface-2);
+  padding: 0 14px 0 8px;
+  border-radius: var(--h-radius-l);
+  border: 1px solid var(--h-border);
+  color: var(--h-text);
+  background: var(--h-control-bg);
+  font: inherit;
   text-align: left;
 }
 .v-workshop-select[aria-expanded="true"] {
@@ -52,6 +53,7 @@
   flex: 1;
   min-width: 0;
 }
+.v-workshop-select small,
 .v-workshop-select strong {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -80,9 +82,10 @@
   max-height: min(560px, var(--available-height));
   overflow: auto;
   padding: 6px;
-  background: var(--surface-elevated);
-  border: 1px solid var(--line-3);
-  box-shadow: var(--shadow-neo);
+  background: var(--h-popover);
+  border: 1px solid var(--h-border-strong);
+  border-radius: var(--h-radius-popup);
+  box-shadow: var(--h-shadow);
 }
 .v-workshop-option {
   display: flex;
@@ -94,21 +97,19 @@
 }
 .v-workshop-option > :where(:first-child) small {
   display: block;
-  font: 11px var(--font-mono);
+  font: 11px var(--font-sans);
 }
 .v-workshop-popup [role="group"] > :first-child {
   padding: 8px 10px 4px;
   color: var(--text-2);
-  font: 700 12px var(--font-display);
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
+  font: 600 12px var(--font-sans);
 }
 .v-workshop-photo,
 .v-workshop-rights {
   margin: 0;
-  border: 1px solid var(--edge);
-  border-radius: var(--radius-lg);
-  background: var(--surface-1);
+  border: 1px solid var(--h-border);
+  border-radius: var(--h-radius-panel);
+  background: var(--h-card);
 }
 .v-workshop-photo {
   display: flex;
@@ -214,19 +215,17 @@
   gap: 3px;
   min-height: 86px;
   padding: 12px 18px 13px;
-  border: 1px solid var(--edge);
-  border-radius: var(--radius-lg);
-  background: var(--surface-1);
+  border: 1px solid var(--h-border);
+  border-radius: var(--h-radius-panel);
+  background: var(--h-card);
   overflow-wrap: anywhere;
 }
 .v-workshop-caption[data-empty="true"] {
   visibility: hidden;
 }
 .v-workshop-caption > span {
-  color: var(--accent-bright);
-  font: 700 12px var(--font-display);
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
+  color: var(--h-text-2);
+  font: 500 var(--h-small) var(--font-sans);
 }
 .v-workshop-caption p {
   margin: 0;
@@ -263,10 +262,9 @@
   padding-top: 18px;
 }
 .v-workshop-rail h2 {
-  color: var(--text-1);
-  font: 700 14px var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: 0.2em;
+  color: var(--h-text);
+  font-size: var(--h-heading);
+  font-weight: 600;
 }
 .v-workshop-number {
   display: flex;
@@ -275,7 +273,8 @@
   color: var(--text-2);
 }
 .v-workshop-number strong {
-  font: 700 44px / 0.9 var(--font-display);
+  font: 650 44px / 0.9 var(--font-sans);
+  letter-spacing: var(--h-figures);
   color: var(--text-1);
 }
 .v-workshop-number small {
@@ -299,11 +298,11 @@
   border: 1px solid var(--edge);
   background: var(--surface-2);
   color: var(--text-2);
-  font: 600 11px var(--font-mono);
+  font: 600 11px var(--font-sans);
 }
 .v-workshop-frames li[data-current="true"] {
-  background: var(--accent);
-  color: var(--text-on-accent);
+  background: var(--h-start);
+  color: var(--h-on-start);
 }
 .v-workshop-frame-actions {
   border: 0;
@@ -311,14 +310,14 @@
   min-width: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: auto auto 1fr;
-  gap: 6px;
+  grid-template-columns: repeat(3, auto);
+  justify-content: space-between;
+  gap: 2px;
 }
-.v-workshop-frame-actions .v-button {
-  padding-inline: 7px;
-  gap: 4px;
+.h .v-workshop-frame-actions .v-button {
+  padding-inline: 4px;
+  gap: 2px;
   justify-content: center;
-  border-radius: var(--radius-md);
 }
 .v-workshop-frame-actions .v-button svg {
   width: 14px;
@@ -334,9 +333,9 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  background: var(--surface-1);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--edge);
+  background: var(--h-card);
+  border-radius: var(--h-radius);
+  border: 1px solid var(--h-border);
   padding: 10px 12px;
 }
 .v-workshop-rail p {
@@ -349,5 +348,5 @@
 }
 .v-workshop-id code {
   overflow-wrap: anywhere;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
 }

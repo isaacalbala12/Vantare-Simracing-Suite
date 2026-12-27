@@ -7,5 +7,5 @@ export function zoneLabel(at: number, long = false) {
   const minutes = -new Date(at).getTimezoneOffset(),
     absolute = Math.abs(minutes);
   const offset = `${minutes < 0 ? "-" : "+"}${Math.floor(absolute / 60)}${absolute % 60 ? `:${String(absolute % 60).padStart(2, "0")}` : ""}`;
-  return long ? `${city} · UTC${offset}` : `${city} ${offset}`;
+  return long ? `${city} (UTC${offset})` : `${city} ${offset}`;
 }

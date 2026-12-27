@@ -213,10 +213,16 @@ class ScopeTests(unittest.TestCase):
     def test_hub_web_only_pr_keeps_the_web_workflow_and_skips_native(self):
         repo = Path(__file__).resolve().parents[3]
         workflow = (repo / '.github/workflows/hub-web.yml').read_text(encoding='utf-8')
-        # Las dos listas (push y pull_request); el JSON lo lee un test de hub-web.
+        # Filtra el push. La PR no: «Hub web» es obligatoria y tiene que contestar
+        # siempre; `scope` mira las mismas rutas. El JSON lo lee un test de hub-web.
         paths = ("paths: ['vantare-v2/hub-web/**', '.github/workflows/hub-web.yml', "
                  "'supabase/functions/scripts/polar-launch-prices.json']")
-        self.assertEqual(workflow.count(paths), 2)
+        self.assertEqual(workflow.count('paths:'), 1)
+        self.assertLess(workflow.index('  push:'), workflow.index(paths))
+        self.assertLess(workflow.index(paths), workflow.index('  pull_request:'))
+        self.assertIn(r"""'^"?(vantare-v2/hub-web/|\.github/workflows/hub-web\.yml$|"""
+                      r"supabase/functions/scripts/polar-launch-prices\.json$)'", workflow)
+        self.assertIn('    name: Hub web\n    needs: [scope, web, web-pages, web-analysis]\n    if: always()\n', workflow)
         spec = importlib.util.spec_from_file_location(
             'native_gate_scope', repo / '.github/scripts/native_gate_scope.py')
         scope = importlib.util.module_from_spec(spec)

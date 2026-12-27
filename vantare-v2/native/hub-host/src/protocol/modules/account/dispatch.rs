@@ -175,7 +175,9 @@ pub(super) fn dispatch(
         | Request::AccountDeviceReset { .. }
         | Request::AccountRetry { .. }
         | Request::AccountBack { .. }
-        | Request::AccountChoose { .. } => match session.account_request(id, request) {
+        | Request::AccountChoose { .. }
+        | Request::AccountRefresh { .. }
+        | Request::AccountDelete { .. } => match session.account_request(id, request) {
             Ok(None) => Ok(()),
             Ok(Some(value)) => session.respond(
                 pipe,

@@ -8,8 +8,10 @@ import {
   metres,
   comparisonText as t,
 } from "../../i18n/comparison.es";
-export const plotLeft = 112,
-  plotWidth = 640;
+
+/** Márgenes de las gráficas, en píxeles: se dibujan a su tamaño real. */
+export const plotLeft = 46,
+  plotRight = 10;
 export type PlotAxis = {
   time: boolean;
   range: [number, number];
@@ -23,7 +25,9 @@ export function tracePath(
   points: AnalysisPoint[],
   axis: Omit<PlotAxis, "gaps">,
   y: (n: number) => number,
+  width = 800,
 ) {
+  const plotWidth = Math.max(1, width - plotLeft - plotRight);
   let segment: number | undefined;
   return points
     .map((p) => {
@@ -42,10 +46,17 @@ export function tracePath(
     })
     .join(" ");
 }
-type Signal = "speed" | "throttle" | "brake" | "delta";
-function preparePlot(data: Compared, signal: Signal, axis: PlotAxis) {
+export type Signal = "speed" | "throttle" | "brake" | "delta";
+const titleRoom = 20;
+function preparePlot(
+  data: Compared,
+  signal: Signal,
+  axis: PlotAxis,
+  width: number,
+  height: number,
+) {
   const delta = signal === "delta";
-  const height = signal === "speed" ? 164 : delta ? 140 : 96;
+  const plotWidth = Math.max(1, width - plotLeft - plotRight);
   const points = delta
     ? (data.delta ?? [])
     : [...data[signal].a, ...data[signal].b];
@@ -55,7 +66,9 @@ function preparePlot(data: Compared, signal: Signal, axis: PlotAxis) {
     : signal === "speed"
       ? Math.max(300, ...points.map((p) => p.value))
       : 100;
-  const y = (n: number) => 10 + ((max - n) / (max - min)) * (height - 36);
+  const bottom = delta ? 18 : 6;
+  const y = (n: number) =>
+    titleRoom + ((max - n) / (max - min)) * (height - titleRoom - bottom);
   const x = (n: number) =>
     plotLeft +
     ((n - axis.range[0]) / (axis.range[1] - axis.range[0] || 1)) * plotWidth;
@@ -67,29 +80,21 @@ function preparePlot(data: Compared, signal: Signal, axis: PlotAxis) {
         ["b", windowPoints(data[signal].b, axis.distance)],
       ] as const);
   const reason = data.deltaUnavailable ? t[data.deltaUnavailable] : t.noDelta;
-  const step = Math.max(
-    1000,
-    Math.ceil((axis.range[1] - axis.range[0]) / 8000) * 1000,
-  );
+  const span = axis.range[1] - axis.range[0];
+  const step = Math.max(1000, Math.ceil(span / 6000) * 1000);
   const firstTick = Math.ceil(axis.range[0] / step) * step;
-  const ticks = axis.time
-    ? Array.from(
-        { length: 7 },
-        (_, i) => axis.range[0] + (i * (axis.range[1] - axis.range[0])) / 6,
-      )
-    : Array.from(
-        {
-          length: Math.max(
-            0,
-            Math.floor((axis.range[1] - firstTick) / step) + 1,
-          ),
-        },
-        (_, i) => firstTick + i * step,
-      );
-
+  const even = Array.from(
+    { length: 6 },
+    (_, i) => axis.range[0] + ((i + 0.5) * span) / 6,
+  );
+  const whole = Array.from(
+    { length: Math.max(0, Math.floor((axis.range[1] - firstTick) / step) + 1) },
+    (_, i) => firstTick + i * step,
+  );
+  const ticks = axis.time || whole.length < 2 ? even : whole;
   const paths = series.map(([side, values]) => ({
     side,
-    d: tracePath(values, axis, y),
+    d: tracePath(values, axis, y, width),
   }));
   const first = visiblePoints[0],
     last = visiblePoints.at(-1);
@@ -103,42 +108,18 @@ function preparePlot(data: Compared, signal: Signal, axis: PlotAxis) {
     to !== null &&
     visiblePoints.every((p) => p.segment === first.segment) &&
     (!axis.time || visiblePoints.every((p) => p.elapsed !== null))
-      ? `${tracePath(visiblePoints, axis, y)} L${x(to)},${y(0)} L${x(from)},${y(0)} Z`
+      ? `${tracePath(visiblePoints, axis, y, width)} L${x(to)},${y(0)} L${x(from)},${y(0)} Z`
       : undefined;
-  const labels = series.flatMap(([side, values]) => {
-    if (side === "delta") return [];
-    const last = values
-      .filter((p) => {
-        const coordinate = plotCoordinate(p, axis.time);
-        return coordinate !== null && coordinate <= axis.range[1];
-      })
-      .at(-1);
-    if (!last) return [];
-    const coordinate = plotCoordinate(last, axis.time);
-    if (coordinate === null) return [];
-    return [
-      {
-        side,
-        x: Math.min(plotLeft + plotWidth - 16, x(coordinate) + 8),
-        y: Math.max(
-          side === "a" ? 14 : 28,
-          Math.min(height - 16, y(last.value) + (side === "a" ? -8 : 12)),
-        ),
-      },
-    ];
-  });
   return {
     delta,
-    height,
-    min,
-    max,
+    plotWidth,
     y,
     x,
     reason,
     ticks,
     paths,
     area,
-    labels,
+    marks: delta ? [0] : signal === "speed" ? [100, 200] : [0, 100],
     gaps: axis.gaps,
   };
 }
@@ -146,150 +127,96 @@ export const ComparisonPlot = memo(function ComparisonPlot({
   data,
   signal,
   axis,
+  width = 800,
+  height = 140,
 }: {
   data: Compared;
   signal: Signal;
   axis: PlotAxis;
+  width?: number;
+  height?: number;
 }) {
   const id = useId();
-  const {
-    delta,
-    height,
-    min,
-    max,
-    y,
-    x,
-    reason,
-    ticks,
-    paths,
-    area,
-    labels,
-    gaps,
-  } = useMemo(() => preparePlot(data, signal, axis), [data, signal, axis]);
+  const { delta, plotWidth, y, x, reason, ticks, paths, area, marks, gaps } =
+    useMemo(
+      () => preparePlot(data, signal, axis, width, height),
+      [data, signal, axis, width, height],
+    );
   return (
     <svg
-      className="v-an-trace"
-      viewBox={`0 0 800 ${height}`}
+      className="h-an-plot"
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
       role="img"
       aria-label={t[signal]}
-      aria-description={`${t.legend} ${axis.time ? t.timeHelp : t.direction} ${data.delta === null ? reason : ""}`}
+      aria-description={`${t.interval} ${axis.time ? t.timeAxis : t.direction} ${data.delta === null ? reason : ""}`}
     >
       <defs>
         <clipPath id={`${id}-clip`}>
-          <rect x={plotLeft} y={0} width={plotWidth} height={height - 20} />
+          <rect x={plotLeft} y={0} width={plotWidth} height={height} />
         </clipPath>
-        <linearGradient
-          id={`${id}-delta`}
-          gradientUnits="userSpaceOnUse"
-          x1="0"
-          y1={y(max)}
-          x2="0"
-          y2={y(min)}
-        >
-          <stop
-            offset={`${(max / (max - min)) * 100}%`}
-            className="v-an-loss-stop"
-          />
-          <stop
-            offset={`${(max / (max - min)) * 100}%`}
-            className="v-an-gain-stop"
-          />
-        </linearGradient>
       </defs>
-      <text x={12} y={24} className="v-an-trace-label">
-        {t[signal]}
+      <text x={8} y={14} className="h-an-plot-title">
+        {delta ? t.deltaShort : t[signal]}
+        <tspan className="h-an-plot-unit">
+          {" "}
+          {delta ? t.positive : signal === "speed" ? analysisText.kmh : "%"}
+        </tspan>
       </text>
-      <text x={12} y={height - 20}>
-        {delta ? t.positive : signal === "speed" ? analysisText.kmh : "%"}
-      </text>
-      {[min, (min + max) / 2, max].map((tick) => (
-        <g key={tick}>
+      {marks.map((mark) => (
+        <g key={mark}>
           <line
             x1={plotLeft}
             x2={plotLeft + plotWidth}
-            y1={y(tick)}
-            y2={y(tick)}
-            className="v-an-trace-grid"
+            y1={y(mark)}
+            y2={y(mark)}
+            className="h-an-plot-grid"
           />
-          <text x={plotLeft + plotWidth + 8} y={y(tick) + 4}>
-            {delta ? tick.toFixed(1) : decimal(tick)}
+          <text x={plotLeft - 6} y={y(mark) + 4} textAnchor="end">
+            {decimal(mark)}
           </text>
         </g>
       ))}
       {delta && data.delta === null ? (
-        <g>
-          <rect
-            x={plotLeft}
-            y={8}
-            width={plotWidth}
-            height={height - 40}
-            className="v-an-empty-delta"
-          />
-          <text
-            x={plotLeft + plotWidth / 2}
-            y={height / 2 - 8}
-            textAnchor="middle"
-            className="v-an-trace-label"
-          >
-            {t.noDelta}
-          </text>
-          <foreignObject
-            x={plotLeft + 16}
-            y={height / 2}
-            width={plotWidth - 32}
-            height={48}
-          >
-            <p className="v-an-delta-reason">{reason}</p>
-          </foreignObject>
-        </g>
+        <text x={plotLeft + plotWidth / 2} y={height / 2} textAnchor="middle">
+          {t.noDelta}
+        </text>
       ) : (
         <g clipPath={`url(#${id}-clip)`}>
           {gaps.map(({ from, to }) => (
             <g key={`${from}-${to}`}>
               <rect
                 x={x(from)}
-                y={8}
+                y={titleRoom}
                 width={Math.max(0, x(to) - x(from))}
-                height={height - 30}
-                className="v-an-trace-gap"
+                height={Math.max(0, height - titleRoom - 6)}
+                className="h-an-plot-gap"
               />
               <text x={x((from + to) / 2)} y={height / 2} textAnchor="middle">
                 {t.noData}
               </text>
             </g>
           ))}
-          {area && (
-            <path
-              className="v-an-delta-area"
-              fill={`url(#${id}-delta)`}
-              d={area}
-            />
-          )}
+          {area && <path className="v-an-delta-area" d={area} />}
           {paths.map(({ side, d }) => (
             <path
               key={side}
               d={d}
               className={`v-an-trace-line v-an-series-${side}`}
-              style={delta ? { stroke: `url(#${id}-delta)` } : undefined}
             />
           ))}
-          <line
-            x1={0}
-            x2={0}
-            y1={0}
-            y2={height - 20}
-            className="v-an-trace-cursor"
-          />
         </g>
       )}
-      {labels.map(({ side, x, y }) => (
-        <text key={side} x={x} y={y} className={`v-an-series-${side}`}>
-          {t[side]}
-        </text>
-      ))}
       {delta &&
-        (ticks.length >= 2 ? ticks : axis.range).map((tick) => (
-          <text key={tick} x={x(tick)} y={height - 2} textAnchor="middle">
+        ticks.map((tick) => (
+          <text
+            key={tick}
+            x={x(tick)}
+            y={height - 4}
+            // La última marca, pegada al borde, no se sale.
+            textAnchor={x(tick) > width - 26 ? "end" : "middle"}
+          >
             {!axis.time && axis.distance[1] - axis.distance[0] < 1000
               ? metres(tick)
               : axisLabel(tick, axis.time)}

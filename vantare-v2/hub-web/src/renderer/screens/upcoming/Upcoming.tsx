@@ -5,7 +5,7 @@ import { SectionChrome } from "../../app/SectionChrome";
 import { useUi } from "../../app/UiState";
 import { upcoming as text } from "../../i18n/upcoming";
 import { UpcomingLayout } from "../../ui/UpcomingLayout";
-export function Upcoming({ module }: { module: "strategy" | "engineer" }) {
+export function Upcoming({ module }: { module: "strategy" }) {
   const navigate = useUi((state) => state.navigate);
   const { data: core = offline } = useQuery({
     queryKey: coreKey,

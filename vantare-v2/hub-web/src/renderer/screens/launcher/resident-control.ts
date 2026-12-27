@@ -345,6 +345,8 @@ export function useResidentControl(
     attempt,
     scope,
     capable: execution?.checkedControl === true,
+    /** Ha habido algún lanzamiento, aunque no se sepa cómo acabó. */
+    launched: !!execution?.events.length,
     hasProfiles: !!document?.profiles.length,
     cancelTarget,
     busy,

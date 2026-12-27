@@ -1,7 +1,6 @@
 import type { LocalReportView } from "../../contract/generated/contract";
 import { localDiagnosticText as text } from "../i18n/testing-local";
 import { Button } from "./Button";
-import { TrackedCaps } from "./TrackedCaps";
 import "./local-diagnostic.css";
 
 export function LocalDiagnosticView({
@@ -45,9 +44,7 @@ export function LocalDiagnosticView({
       )}
       <section className="v-testing-diagnostic-card">
         <header>
-          <h2>
-            <TrackedCaps>{text.title}</TrackedCaps>
-          </h2>
+          <h2>{text.title}</h2>
         </header>
         <div className="v-testing-diagnostic-body">
           {view ? (
@@ -70,9 +67,7 @@ export function LocalDiagnosticView({
               <p className="v-testing-diagnostic-uninstrumented">
                 {text.uninstrumented}
               </p>
-              <h3>
-                <TrackedCaps>{text.payload}</TrackedCaps>
-              </h3>
+              <h3>{text.payload}</h3>
               <pre>{view.report}</pre>
             </>
           ) : (

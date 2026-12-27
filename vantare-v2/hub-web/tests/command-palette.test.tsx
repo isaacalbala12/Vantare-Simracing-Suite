@@ -65,16 +65,16 @@ it("groups icons, metadata and shortcuts, filters by metadata and executes only 
       run,
     },
   ]);
-  expect(screen.getByText("IR A")).toBeTruthy();
-  expect(screen.getByText("ACCIONES")).toBeTruthy();
-  expect(screen.getByRole("group", { name: "IR A" })).toBeTruthy();
-  expect(screen.getByRole("group", { name: "ACCIONES" })).toBeTruthy();
+  expect(screen.getByText("Ir a")).toBeTruthy();
+  expect(screen.getByText("Hacer")).toBeTruthy();
+  expect(screen.getByRole("group", { name: "Ir a" })).toBeTruthy();
+  expect(screen.getByRole("group", { name: "Hacer" })).toBeTruthy();
   expect(screen.getByText("Ctrl L").tagName).toBe("KBD");
   expect(
     screen.getByRole("option", { name: /Inicio/ }).querySelector("svg"),
   ).toBeTruthy();
   await user.type(screen.getByRole("combobox"), "Perfil de Launcher");
-  expect(screen.queryByText("IR A")).toBeNull();
+  expect(screen.queryByText("Ir a")).toBeNull();
   await user.keyboard("{ArrowDown}{Enter}");
   expect(run).toHaveBeenCalledOnce();
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import type { Browser, Page } from "playwright-core";
 import { studioText } from "../src/renderer/i18n/studio";
+import AxeBuilder from "./axe.ts";
 import { until } from "./wait-for";
 
 /** Browser-only photos from the approved drawing, never a Rune capture. */
@@ -424,6 +424,13 @@ export async function checkStudioCatalogPhotos(
             assert.equal(fit.grew, false, `${fit.kind} photo is not upscaled`);
           }
         }
+        // Sin el ratón encima: «Añadir» sale al pasar y repite el nombre del botón.
+        await page.mouse.move(0, 0);
+        await page.waitForFunction(() =>
+          [...document.querySelectorAll(".v-studio-catalog-add")].every(
+            (node) => getComputedStyle(node).opacity === "0",
+          ),
+        );
         const report = await new AxeBuilder({ page }).analyze();
         results.push({
           theme,

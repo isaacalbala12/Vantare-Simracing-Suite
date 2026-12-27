@@ -19,6 +19,11 @@ hasInputs: boolean,
 acceptedPlan: StrategyAcceptedMark, };
 export type StrategyView = { revision: string, state: StrategyState, events: Array<StrategyEventSummary>, activeEventId: string | null, activeStrategyId: string | null, dirty: boolean, plan: StrategyPlanView, 
 /**
+ * The plan on view next to the best one with another number of stops;
+ * `null` when nothing is being compared. It never changes `plan`.
+ */
+comparison: StrategyComparison | null, 
+/**
  * The file the document lives in: its name, never its path. `null` before
  * the session opens.
  */
@@ -36,6 +41,22 @@ file: StrategyFile | null,
  * without stored inputs) as the document writes a number (`82.0`).
  */
 form: StrategyComputeForm | null, };
+export type StrategyComparison = { 
+/**
+ * Names the comparison: `strategy.cancel` closes it with this id.
+ */
+computeId: number, state: StrategyComparisonState, 
+/**
+ * One stop fewer; `null` while calculating or when that number cannot be.
+ */
+fewer: StrategyAlternative | null, 
+/**
+ * One stop more.
+ */
+more: StrategyAlternative | null, };
+export type StrategyComparisonState = "calculating" | "ready" | "failed";
+export type StrategyAlternative = { stops: number, unavailable: StrategyAlternativeReason | null, result: StrategyCalculationView | null, };
+export type StrategyAlternativeReason = "rules" | "noPlan" | "notFound";
 export type StrategyFields = { name: string, durationMinutes: string, fuelCapacityLiters: string, pitTransitSeconds: string, track: string, class: string, variantName: string, variantNote: string, variantMode: string, startAt: string, team: string, driverName: string, driverInitials: string, };
 export type StrategyComputeForm = { fields: StrategyFields, inputs: StrategySolverFields, };
 export type StrategySolverFields = { basePaceSeconds: string, fuelPerLapLiters: string, raceLaps: string, veCapacityPercent: string, vePerLapPercent: string, tyreLifeLaps: string, degradationSeconds: string, refuelRate: string, veRate: string, tyreServiceSeconds: string, formationSeconds: string, fuelStep: string, veStep: string, reserveLaps: string, serviceMode: string, };
@@ -205,7 +226,7 @@ export type StrategyAmountRange = { min: number, max: number, };
 export type StrategyAmountIssue = "belowMin" | "aboveMax" | "noRange";
 export type StrategyStopAmount = "fuelLiters" | "vePercent";
 export type StrategyStopServiceReason = "negative" | "aboveCapacity" | "offGrid" | "notInUse";
-export type StrategyReason = "searchBudgetExhausted" | "fineGridNoFallback" | "constraintsUnsatisfiable" | "noFeasiblePlan";
+export type StrategyReason = "searchBudgetExhausted" | "fineGridNoFallback" | "constraintsUnsatisfiable" | "noFeasiblePlan" | "chosenStopCount";
 export type StrategyFile = { 
 /**
  * The last segment of the path: no separators, no controls, at most 256 bytes.
@@ -284,7 +305,7 @@ export const strategyChangeTextLimit = 64 as const;
 export const strategyAcceptedStates = ["accepted","stale","staleUnreachable"] as const;
 export const strategyAcceptedMarks = ["none","accepted","stale"] as const;
 export const strategyUnreachableCauses = ["resourceExhausted","reserveNotMet","scheduleMismatch","other"] as const;
-export const strategyReasons = ["searchBudgetExhausted","fineGridNoFallback","constraintsUnsatisfiable","noFeasiblePlan"] as const;
+export const strategyReasons = ["searchBudgetExhausted","fineGridNoFallback","constraintsUnsatisfiable","noFeasiblePlan","chosenStopCount"] as const;
 export const strategyAmountIssues = ["belowMin","aboveMax","noRange"] as const;
 export const strategyTyreIssues = ["beyondLife"] as const;
 export const strategyStopAmounts = ["fuelLiters","vePercent"] as const;
@@ -321,7 +342,7 @@ fuelLiters: number | null, vePercent: number | null,
 /**
  * `true` fits new tyres and `false` keeps the ones on the car.
  */
-changeTyres: boolean | null, } | { "method": "strategy.clearStopServices", revision: string, computeId: number, } | { "method": "strategy.recalculate", revision: string, computeId: number, } | { "method": "strategy.resetEdit", revision: string, computeId: number, } | { "method": "strategy.pickFile", mode: StrategyFileMode, revision: string, } | { "method": "strategy.accept", revision: string, computeId: number, } | { "method": "strategy.unaccept", revision: string, } | { "method": "strategy.showAccepted", revision: string, } | { "method": "strategy.export", revision: string, target: StrategyExportTarget, } | { "method": "strategy.exportFile", revision: string, target: StrategyExportTarget, };
-export type StrategyReply = { "method": "strategy.open", value: StrategyView, } | { "method": "strategy.view", value: StrategyView, } | { "method": "strategy.select", value: StrategyView, } | { "method": "strategy.create", value: StrategyView, } | { "method": "strategy.confirm", value: StrategyView, } | { "method": "strategy.save", value: StrategyView, } | { "method": "strategy.discard", value: StrategyView, } | { "method": "strategy.compute", value: StrategyView, } | { "method": "strategy.cancel", value: StrategyView, } | { "method": "strategy.moveBoundary", value: StrategyView, } | { "method": "strategy.moveStop", value: StrategyView, } | { "method": "strategy.setStopService", value: StrategyView, } | { "method": "strategy.clearStopServices", value: StrategyView, } | { "method": "strategy.recalculate", value: StrategyView, } | { "method": "strategy.resetEdit", value: StrategyView, } | { "method": "strategy.pickFile", value: StrategyView, } | { "method": "strategy.accept", value: StrategyView, } | { "method": "strategy.unaccept", value: StrategyView, } | { "method": "strategy.showAccepted", value: StrategyView, } | { "method": "strategy.export", value: StrategyExportText, } | { "method": "strategy.exportFile", value: StrategyExportFileValue, };
+changeTyres: boolean | null, } | { "method": "strategy.clearStopServices", revision: string, computeId: number, } | { "method": "strategy.recalculate", revision: string, computeId: number, } | { "method": "strategy.resetEdit", revision: string, computeId: number, } | { "method": "strategy.compare", revision: string, computeId: number, } | { "method": "strategy.useComparison", revision: string, computeId: number, stops: number, } | { "method": "strategy.pickFile", mode: StrategyFileMode, revision: string, } | { "method": "strategy.accept", revision: string, computeId: number, } | { "method": "strategy.unaccept", revision: string, } | { "method": "strategy.showAccepted", revision: string, } | { "method": "strategy.export", revision: string, target: StrategyExportTarget, } | { "method": "strategy.exportFile", revision: string, target: StrategyExportTarget, };
+export type StrategyReply = { "method": "strategy.open", value: StrategyView, } | { "method": "strategy.view", value: StrategyView, } | { "method": "strategy.select", value: StrategyView, } | { "method": "strategy.create", value: StrategyView, } | { "method": "strategy.confirm", value: StrategyView, } | { "method": "strategy.save", value: StrategyView, } | { "method": "strategy.discard", value: StrategyView, } | { "method": "strategy.compute", value: StrategyView, } | { "method": "strategy.cancel", value: StrategyView, } | { "method": "strategy.moveBoundary", value: StrategyView, } | { "method": "strategy.moveStop", value: StrategyView, } | { "method": "strategy.setStopService", value: StrategyView, } | { "method": "strategy.clearStopServices", value: StrategyView, } | { "method": "strategy.recalculate", value: StrategyView, } | { "method": "strategy.resetEdit", value: StrategyView, } | { "method": "strategy.compare", value: StrategyView, } | { "method": "strategy.useComparison", value: StrategyView, } | { "method": "strategy.pickFile", value: StrategyView, } | { "method": "strategy.accept", value: StrategyView, } | { "method": "strategy.unaccept", value: StrategyView, } | { "method": "strategy.showAccepted", value: StrategyView, } | { "method": "strategy.export", value: StrategyExportText, } | { "method": "strategy.exportFile", value: StrategyExportFileValue, };
 export type StrategyHostError = { "kind": "strategyDirty" } | { "kind": "strategyEditPending" } | { "kind": "strategyImportFailed" } | { "kind": "strategyInvalidText" } | { "kind": "strategyInvalidInput", field: StrategyField | null, } | { "kind": "strategyFileUnavailable" } | { "kind": "strategyFileTooLarge" } | { "kind": "strategyTargetExists" } | { "kind": "strategyPickExpired" } | { "kind": "strategyNotAcceptable" } | { "kind": "strategyNoAcceptedPlan" } | { "kind": "strategyNothingToExport" } | { "kind": "strategyExportNotCsv" } | { "kind": "strategyFileInUse" } | { "kind": "strategyInvalidStopService", amount: StrategyStopAmount, reason: StrategyStopServiceReason, below: number | null, above: number | null, } | { "kind": "strategyConflict", current: StrategyView, };
-export const strategyMethods = ["strategy.accept","strategy.cancel","strategy.clearStopServices","strategy.compute","strategy.confirm","strategy.create","strategy.discard","strategy.export","strategy.exportFile","strategy.moveBoundary","strategy.moveStop","strategy.open","strategy.pickFile","strategy.recalculate","strategy.resetEdit","strategy.save","strategy.select","strategy.setStopService","strategy.showAccepted","strategy.unaccept","strategy.view"] as const;
+export const strategyMethods = ["strategy.accept","strategy.cancel","strategy.clearStopServices","strategy.compare","strategy.compute","strategy.confirm","strategy.create","strategy.discard","strategy.export","strategy.exportFile","strategy.moveBoundary","strategy.moveStop","strategy.open","strategy.pickFile","strategy.recalculate","strategy.resetEdit","strategy.save","strategy.select","strategy.setStopService","strategy.showAccepted","strategy.unaccept","strategy.useComparison","strategy.view"] as const;

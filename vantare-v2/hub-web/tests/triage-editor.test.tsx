@@ -1,166 +1,136 @@
 // @vitest-environment jsdom
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  renderHook,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+// «Adjuntar el registro»: va dentro del informe, en un solo envío y con una sola
+// revisión, y nada de lo escrito sale del PC.
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { triageItems } from "../src/contract/generated/triage";
-import { AccountProvider } from "../src/renderer/app/AccountState";
-import { HostProvider } from "../src/renderer/app/Host";
 import { Client } from "../src/renderer/bridge/client";
-import { testingTriageText as text } from "../src/renderer/i18n/testing-triage";
+import { reportText } from "../src/renderer/i18n/testing-report";
+import { testingTriageText } from "../src/renderer/i18n/testing-triage";
+import { pruebasText as ui } from "../src/renderer/screens/testing/pruebas.es";
 import {
-  ReportsProvider,
-  useReports,
-} from "../src/renderer/screens/testing/ReportsState";
-import { TriageEditor } from "../src/renderer/screens/testing/TriageEditor";
-import { ToastProvider } from "../src/renderer/ui/Layers";
+  box,
+  button,
+  mount,
+  reports,
+  setup,
+  teardown,
+} from "./pruebas-harness";
 
 // El envío está apagado (#3024); aquí se prueba la pantalla con él encendido.
 vi.mock("../src/renderer/screens/testing/report-sending", () => ({
   reportSendingAvailable: true,
 }));
 
-let cache: QueryClient;
-beforeEach(() => {
-  vi.stubGlobal("matchMedia", () => ({
-    matches: false,
-    addEventListener() {},
-    removeEventListener() {},
-  }));
-  window.history.replaceState(null, "", "/?escena=testing-tester-reports");
-  cache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-});
-afterEach(() => {
-  cleanup();
-  cache.clear();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-  window.history.replaceState(null, "", "/");
-});
-async function mount() {
-  const hook = renderHook(useReports, {
-    wrapper: ({ children }) => (
-      <QueryClientProvider client={cache}>
-        <HostProvider>
-          <ToastProvider>
-            <AccountProvider>
-              <ReportsProvider>
-                {children}
-                <TriageEditor onCompose={() => {}} />
-              </ReportsProvider>
-            </AccountProvider>
-          </ToastProvider>
-        </HostProvider>
-      </QueryClientProvider>
-    ),
-  });
-  await waitFor(() => expect(hook.result.current.available).toBe(true));
-  return hook;
-}
-it("sends only the reviewed structured selection and opaque id, never local prose, and serializes double send", async () => {
-  const hook = await mount();
-  const calls = vi.spyOn(Client.prototype, "request");
-  fireEvent.change(screen.getByRole("textbox", { name: text.localTitle }), {
-    target: { value: "PRIVATE_LOCAL_TITLE" },
-  });
-  fireEvent.change(screen.getByRole("textbox", { name: text.localBody }), {
-    target: { value: "PRIVATE_LOCAL_BODY" },
-  });
-  expect(
-    screen.getByRole("button", { name: text.prepare }).hasAttribute("disabled"),
-  ).toBe(true);
-  fireEvent.click(screen.getByRole("checkbox", { name: text.choices.system }));
-  fireEvent.click(screen.getByRole("checkbox", { name: text.consent }));
-  fireEvent.click(screen.getByRole("button", { name: text.prepare }));
-  const preview = await screen.findByRole("region", { name: text.preview });
-  expect(screen.getByText(text.envelopeHelp)).toBeTruthy();
-  expect(preview.textContent).not.toMatch(
-    /PRIVATE_LOCAL_TITLE|PRIVATE_LOCAL_BODY/,
-  );
-  expect(
-    calls.mock.calls.filter(([request]) => request.method === "triage.prepare"),
-  ).toEqual([
-    [
-      {
-        method: "triage.prepare",
-        selection: { items: triageItems.filter((item) => item !== "system") },
-        consent: true,
-      },
-    ],
-  ]);
-  const send = screen.getByRole("button", { name: text.send });
-  expect(send.hasAttribute("disabled")).toBe(true);
-  fireEvent.click(screen.getByRole("checkbox", { name: text.consent }));
-  fireEvent.click(send);
-  fireEvent.click(send);
-  await waitFor(() =>
-    expect(hook.result.current.participation.reports).toHaveLength(1),
-  );
-  expect(
-    calls.mock.calls.filter(([request]) => request.method === "triage.send"),
-  ).toHaveLength(1);
-  expect(JSON.stringify(calls.mock.calls)).not.toMatch(
-    /PRIVATE_LOCAL_TITLE|PRIVATE_LOCAL_BODY/,
-  );
-  expect(screen.queryByRole("region", { name: text.preview })).toBeNull();
-  await waitFor(() =>
-    expect(hook.result.current.participationLoaded).toBe(true),
-  );
-  await act(async () => {
-    await hook.result.current.refresh();
-  });
-  expect(hook.result.current.participation.reports).toHaveLength(1);
-});
-it("revokes preview and consent immediately when the local note or selected evidence changes", async () => {
+afterEach(teardown);
+beforeEach(() => setup("testing-tester-reports"));
+
+const consent = `${reportText.consent}. ${testingTriageText.consent}`;
+/** Lo que pide la pantalla al anfitrión para revisar y enviar, en orden. */
+const asked = (calls: { mock: { calls: unknown[][] } }) =>
+  calls.mock.calls
+    .map((call) => call[0] as { method: string })
+    .filter(({ method }) => /^(triage|report)\./.test(method));
+const log = () => document.querySelector(".h-pruebas-log");
+
+async function fill() {
   await mount();
-  fireEvent.click(screen.getByRole("checkbox", { name: text.consent }));
-  fireEvent.click(screen.getByRole("button", { name: text.prepare }));
-  await screen.findByRole("region", { name: text.preview });
-  fireEvent.change(screen.getByRole("textbox", { name: text.localBody }), {
-    target: { value: "Local edit" },
-  });
-  expect(screen.queryByRole("region", { name: text.preview })).toBeNull();
+  fireEvent.change(box(ui.field), { target: { value: "TEXTO_PRIVADO" } });
+  act(() => reports.edit({ module: "hub" }));
+}
+const attach = () =>
+  fireEvent.click(screen.getByRole("switch", { name: ui.attach }));
+
+it("is off unless the tester turns it on", async () => {
+  await fill();
+  const calls = vi.spyOn(Client.prototype, "request");
+  fireEvent.click(button(ui.review));
   expect(
-    screen
-      .getByRole("checkbox", { name: text.consent })
-      .getAttribute("aria-checked"),
-  ).toBe("false");
-  expect(
-    screen.getByRole("button", { name: text.prepare }).hasAttribute("disabled"),
-  ).toBe(true);
-  fireEvent.click(screen.getByRole("checkbox", { name: text.consent }));
-  fireEvent.click(screen.getByRole("checkbox", { name: text.choices.app_log }));
-  expect(
-    screen
-      .getByRole("checkbox", { name: text.consent })
-      .getAttribute("aria-checked"),
-  ).toBe("false");
+    await screen.findByRole("checkbox", { name: reportText.consent }),
+  ).toBeTruthy();
+  expect(asked(calls)).toEqual([{ method: "report.prepare", log: false }]);
+  expect(log()).toBeNull();
 });
 
-it("retries Busy through the Testing queue without losing the reviewed selection", async () => {
-  window.history.replaceState(null, "", "/?escena=testing-tester-triage-busy");
-  const hook = await mount();
+it("reviews report and log together and sends them in one request", async () => {
+  await fill();
   const calls = vi.spyOn(Client.prototype, "request");
-  fireEvent.click(screen.getByRole("checkbox", { name: text.choices.system }));
-  fireEvent.click(screen.getByRole("checkbox", { name: text.consent }));
-  fireEvent.click(screen.getByRole("button", { name: text.prepare }));
-  await screen.findByRole("region", { name: text.preview });
-  const requests = calls.mock.calls.filter(
-    ([request]) => request.method === "triage.prepare",
-  );
-  expect(requests).toHaveLength(2);
-  expect(requests[0]).toEqual(requests[1]);
-  expect(requests[0][0]).toEqual({
-    method: "triage.prepare",
-    selection: { items: triageItems.filter((item) => item !== "system") },
-    consent: true,
+  attach();
+  fireEvent.click(button(ui.review));
+  const accept = await screen.findByRole("checkbox", { name: consent });
+  expect(log()?.textContent).toContain("p_attachments");
+  expect(
+    screen.getByRole("region", { name: ui.all }).textContent,
+  ).not.toContain("TEXTO_PRIVADO");
+  expect(button(reportText.send).disabled).toBe(true);
+  fireEvent.click(accept);
+  await waitFor(() => expect(button(reportText.send).disabled).toBe(false));
+  const previewId = reports.preview?.id;
+  fireEvent.click(button(reportText.send));
+  expect(await screen.findByRole("heading", { name: ui.sent })).toBeTruthy();
+  expect(asked(calls)).toEqual([
+    { method: "report.prepare", log: true },
+    { method: "report.send", previewId, consent: true },
+  ]);
+});
+
+it("says what goes out and that the written text does not", async () => {
+  await fill();
+  fireEvent.click(button(ui.review));
+  await screen.findByRole("checkbox", { name: reportText.consent });
+  const panel = screen.getByRole("region", { name: ui.all }).textContent;
+  for (const part of [ui.staysHere, ui.kind, ui.bug, ui.where, ui.version])
+    expect(panel).toContain(part);
+  // El relleno que exige el servidor no se enseña como si fuera del tester.
+  expect(panel).not.toContain("Informe estructurado");
+});
+
+it("revokes the reviewed log when the text changes", async () => {
+  await fill();
+  attach();
+  fireEvent.click(button(ui.review));
+  await screen.findByRole("checkbox", { name: consent });
+  fireEvent.change(box(ui.field), { target: { value: "Otra cosa" } });
+  expect(screen.queryByRole("checkbox", { name: consent })).toBeNull();
+  expect(log()).toBeNull();
+});
+
+it.each([true, false])(
+  "asks again when the log is switched after reviewing (starting with it: %s)",
+  async (first) => {
+    await fill();
+    if (first) attach();
+    fireEvent.click(button(ui.review));
+    fireEvent.click(await screen.findByRole("checkbox"));
+    expect(reports.consent).toBe(true);
+    attach();
+    expect(reports.consent).toBe(false);
+    expect(reports.preview).toBeUndefined();
+    fireEvent.click(button(ui.review));
+    const again = await screen.findByRole("checkbox");
+    expect(again.getAttribute("aria-checked")).toBe("false");
+    expect(log() !== null).toBe(!first);
+  },
+);
+
+it("drops a review that arrives after switching the log", async () => {
+  await fill();
+  const original = Client.prototype.request;
+  let deliver: (() => void) | undefined;
+  vi.spyOn(Client.prototype, "request").mockImplementation(function (
+    this: Client,
+    request,
+  ) {
+    const reply = original.call(this, request);
+    if (request.method !== "report.prepare") return reply;
+    return new Promise((resolve) => {
+      deliver = () => resolve(reply);
+    });
   });
-  await waitFor(() => expect(hook.result.current.busy).toBe(false));
+  fireEvent.click(button(ui.review));
+  await waitFor(() => expect(deliver).toBeDefined());
+  attach();
+  await act(async () => deliver?.());
+  await waitFor(() => expect(reports.busy).toBe(false));
+  expect(reports.preview).toBeUndefined();
 });

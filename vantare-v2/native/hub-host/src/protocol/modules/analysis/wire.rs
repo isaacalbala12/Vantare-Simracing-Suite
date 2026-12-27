@@ -42,7 +42,7 @@ pub enum Reply {
     #[serde(rename = "analysis.catalog")]
     AnalysisCatalog {
         recordings: Vec<crate::analysis::catalog::AnalysisRow>,
-        #[cfg_attr(any(test, feature = "bindings"), ts(type = "256"))]
+        #[cfg_attr(any(test, feature = "bindings"), ts(type = "600"))]
         max: u16,
     },
     #[serde(rename = "analysis.inspect")]
@@ -99,6 +99,8 @@ pub enum HostError {
     AnalysisIncomparable,
     AnalysisNotFound,
     AnalysisLocked,
+    /// La grabación la está terminando de guardar Vantare.
+    AnalysisClosing,
     AnalysisIncompatible,
     AnalysisUnreadable,
     AnalysisChanged,

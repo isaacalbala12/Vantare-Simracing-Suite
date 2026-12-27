@@ -57,39 +57,6 @@ export function cursorDescription(
     )
     .join(" · ")}`;
 }
-export function ComparisonValues({
-  data,
-  coordinate,
-  time,
-  window,
-}: {
-  data: Compared;
-  coordinate: number;
-  time: boolean;
-  window?: DistanceWindow;
-}) {
-  return (
-    <div className="v-an-cursor-values">
-      <p>{time ? axisLabel(coordinate, true) : metres(coordinate)}</p>
-      <dl>
-        {valuesAt(data, coordinate, time, window).map(
-          ({ label, value, side }) => (
-            <div key={label}>
-              <dt
-                className={
-                  label === t.delta ? undefined : `v-an-series-${side}`
-                }
-              >
-                {label}
-              </dt>
-              <dd>{value}</dd>
-            </div>
-          ),
-        )}
-      </dl>
-    </div>
-  );
-}
 const gapNotes = (data: Compared) =>
   (["a", "b"] as const).flatMap((side) =>
     data.gaps[side].map(({ from, to }) => t.gapNotice(from, to, t[side])),

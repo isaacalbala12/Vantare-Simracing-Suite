@@ -8,7 +8,7 @@ describe("native avatar initials", () => {
     ["  ", "·"],
     ["Ana", "A"],
     ["Ana María López", "AM"],
-    ["  Isaac   Albalá ", "IA"],
+    ["  Marco   Vidal ", "MV"],
     ["élise øst", "ÉØ"],
   ])("formats %j as %s", (name, expected) => {
     expect(initials(name)).toBe(expected);
@@ -31,7 +31,7 @@ describe("native avatar initials", () => {
     expect(initials(reply.result.value.fields.publicName)).toBe("·");
     const demo = helloForScene("visual-dark:ajustes-con-diseno");
     expect(demo.demo).toBe(true);
-    expect(initials(demo.demoName ?? "")).toBe("IA");
+    expect(initials(demo.demoName ?? "")).toBe("MV");
     expect(helloForScene("ajustes-base").demoName).toBeNull();
   });
   it("grants visual-bank capabilities only to the visual mock scene", () => {

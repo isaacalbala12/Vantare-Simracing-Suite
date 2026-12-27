@@ -8,20 +8,13 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import {
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SectionChrome,
   SectionChromeProvider,
+  SectionTabsSlot,
 } from "../src/renderer/app/SectionChrome";
-import { shellText } from "../src/renderer/i18n/shell.es";
 import { windowText } from "../src/renderer/i18n/window.es";
 import { IconButton } from "../src/renderer/ui/Button";
 import { TitleBar } from "../src/renderer/ui/Frame";
@@ -39,7 +32,10 @@ const files = [
   "ui/gate.css",
   "design/generated/tokens.css",
   "design/base.css",
+  "design/estilo.css",
   "ui/ui.css",
+  "ui/kit/kit.css",
+  "ui/frame.css",
   "ui/onboarding/onboarding.css",
 ] as const;
 const cascade = new Cascade(files);
@@ -83,9 +79,12 @@ function renderHub(withTabs: boolean) {
   render(
     <TooltipProvider>
       <SectionChromeProvider>
+        <div className="h v-sidebar">
+          <div className="v-menu" data-shown="true">
+            <SectionTabsSlot />
+          </div>
+        </div>
         <TitleBar
-          title="Ajustes"
-          status="Esperando simulador"
           controls={windowButtons()}
           actions={
             <ActionGroup>
@@ -113,6 +112,12 @@ function renderHub(withTabs: boolean) {
   const bar = document.querySelector(".v-titlebar");
   if (!bar) throw new Error("Sin barra de título");
   return bar;
+}
+/** Las pestañas van en el menú de sección, no en la barra de título. */
+function sectionMenu() {
+  const menu = document.querySelector<HTMLElement>(".v-menu");
+  if (!menu) throw new Error("Sin menú de sección");
+  return menu;
 }
 function renderOnboarding(scale: number) {
   render(
@@ -176,24 +181,11 @@ const focusVisible = <T,>(element: Element, run: () => T) =>
 
 describe("zona de arrastre de la barra (-webkit-app-region)", () => {
   it.each(viewports)(
-    "Hub $width×$height: el hueco arrastra; pestañas, acciones y botones reciben el clic",
+    "Hub $width×$height: la barra arrastra; acciones y botones reciben el clic",
     (viewport) => {
       const bar = renderHub(true);
       const region = (element: Element) => cascade.appRegion(element, viewport);
-      const slot = bar.querySelector(".v-section-tabs-slot");
-      expect(slot, "el hueco central de la barra debe existir").not.toBeNull();
       expect(region(bar)).toBe("drag");
-      expect(region(slot as Element)).toBe("drag");
-      expect(region(bar.querySelector(".v-section-title") as Element)).toBe(
-        "drag",
-      );
-      // Los huecos entre pestañas pertenecen a la lista, que hereda del hueco.
-      expect(region(bar.querySelector(".v-section-tab-list") as Element)).toBe(
-        "drag",
-      );
-      const tabs = within(bar as HTMLElement).getAllByRole("tab");
-      expect(tabs).toHaveLength(2);
-      for (const tab of tabs) expect(region(tab)).toBe("no-drag");
       const { controls, buttons } = controlsOf(bar);
       expect(region(controls)).toBe("no-drag");
       expect(buttons).toHaveLength(3);
@@ -203,57 +195,12 @@ describe("zona de arrastre de la barra (-webkit-app-region)", () => {
       expect(region(within(actions as HTMLElement).getByRole("button"))).toBe(
         "no-drag",
       );
+      // El menú de sección es contenido: no arrastra la ventana.
+      const tabs = within(sectionMenu()).getAllByRole("tab");
+      expect(tabs).toHaveLength(2);
+      for (const tab of tabs) expect(region(tab)).not.toBe("drag");
     },
   );
-
-  it.each(viewports)(
-    "Hub $width×$height: «⋯» y su menú (issue 2896) reciben el clic; la lista y el hueco siguen arrastrando",
-    async (viewport) => {
-      // La segunda pestaña no cabe: aparece «⋯». jsdom no tiene layout, así que
-      // se fijan las cajas (lista de 100 px, Apariencia de 150 a 220 px).
-      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
-        function (this: Element) {
-          const left = this.matches('[role="tab"]:last-of-type') ? 150 : 0;
-          const width = this.matches(".v-section-tab-list") ? 100 : 70;
-          return { left, right: left + width, width } as DOMRect;
-        },
-      );
-      const bar = renderHub(true);
-      const region = (element: Element) => cascade.appRegion(element, viewport);
-      const name = shellText.moreSectionTabs("Ajustes");
-      const more = within(bar as HTMLElement).getByRole("button", { name });
-      expect(region(more)).toBe("no-drag");
-      // Con el teclado, «⋯» enseña el anillo de foco de los botones del Hub.
-      focusVisible(more, () =>
-        expect(cascade.outline(more, viewport).visible).toBe(true),
-      );
-      expect(region(bar.querySelector(".v-section-tabs-slot") as Element)).toBe(
-        "drag",
-      );
-      expect(region(bar.querySelector(".v-section-tab-list") as Element)).toBe(
-        "drag",
-      );
-      for (const tab of within(bar as HTMLElement).getAllByRole("tab"))
-        expect(region(tab)).toBe("no-drag");
-      await userEvent.setup().click(more);
-      const menu = await screen.findByRole("menu", { name });
-      // El menú se pinta fuera de la barra, pero asoma 2-3 px sobre ella.
-      expect(bar.contains(menu)).toBe(false);
-      expect(region(menu)).toBe("no-drag");
-      const items = within(menu).getAllByRole("menuitem");
-      expect(items.map((item) => item.textContent)).toEqual(["Apariencia"]);
-      for (const item of items) expect(region(item)).toBe("no-drag");
-      await userEvent.setup().keyboard("{Escape}");
-      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-    },
-  );
-
-  it("Inicio, sin pestañas: el hueco vacío también arrastra", () => {
-    const bar = renderHub(false);
-    expect(within(bar as HTMLElement).queryAllByRole("tab")).toHaveLength(0);
-    const slot = bar.querySelector(".v-section-tabs-slot") as Element;
-    expect(cascade.appRegion(slot, viewports[0] as Viewport)).toBe("drag");
-  });
 
   it.each(viewports)(
     "onboarding $width×$height: la cabecera arrastra; «Saltar» y los botones no",
@@ -315,7 +262,7 @@ describe("altura de los botones de ventana", () => {
   }
 
   it.each(viewports)(
-    "Hub $width×$height: los símbolos quedan a la altura del título y las acciones",
+    "Hub $width×$height: los símbolos quedan a la altura de las acciones",
     (viewport) => {
       const bar = renderHub(true);
       const { controls, buttons } = controlsOf(bar);
@@ -329,7 +276,7 @@ describe("altura de los botones de ventana", () => {
         expect(cascade.value(button, "height", viewport)).toBe("100%");
         expect(cascade.value(button, "min-height", viewport)).toBe("0");
       }
-      expect(center).toBe(25.5);
+      expect(center).toBe(26);
     },
   );
 
@@ -399,7 +346,9 @@ describe("hover de los botones de ventana", () => {
             expect(cascade.substitute(button, background, viewport)).not.toBe(
               "#e81123",
             );
-            expect(background).toBe("var(--hover)");
+            expect(background).toBe(
+              scope === bar ? "var(--h-control-bg)" : "var(--hover)",
+            );
           });
         // Sin ratón encima, Cerrar es transparente.
         expect(cascade.value(close, "background", viewport)).toBe(
@@ -450,16 +399,16 @@ describe("anillos de foco", () => {
     render(<GateFrame controls={windowButtons()}>{null}</GateFrame>);
     const gate = document.querySelector(".v-gate-titlebar") as Element;
     const targets = [
-      ...controlsOf(bar).buttons,
-      ...within(bar as HTMLElement).getAllByRole("tab"),
-      ...controlsOf(gate).buttons,
+      // En la barra nueva el anillo es del color del texto (maqueta A).
+      ...controlsOf(bar).buttons.map((button) => [button, "#faf7f7"] as const),
+      ...controlsOf(gate).buttons.map((button) => [button, "#ff7a82"] as const),
     ];
-    for (const target of targets)
+    for (const [target, ring] of targets)
       focusVisible(target, () => {
         const outline = cascade.outline(target, viewport);
         expect(outline.visible, target.outerHTML).toBe(true);
         expect(cascade.substitute(target, outline.value ?? "", viewport)).toBe(
-          "2px solid #ff7a82",
+          `2px solid ${ring}`,
         );
       });
   });

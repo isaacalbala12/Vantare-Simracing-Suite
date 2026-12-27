@@ -67,8 +67,15 @@ export function recordingIndicator(
     return "disabled";
   // The host also writes "stopped" after a normal finish, and can report a
   // failed initialisation or a dead writer as "degraded".
+  // Closed between two game sessions, it keeps the cause it started with: the
+  // space limits are not a failure of the recording.
+  const closedWithSpaceNote =
+    status?.state === "stopped" &&
+    (status.cause === "quotaUnmet" || status.cause === "pruneIncomplete");
   if (
-    (status?.state === "stopped" && status.cause !== null) ||
+    (status?.state === "stopped" &&
+      status.cause !== null &&
+      !closedWithSpaceNote) ||
     (status?.state === "degraded" &&
       (status.cause === "writerDown" ||
         status.cause === "helperMissing" ||
@@ -82,7 +89,10 @@ export function recordingIndicator(
   if (enabled && enabledAtStart === false && !running && !catalogLive)
     return "pendingOn";
   if (!enabled) return "disabled";
-  if (status?.state === "degraded" && status.cause === "quotaUnmet")
+  if (
+    (status?.state === "degraded" || closedWithSpaceNote) &&
+    status?.cause === "quotaUnmet"
+  )
     return "quotaUnmet";
   if (status?.state === "degraded") return "degraded";
   if (status?.state === "recording" && atLimit) return "limit";

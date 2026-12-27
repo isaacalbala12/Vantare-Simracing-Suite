@@ -165,13 +165,13 @@ it.each(blockedPhrases)(
       [
         "Decisión de lanzamiento",
         "×",
-        "Importado · origen no verificado",
+        "Importado, origen no verificado",
         "Creador de Contenido",
         "3 pasos · Le Mans Ultimate, OBS Studio, Spotify",
         "Bloqueado por seguridad",
         phrase,
         "Cancelar",
-        "Todavía no se ha abierto ninguna aplicación. Cerrar este panel no responde ni cancela la secuencia.",
+        "Todavía no se ha abierto ninguna aplicación. Cerrar este panel no responde ni cancela el lanzamiento.",
       ].join(""),
     );
     // El título y la frase son la descripción del panel.
@@ -204,16 +204,16 @@ it("keeps the unavailable screen exactly as it was", () => {
       "Decisión de lanzamiento",
       "×",
       "Este perfil viene de fuera de Vantare. Antes de abrir nada, revisa qué hará.",
-      "Importado · origen no verificado",
+      "Importado, origen no verificado",
       "Creador de Contenido",
       "3 pasos · Le Mans Ultimate, OBS Studio, Spotify",
       "Los nombres de los pasos los escribió quien creó el perfil y pueden no coincidir con lo que se abre. La revisión te enseña, en una ventana de Windows, el programa y los argumentos reales de cada paso.",
       "La revisión no está disponible",
       "Este Hub no puede abrir la revisión ahora mismo. No se ha confiado en nada.",
       "Revisar el perfil…",
-      "No se puede revisar con el residente y el Hub actuales. Puedes cancelar el lanzamiento.",
+      "No se puede revisar con esta versión de Vantare. Puedes cancelar el lanzamiento.",
       "Cancelar",
-      "Todavía no se ha abierto ninguna aplicación. Cerrar este panel no responde ni cancela la secuencia.",
+      "Todavía no se ha abierto ninguna aplicación. Cerrar este panel no responde ni cancela el lanzamiento.",
     ].join(""),
   );
   expect(

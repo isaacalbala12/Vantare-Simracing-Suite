@@ -1,31 +1,35 @@
 import assert from "node:assert/strict";
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "playwright-core";
 import { residentOrderReceiptTimeoutMs } from "../src/contract/generated/launcher_resident.ts";
 import { removalText as text } from "../src/renderer/i18n/launcher-removal.ts";
 import { removalFinishedWaitMs } from "../src/renderer/screens/launcher/resident-removal-model.ts";
+import AxeBuilder from "./axe.ts";
 import { openProfileRemovalWithKeyboard } from "./check-dialog-safety.ts";
 import {
   assertControlCaption,
   observeResidentControls,
 } from "./check-resident-control.ts";
+import { openLauncher } from "./nav";
 import { until } from "./wait-for.ts";
 export async function prepareResidentRemoval(page: Page, state: string) {
   await observeResidentControls(page);
   if (state === "timeout" || state === "accepted-expired")
     await page.clock.install();
-  await page.getByRole("button", { name: /^Launcher(, ?\d+)?$/ }).click();
+  await openLauncher(page);
   await page
-    .getByRole("heading", { name: "Creador de Contenido", exact: true })
+    .getByRole("region", { name: "Creador de Contenido", exact: true })
     .waitFor();
   const toggle = page.getByRole("button", {
-    name: "Contraer o ampliar navegación",
+    name: /^(Plegar|Desplegar) el menú/,
     exact: true,
   });
   if ((await toggle.getAttribute("aria-expanded")) === "true")
     await toggle.click();
   const dialog = await openProfileRemovalWithKeyboard(page);
-  const confirm = dialog.getByRole("button", { name: "Eliminar", exact: true });
+  const confirm = dialog.getByRole("button", {
+    name: "Eliminar perfil",
+    exact: true,
+  });
   if (["owned", "unknown", "unsupported"].includes(state)) {
     const reason =
       state === "owned"
@@ -51,15 +55,14 @@ export async function prepareResidentRemoval(page: Page, state: string) {
         await page.getByText(text.removed, { exact: true }).waitFor();
         assert.equal(
           await page
-            .locator(".v-launcher-profile-grid")
-            .getByRole("button", { name: /Creador de Contenido/ })
+            .getByRole("region", { name: /^Creador de Contenido/ })
             .count(),
           0,
         );
         await until(
           () =>
             page
-              .getByRole("heading", { name: /^Launcher(, ?\d+)?$/ })
+              .getByRole("heading", { name: /^Lanzador$/ })
               .evaluate((node) => node === document.activeElement),
           5000,
           "removed origin returns focus to heading",
@@ -88,8 +91,7 @@ export async function prepareResidentRemoval(page: Page, state: string) {
           await until(
             () =>
               page
-                .locator(".v-launcher-profile")
-                .first()
+                .getByRole("button", { name: /^Más acciones de / })
                 .evaluate((node) => node === document.activeElement),
             5000,
             "expired removal releases the dialog and returns focus",
@@ -99,8 +101,7 @@ export async function prepareResidentRemoval(page: Page, state: string) {
         }
         assert.equal(
           await page
-            .locator(".v-launcher-profile-grid")
-            .getByRole("button", { name: /Creador de Contenido/ })
+            .getByRole("region", { name: /^Creador de Contenido/ })
             .count(),
           1,
         );

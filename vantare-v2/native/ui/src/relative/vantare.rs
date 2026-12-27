@@ -452,6 +452,9 @@ impl Labels {
                     "{} · Sector {sector}",
                     if es { "Amarilla" } else { "Yellow" }
                 ),
+                Some(Banner::OutOfDate) => {
+                    if es { "Datos antiguos" } else { "Data out of date" }.into()
+                }
                 _ => String::new(),
             },
             traffic: board
@@ -965,7 +968,7 @@ impl Painter<'_> {
             Banner::FullCourseYellow => {
                 self.band(window, cx, c.fcy_fill, c.fcy_text, "FCY", None, false, None);
             }
-            Banner::LocalYellow(_) => {
+            Banner::LocalYellow(_) | Banner::OutOfDate => {
                 let line = Some(c.yellow_line);
                 self.band(
                     window,

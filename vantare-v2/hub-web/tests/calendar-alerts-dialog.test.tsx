@@ -208,8 +208,6 @@ it.each([false, true])(
     alerts.channels.sound = saved;
     const before = JSON.stringify(alerts);
     show({ ...props, alerts });
-    expect(screen.getByText(text.deliveryScope)).toBeTruthy();
-    expect(screen.getByText(text.previewScope)).toBeTruthy();
     for (const [channel, label] of [
       ["windows", text.windows],
       ["sound", text.sound],
@@ -234,14 +232,6 @@ it.each([false, true])(
     expect(JSON.stringify(alerts)).toBe(before);
   },
 );
-
-it("explains that lead time governs Windows and ICS but not the overlay thresholds", () => {
-  show();
-  expect(screen.getByText(text.leadScope)).toBeTruthy();
-  expect(
-    screen.getByRole("group", { name: `${text.lead}. ${text.leadScope}` }),
-  ).toBeTruthy();
-});
 
 it("keeps the test focused and blocks another click while awaiting main", () => {
   const onTest = vi.fn();
@@ -285,7 +275,6 @@ it("previews the delivered text and offers no fictional OS actions", () => {
   expect(preview.textContent).toContain("en 10 min");
   for (const label of [text.launch, text.detail, text.snooze])
     expect(screen.queryByText(label, { exact: true })).toBeNull();
-  expect(screen.getByText(text.previewScope)).toBeTruthy();
 });
 
 it("keeps saved sound checked but inoperative with an accessible reason while Windows is off", () => {

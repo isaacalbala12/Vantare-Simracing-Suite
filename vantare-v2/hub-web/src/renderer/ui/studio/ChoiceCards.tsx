@@ -67,7 +67,7 @@ export function ChoiceCards<T extends string>({
           <button
             key={option.value}
             type="button"
-            className="v-choice-card"
+            className="v-choice-card v-choice-key"
             data-action="true"
             disabled={disabled}
             aria-disabled={disabled || pending || undefined}
@@ -127,7 +127,7 @@ export function ChoiceCards<T extends string>({
         <Radio.Root
           key={option.value}
           value={option.value}
-          className="v-choice-card"
+          className="v-choice-card v-choice-key"
           aria-label={option.label}
           aria-disabled={disabled || pending || undefined}
           aria-busy={

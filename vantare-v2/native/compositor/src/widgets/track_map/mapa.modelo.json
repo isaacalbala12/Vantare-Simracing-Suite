@@ -1,0 +1,17 @@
+{ "modelo": "mapa/1",
+  "campos": {
+    "en_garaje": "bool",
+    "pausa": "bool",
+    "pausa_texto": "texto",
+    "circuito": "texto",
+    "sesion": "texto",
+    "pista": "puntos",
+    "coches": {"lista": {
+      "id": "texto", "x": "numero", "y": "numero",
+      "clase": {"enum": ["hypercar", "lmp2", "lmp3", "gt3", "otra", "propio"]},
+      "propio": "bool"
+    }},
+    "vacio": "texto",
+    "aviso": {"lista": {"id": "texto", "texto": "texto"}},
+    "pie": "texto"
+  } }

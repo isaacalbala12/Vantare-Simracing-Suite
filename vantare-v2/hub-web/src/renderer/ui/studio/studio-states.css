@@ -25,25 +25,6 @@
   color: var(--text-3);
   flex: none;
 }
-.v-focus-hidden > span {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-  min-height: 30px;
-  padding: 0 12px;
-  border-radius: var(--radius-pill);
-  background: var(--surface-panel);
-  backdrop-filter: blur(6px);
-  border: 1px solid var(--edge);
-  font-size: 12.5px;
-}
-.v-focus-save {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 18px;
-  font-size: 12px;
-}
 .v-focus-save > svg,
 .v-focus-save > .v-spinner {
   width: 12px;
@@ -56,21 +37,12 @@
 .v-focus-save[data-readonly="true"] {
   color: var(--warn-text);
 }
-.v-focus-layout-icon {
-  display: none;
-}
 .v-studio-list > .v-focus-empty-list {
   border: 1px dashed var(--line-3);
   border-radius: var(--radius-lg);
   padding: 18px 14px;
   text-align: center;
   font-size: 12.5px;
-}
-.v-focus-add[data-empty="true"] {
-  border-style: solid;
-  border-color: var(--accent);
-  background: var(--accent-tint);
-  color: var(--text-1);
 }
 .v-studio-empty-stage {
   position: relative;
@@ -106,22 +78,9 @@
 .v-studio-empty-stage > * {
   position: relative;
 }
-.v-studio-empty-ring {
-  width: 64px;
-  height: 64px;
-  border-radius: var(--radius-pill);
-  display: grid;
-  place-items: center;
-  background: var(--accent-tint);
-  color: var(--accent-bright);
-  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
-}
-.v-studio-empty-ring svg {
-  width: 28px;
-  height: 28px;
-}
 .v-studio-empty-stage h2 {
-  font: 700 34px / 1 var(--font-display);
+  font-size: var(--h-title);
+  font-weight: 650;
   margin: 0;
 }
 .v-studio-empty-stage > p {
@@ -140,23 +99,27 @@
   grid-column: 1 / -1;
   text-align: left;
   color: var(--text-caption);
-  font: 10.5px var(--font-mono);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+  font-size: var(--h-small);
+  font-weight: 500;
 }
 .v-studio-empty-quick > button {
-  border-radius: var(--radius-lg);
-  background: var(--surface-2);
-  border: 1px solid var(--edge);
+  border: 0;
+  border-radius: var(--h-radius-key);
+  background: var(--h-key-bg);
+  box-shadow: var(--h-key);
   padding: 8px;
   text-align: left;
   display: flex;
   flex-direction: column;
   gap: 7px;
   position: relative;
-  color: var(--text-1);
+  color: var(--h-text);
   cursor: pointer;
   min-width: 0;
+}
+.v-studio-empty-quick > button:active:not([aria-disabled="true"]) {
+  transform: translateY(2px);
+  box-shadow: var(--h-sink);
 }
 .v-studio-empty-quick .v-widget-preview {
   height: 92px;
@@ -184,9 +147,9 @@
   top: 14px;
   height: 26px;
   padding: 0 10px;
-  border-radius: var(--radius-pill);
-  background: var(--grad-button);
-  color: var(--text-on-accent);
+  border-radius: var(--h-radius-key-s);
+  background: var(--h-start);
+  color: var(--h-on-start);
   font-size: 12px;
   font-weight: 600;
   display: flex;
@@ -200,8 +163,7 @@
   height: 12px;
 }
 .v-studio-empty-quick button:hover {
-  border-color: var(--line-3);
-  background: var(--surface-3);
+  background: var(--h-key-hover);
 }
 .v-studio-empty-quick button:is(:hover, :focus-visible) > span {
   opacity: 1;
@@ -248,25 +210,6 @@
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
-}
-.v-studio-state-actions .v-button {
-  min-height: 30px;
-  padding-inline: 11px;
-  border-radius: var(--radius-md);
-  border-color: transparent;
-  font-size: 12.5px;
-  line-height: 1.4;
-  gap: 6px;
-}
-.v-studio-state-actions .v-button--neutral {
-  background: var(--surface-2);
-  border-color: var(--edge);
-}
-[data-scheme="light"] .v-studio-state-actions .v-button--neutral {
-  border-color: var(--control-edge);
-}
-.v-studio-state-actions .v-button--neutral:hover:not(:disabled) {
-  background: var(--surface-3);
 }
 .v-studio-unread {
   flex: 1;
@@ -315,64 +258,11 @@
   height: 56px;
   flex: none;
 }
-.v-studio-temporary[aria-busy="true"] > .v-studio-inspector-fields {
-  opacity: 0.7;
-}
-.v-focus-stage {
-  min-height: 170px;
-  flex: 1 0 170px;
-}
-.v-focus-drawing,
-.v-widget-preview[data-stage="true"] {
-  min-height: 170px;
-}
-.v-focus-hidden {
-  flex-direction: column;
-  background: transparent;
-  border: 0;
-  gap: 10px;
-  padding: 0;
-}
 
 .v-studio-unavailable {
   flex: 1;
   display: grid;
   place-content: center;
-}
-@container studio-main (max-width: 1120px) {
-  .v-studio-focus-layout {
-    gap: 16px;
-  }
-  .v-focus-layout-icon {
-    display: grid;
-    place-items: center;
-    width: 38px;
-    height: 38px;
-    border-radius: var(--radius-md);
-    background: var(--surface-2);
-    border: 1px solid var(--edge);
-  }
-  .v-focus-layout-name {
-    justify-content: center;
-  }
-  .v-focus-layout-name > button,
-  .v-focus-layout-name > span:has(button) {
-    display: none;
-  }
-  .v-focus-save {
-    display: flex;
-    justify-content: center;
-  }
-  .v-focus-save > span:not(.v-spinner) {
-    display: none;
-  }
-  .v-studio-list > .v-focus-empty-list {
-    font-size: 0;
-    padding: 10px 4px;
-  }
-  .v-focus-filters {
-    display: none;
-  }
 }
 @container studio-focus (max-width: 620px) {
   .v-studio-state-feedback {
@@ -417,50 +307,14 @@
 .v-focus-save[data-failed="true"] {
   color: var(--err);
 }
-.v-focus-heading h1 {
-  margin: 4px 0 0;
-}
-.v-focus-heading p {
-  margin-top: 6px;
-}
-.v-focus-column {
-  gap: 14px;
-}
 [data-scheme="light"] .v-studio-state-feedback[data-tone="warn"] {
   background: color-mix(in srgb, var(--warn) 12%, transparent);
 }
 [data-scheme="light"] .v-studio-state-feedback[data-tone="err"] {
   background: color-mix(in srgb, var(--err) 10%, transparent);
 }
-.v-focus-add {
-  padding: 0 12px;
-  font-size: 13.5px;
-  font-weight: 500;
-}
-.v-focus-add .v-button-label {
-  justify-content: flex-start;
-  width: 100%;
-  gap: 10px;
-}
-.v-focus-add .v-button-label > svg {
-  width: 26px;
-  height: 26px;
-  padding: 5px;
-  flex: none;
-  border-radius: var(--radius-pill);
-  background: var(--surface-2);
-}
-.v-focus-add[data-empty="true"] .v-button-label > svg {
-  background: var(--grad-button);
-  color: var(--text-on-accent);
-}
 .v-studio-empty-stage > .v-button {
   min-height: 36px;
   padding: 0 14px;
   font-size: 13.5px;
-}
-@container studio-main (max-width: 1120px) {
-  .v-focus-add .v-button-label {
-    justify-content: center;
-  }
 }

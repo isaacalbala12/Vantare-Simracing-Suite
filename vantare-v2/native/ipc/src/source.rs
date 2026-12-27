@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use vantare_domain::Quality::{Estimated, Reliable};
 use vantare_domain::{
     Capabilities, Capability, Car, CarId, Class, ClassId, Driver, Flag, FlagKind, FlagScope, Gap,
-    Player, Pose, Session, SessionKind, Snapshot, State, Telemetry,
+    Player, Pose, Session, SessionKind, Snapshot, SourceState, State, Telemetry,
 };
 
 /// Snapshots que publica el núcleo en el pipe `<name>`. El `Subscriber` se
@@ -82,9 +82,7 @@ fn start_feed<T: Send + 'static>(
     thread::Builder::new()
         .name("pipe-feed".into())
         .spawn(move || {
-            let start = Instant::now();
-            let mut health = PipeHealth::default();
-            let mut activity = subscriber.activity();
+            let mut watch = Watch::new(&subscriber);
             let mut freshness = crate::freshness::state(&Snapshot::default());
             while tx.receiver_count() > 1 {
                 if let Some(handle) = &handle {
@@ -96,7 +94,7 @@ fn start_feed<T: Send + 'static>(
                             continue;
                         }
                         requested = next;
-                        health = PipeHealth::default();
+                        watch = Watch::new(&subscriber);
                     }
                 }
                 let incoming = {
@@ -104,19 +102,8 @@ fn start_feed<T: Send + 'static>(
                     let _span = crate::profiling::begin(crate::profiling::Stage::Feed);
                     subscriber.next_photo(Duration::from_millis(50))
                 };
-                let current_activity = subscriber.activity();
-                if current_activity != activity {
-                    health.heard(start.elapsed());
-                    activity = current_activity;
-                }
-                let next = if connection.incompatible() {
-                    health.incompatible().map(|snapshot| Photo {
-                        snapshot,
-                        demand: requested.clone(),
-                        recording: None,
-                    })
-                } else if let Some(photo) = incoming {
-                    #[cfg(feature = "paint-stats")]
+                #[cfg(feature = "paint-stats")]
+                if let Some(photo) = &incoming {
                     crate::profiling::mark(
                         "received",
                         "ipc",
@@ -125,16 +112,8 @@ fn start_feed<T: Send + 'static>(
                         u64::try_from(photo.snapshot.origin.received_at.as_nanos())
                             .unwrap_or(u64::MAX),
                     );
-                    health.received(Arc::clone(&photo.snapshot), start.elapsed());
-                    Some(photo)
-                } else {
-                    health.silence(start.elapsed()).map(|snapshot| Photo {
-                        snapshot,
-                        demand: requested.clone(),
-                        recording: None,
-                    })
-                };
-                if let Some(photo) = next {
+                }
+                if let Some(photo) = watch.look(&subscriber, incoming, &requested) {
                     crate::freshness::log_transition(
                         "ui",
                         freshness,
@@ -152,12 +131,73 @@ fn start_feed<T: Send + 'static>(
 
 /// Mismo plazo que el timeout de E/S del pipe; reloj local, no el del simulador.
 const PIPE_SILENCE_LIMIT: Duration = Duration::from_secs(5);
+/// Un núcleo vivo que en marcha no manda ninguna foto en este tiempo se ha quedado
+/// atascado. Manda una cada 500 ms como mucho (`freshness::STALL_LIMIT`) y la demanda
+/// más lenta también es de 500 ms: entre las dos, una cada segundo en el peor caso.
+/// El doble no salta por una foto tardía y es lo que duran los permisos sin núcleo.
+const PHOTO_LIMIT: Duration = Duration::from_secs(2);
+/// Lo más que cuenta una vuelta del lector. Si el equipo da un tirón o se suspende,
+/// el núcleo tampoco ha corrido: ese tiempo no es silencio suyo.
+const LONGEST_STEP: Duration = Duration::from_millis(250);
+
+/// Lo que dicen los dos programas cuando dejan de llegar fotos. Se mira en cada
+/// vuelta del lector, con foto o sin ella.
+pub struct Watch {
+    health: PipeHealth,
+    awake: Duration,
+    looked: Instant,
+    activity: u64,
+}
+
+impl Watch {
+    pub fn new(subscriber: &crate::Subscriber) -> Self {
+        Self {
+            health: PipeHealth::default(),
+            awake: Duration::ZERO,
+            looked: Instant::now(),
+            activity: subscriber.activity(),
+        }
+    }
+
+    /// La foto que hay que enseñar: la que acaba de llegar o, si falta demasiado,
+    /// una sola copia de la última diciendo lo que pasa.
+    pub fn look(
+        &mut self,
+        subscriber: &crate::Subscriber,
+        incoming: Option<Photo>,
+        requested: &Demand,
+    ) -> Option<Photo> {
+        self.awake += self.looked.elapsed().min(LONGEST_STEP);
+        self.looked = Instant::now();
+        let activity = subscriber.activity();
+        if std::mem::replace(&mut self.activity, activity) != activity {
+            self.health.heard(self.awake);
+        }
+        let snapshot = if subscriber.connection().incompatible() {
+            self.health.incompatible()?
+        } else if let Some(photo) = incoming {
+            self.health
+                .received(Arc::clone(&photo.snapshot), self.awake);
+            return Some(photo);
+        } else {
+            self.health.silence(self.awake)?
+        };
+        Some(Photo {
+            snapshot,
+            demand: requested.clone(),
+            recording: None,
+        })
+    }
+}
 
 #[derive(Default)]
 struct PipeHealth {
     last: Option<Arc<Snapshot>>,
+    /// Último mensaje, aunque fuera un latido, y última foto.
     received_at: Duration,
+    photo_at: Duration,
     lost: bool,
+    stalled: bool,
 }
 
 impl PipeHealth {
@@ -167,31 +207,41 @@ impl PipeHealth {
 
     fn received(&mut self, snapshot: Arc<Snapshot>, now: Duration) {
         self.last = Some(snapshot);
-        self.received_at = now;
-        self.lost = false;
+        (self.received_at, self.photo_at) = (now, now);
+        (self.lost, self.stalled) = (false, false);
     }
 
     fn incompatible(&mut self) -> Option<Arc<Snapshot>> {
         if self.lost {
             return None;
         }
-        let mut snapshot = self.last.as_deref().cloned().unwrap_or_default();
-        vantare_domain::degrade(&mut snapshot.state);
-        snapshot.state.source_state = vantare_domain::SourceState::Lost;
         self.lost = true;
-        Some(Arc::new(snapshot))
+        let last = self.last.as_deref().cloned().unwrap_or_default();
+        Some(aged(last, SourceState::Lost))
     }
 
     fn silence(&mut self, now: Duration) -> Option<Arc<Snapshot>> {
-        if self.lost || now.saturating_sub(self.received_at) < PIPE_SILENCE_LIMIT {
-            return None;
+        let last = self.last.as_deref().filter(|_| !self.lost)?;
+        if now.saturating_sub(self.received_at) >= PIPE_SILENCE_LIMIT {
+            self.lost = true;
+            return Some(aged(last.clone(), SourceState::Lost));
         }
-        let mut snapshot = self.last.as_deref()?.clone();
-        vantare_domain::degrade(&mut snapshot.state);
-        snapshot.state.source_state = vantare_domain::SourceState::Lost;
-        self.lost = true;
-        Some(Arc::new(snapshot))
+        // Parado, en pausa o sin sesión, el núcleo puede callar: ahí nada envejece.
+        if !self.stalled
+            && last.state.source_state == SourceState::Live
+            && now.saturating_sub(self.photo_at) >= PHOTO_LIMIT
+        {
+            self.stalled = true;
+            return Some(aged(last.clone(), SourceState::Stale));
+        }
+        None
     }
+}
+
+fn aged(mut snapshot: Snapshot, state: SourceState) -> Arc<Snapshot> {
+    vantare_domain::degrade(&mut snapshot.state);
+    snapshot.state.source_state = state;
+    Arc::new(snapshot)
 }
 
 fn send_latest<T>(tx: &flume::Sender<T>, oldest: &flume::Receiver<T>, mut snapshot: T) {
@@ -508,10 +558,17 @@ mod tests {
         assert_eq!(fresh.state.source_state, vantare_domain::SourceState::Live);
         let fresh_inputs = pedals::project(&fresh, Preferences::default());
         assert_eq!(fresh_inputs.status_text, None);
-        // E/S real: ningún dato solicitado cambia durante más de 5 s.
-        // El latido debe mantener PipeHealth vivo sin inventar fotos ni demanda.
+        // E/S real: el núcleo late pero no manda fotos. Se dice una vez, sin dar la
+        // conexión por perdida, y la siguiente foto lo arregla.
+        let stalled = feed
+            .recv_timeout(Duration::from_secs(4))
+            .expect("núcleo atascado");
+        assert_eq!(
+            stalled.state.source_state,
+            vantare_domain::SourceState::Stale
+        );
         assert!(matches!(
-            feed.recv_timeout(Duration::from_secs(6)),
+            feed.recv_timeout(Duration::from_secs(4)),
             Err(flume::RecvTimeoutError::Timeout)
         ));
         snapshot.sequence += 1;
@@ -565,6 +622,14 @@ mod tests {
         assert!(health.silence(Duration::from_secs(10)).is_none());
         let fresh = Arc::new(synthetic(30));
         health.received(Arc::clone(&fresh), Duration::from_secs(10));
+        assert!(health.silence(Duration::from_millis(11_999)).is_none());
+        let stalled = health
+            .silence(Duration::from_secs(12))
+            .expect("sin fotos dos segundos");
+        assert_eq!(
+            stalled.state.source_state,
+            vantare_domain::SourceState::Stale
+        );
         assert!(health.silence(Duration::from_millis(14_999)).is_none());
         let lost = health
             .silence(Duration::from_secs(15))
@@ -579,7 +644,7 @@ mod tests {
         assert!(health.silence(Duration::from_secs(20)).is_none());
         assert_eq!(fresh.state.source_state, vantare_domain::SourceState::Live);
         health.received(Arc::new(synthetic(31)), Duration::from_secs(21));
-        assert!(health.silence(Duration::from_secs(25)).is_none());
+        assert!(health.silence(Duration::from_secs(22)).is_none());
         assert_eq!(
             health
                 .silence(Duration::from_secs(26))
@@ -610,10 +675,57 @@ mod tests {
         health.received(Arc::new(fixed()), Duration::ZERO);
         for seconds in 1..=20 {
             health.heard(Duration::from_secs(seconds));
-            assert!(health.silence(Duration::from_secs(seconds)).is_none());
+            // Conexión viva; que falten fotos se dice una sola vez.
+            let said = health.silence(Duration::from_secs(seconds));
+            assert_eq!(
+                said.map(|s| s.state.source_state),
+                (seconds == 2).then_some(SourceState::Stale)
+            );
         }
         assert!(health.silence(Duration::from_secs(24)).is_none());
         assert!(health.silence(Duration::from_secs(25)).is_some());
+    }
+
+    #[test]
+    fn a_silent_core_only_ages_a_running_session() {
+        for state in [
+            SourceState::Waiting,
+            SourceState::Paused,
+            SourceState::Stale,
+            SourceState::Lost,
+        ] {
+            let mut photo = fixed();
+            photo.state.source_state = state;
+            let mut health = PipeHealth::default();
+            health.received(Arc::new(photo), Duration::ZERO);
+            assert!(
+                health.silence(Duration::from_secs(4)).is_none(),
+                "{state:?}"
+            );
+        }
+    }
+
+    /// Un tirón del equipo no es silencio del núcleo: tras diez segundos parados,
+    /// la siguiente vuelta no da nada por viejo.
+    #[test]
+    fn a_hitch_of_the_computer_does_not_count_as_silence() {
+        let subscriber =
+            crate::Subscriber::connect("vantare-test-hitch", |_| true).expect("suscriptor");
+        let demand = Demand::default();
+        let mut watch = Watch::new(&subscriber);
+        let photo = Photo::full(Arc::new(fixed()));
+        assert!(watch.look(&subscriber, Some(photo), &demand).is_some());
+        for _ in 0..3 {
+            watch.looked -= Duration::from_secs(10);
+            assert!(watch.look(&subscriber, None, &demand).is_none());
+        }
+        // Lo que sí cuenta: vueltas normales sin fotos.
+        let mut said = 0;
+        for _ in 0..12 {
+            watch.looked -= Duration::from_millis(200);
+            said += usize::from(watch.look(&subscriber, None, &demand).is_some());
+        }
+        assert_eq!(said, 1);
     }
 
     #[test]

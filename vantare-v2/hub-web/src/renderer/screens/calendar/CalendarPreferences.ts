@@ -27,6 +27,16 @@ type Intent =
   | { kind: "notifyWeek"; value: boolean }
   | { kind: "alerts"; change: CalendarAlertChange }
   | { kind: "follow"; id: string; value: boolean };
+/**
+ * El armazón y el Calendario guardan cada uno su copia. Quien guarda avisa a las
+ * demás para que la vuelvan a leer: menú, Inicio y ficha dicen lo mismo.
+ */
+const copies = new WeakMap<object, Set<() => void>>();
+function copiesOf(client: object) {
+  const set = copies.get(client) ?? new Set<() => void>();
+  copies.set(client, set);
+  return set;
+}
 export function useCalendarPreferences(allowed: boolean) {
   const { client } = useHost();
   const [config, setConfig] = useState<CalendarConfigView>();
@@ -37,6 +47,8 @@ export function useCalendarPreferences(allowed: boolean) {
     intent = useRef<Intent | undefined>(undefined),
     generation = useRef(0),
     pending = useRef(false),
+    stale = useRef(false),
+    own = useRef<() => void>(undefined),
     access = useRef(allowed);
   access.current = allowed;
   const apply = useCallback(
@@ -122,6 +134,10 @@ export function useCalendarPreferences(allowed: boolean) {
       setFailure(undefined);
       try {
         const reply = await client.request(request);
+        // Antes de comprobar si esta pantalla sigue: lo guardado, guardado está.
+        if (action)
+          for (const reread of copiesOf(client))
+            if (reread !== own.current) reread();
         if (epoch !== generation.current || !access.current) return;
         if (
           reply.method !== request.method ||
@@ -151,11 +167,29 @@ export function useCalendarPreferences(allowed: boolean) {
         if (epoch === generation.current) {
           pending.current = false;
           setBusy(false);
+          // Otra copia guardó mientras esta leía.
+          if (stale.current) {
+            stale.current = false;
+            own.current?.();
+          }
         }
       }
     },
     [client],
   );
+  useEffect(() => {
+    if (!client) return;
+    const set = copiesOf(client);
+    const reread = () => {
+      if (pending.current) stale.current = true;
+      else void apply();
+    };
+    own.current = reread;
+    set.add(reread);
+    return () => {
+      set.delete(reread);
+    };
+  }, [client, apply]);
   useEffect(() => {
     generation.current++;
     pending.current = false;

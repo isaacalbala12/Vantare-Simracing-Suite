@@ -164,12 +164,13 @@ export function clerkUser(value: unknown): ClerkUser {
 export async function requireUnblocked(
   subject: string,
   deps: NativeAuthDeps,
-): Promise<void> {
+): Promise<ClerkUser> {
   const user = clerkUser(
     await clerkGet(`users/${encodeURIComponent(subject)}`, deps),
   );
   if (user.id !== subject) throw new NativeError(503, "bridge_unavailable");
   if (user.banned || user.locked) throw new NativeError(403, "forbidden");
+  return user;
 }
 
 export async function resolveNativeAccount(

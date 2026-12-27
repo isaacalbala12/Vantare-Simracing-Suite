@@ -29,9 +29,21 @@ function hasNul(value: unknown): boolean {
   return false;
 }
 
+/** Datos del informe: cerrados, solo texto corto y nunca la prosa del tester. */
+function isReportData(value: unknown): boolean {
+  return value !== null && typeof value === "object" && !Array.isArray(value) &&
+    new TextEncoder().encode(JSON.stringify(value)).length <= 4096 &&
+    Object.entries(value).every(([key, field]) =>
+      key === "kind"
+        ? field === "bug" || field === "idea"
+        : ["app_version", "os_family", "os_version", "module"].includes(key) &&
+          typeof field === "string"
+    );
+}
+
 export function validateReportV2(body: Record<string, unknown>): void {
   const extra = body.variant === "triage"
-    ? ["context", "attachments"]
+    ? ["context", "attachments", ...("report" in body ? ["report"] : [])]
     : body.variant === "diagnostic"
     ? ["context"]
     : [];
@@ -61,12 +73,9 @@ export function validateReportV2(body: Record<string, unknown>): void {
       (body.context === null || typeof body.context !== "object" ||
         Array.isArray(body.context) ||
         new TextEncoder().encode(JSON.stringify(body.context)).length >
-          (body.variant === "diagnostic" ? 4096 : 48 * 1024))) ||
-    (body.variant === "diagnostic" && record(context) &&
-      Object.entries(context).some(([key, value]) =>
-        !["app_version", "os_family", "os_version", "module"].includes(key) ||
-        typeof value !== "string"
-      )) ||
+          48 * 1024)) ||
+    (body.variant === "diagnostic" && !isReportData(context)) ||
+    ("report" in body && !isReportData(body.report)) ||
     (body.variant === "triage" && record(context) &&
       Object.keys(context).some((key) =>
         ![

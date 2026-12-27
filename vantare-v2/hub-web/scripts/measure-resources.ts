@@ -204,7 +204,7 @@ try {
       },
     });
   };
-  for (const name of ["Cuenta", "Ajustes", "Notificaciones"]) {
+  for (const name of ["Cuenta", "Ajustes", "Avisos"]) {
     assert.equal(
       await page.getByRole("button", { name, exact: true }).count(),
       1,
@@ -261,7 +261,7 @@ try {
   await page.keyboard.press("Control+k");
   const commands = page.locator("[data-command-palette]");
   await commands.waitFor();
-  await commands.fill("Notificaciones");
+  await commands.fill("Avisos");
   await page
     .getByRole("option", {
       name: `${commandsText.notifications} · ${commandsText.notificationsMeta}`,

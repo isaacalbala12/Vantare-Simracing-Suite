@@ -407,7 +407,7 @@ it("the mock fixes an amount only in the session and says what the limits say", 
     });
   expect(cleared.edit.automatic).toBeNull();
   expect(cleared.state).toBe("edited");
-  // «Restablecer» returns to the plan, which had nothing fixed
+  // «Restablecer plan» returns to the plan, which had nothing fixed
   fix(1, 60);
   expect(planOf(send({ ...request(), method: "strategy.resetEdit" }))).toEqual(
     base,
@@ -558,7 +558,7 @@ it("the mock recalculates with what is fixed: a plan that says so, or the stop t
   expect(done.result.metrics.totalSeconds).toBeGreaterThan(
     base.result.metrics.totalSeconds,
   );
-  // «Restablecer» after another change returns to this plan, 73 L fixed
+  // «Restablecer plan» after another change returns to this plan, 73 L fixed
   fix(done.computeId, 1, 80);
   const reset = planOf(
     send({ ...request(done.computeId), method: "strategy.resetEdit" }),

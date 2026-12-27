@@ -193,6 +193,9 @@ export function CalendarSeriesView({
           {backLabel}
         </Button>
         <div className="v-calendar-serie-name">
+          <h2 ref={title} tabIndex={-1}>
+            {series.name}
+          </h2>
           <div>
             <span
               className="v-calendar-tier"
@@ -217,9 +220,6 @@ export function CalendarSeriesView({
                     : text.weekly}
             </span>
           </div>
-          <h2 ref={title} tabIndex={-1}>
-            {series.name}
-          </h2>
           <div>
             <strong>{series.track.split(" (")[0]}</strong>
             <span>{series.track.split(" (")[1]?.replace(/\)$/u, "")}</span>
@@ -281,7 +281,7 @@ export function CalendarSeriesView({
         <section className="v-calendar-serie-card v-calendar-serie-outings">
           <Heading
             title={isDaily ? text.outings : text.slots}
-            detail={`${isDaily ? "" : `${text.slotHint}${calendarText.separator}`}${utc ? "UTC" : zoneLabel(now, true)}`}
+            detail={utc ? "UTC" : zoneLabel(now, true)}
           />
           {isDaily ? (
             <>
@@ -473,14 +473,14 @@ export function CalendarSeriesView({
           </div>
           <footer>
             {series.source === "racecontrol" ? text.fallback : text.official}
-            {calendarText.separator}
+            {updated > 0 ? ", " : ". "}
             {updated > 0 && (
               <>
                 {text.updated(
                   relativeDay(civilDay(updated * 1000, 0, utc), now, utc),
                   clock(updated * 1000, utc),
                 )}
-                {calendarText.separator}
+                {". "}
               </>
             )}
             {text.simulator}{" "}
@@ -519,12 +519,15 @@ export function CalendarSeriesView({
           <section className="v-calendar-serie-card">
             <Heading title={text.rules} />
             <dl className="v-calendar-serie-rules">
-              {seriesRules(series).map(([label, value]) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>{value}</dd>
-                </div>
-              ))}
+              {seriesRules(series)
+                // Las sesiones ya se dibujan en «Así es cada salida».
+                .filter(([label]) => label !== text.sessions)
+                .map(([label, value]) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
             </dl>
           </section>
           <section className="v-calendar-serie-card">

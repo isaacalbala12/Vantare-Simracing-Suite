@@ -12,14 +12,22 @@ export function create(context: MockContext): MockHandler {
     context.core.accountGeneration = "a".repeat(64);
   }
   return (message) => {
-    if (
-      message.kind !== "request" ||
-      message.request.method !== "preview.render"
-    )
-      return undefined;
+    if (message.kind !== "request") return undefined;
     const { id, request } = message;
+    // La escena «preview-live» hace de simulador abierto.
+    if (request.method === "preview.live")
+      return {
+        kind: "response",
+        id,
+        result: {
+          method: "preview.live",
+          value: { available: context.sceneName === "preview-live" },
+        },
+      };
+    if (request.method !== "preview.render") return undefined;
+    const live = request.scene === "live";
     if (
-      context.core.live ||
+      (context.core.live && !live) ||
       !context.core.access.verified ||
       context.core.access.blocked
     )
@@ -76,7 +84,16 @@ export function create(context: MockContext): MockHandler {
     );
     if (reason)
       return { kind: "failure", id, error: { kind: "previewFailed", reason } };
-    if (context.sceneName !== "preview-image")
+    if (live && context.sceneName !== "preview-live")
+      return {
+        kind: "failure",
+        id,
+        error: { kind: "previewFailed", reason: "noDemo" },
+      };
+    if (
+      context.sceneName !== "preview-image" &&
+      context.sceneName !== "preview-live"
+    )
       return {
         kind: "failure",
         id,

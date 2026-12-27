@@ -9,12 +9,18 @@
           "blocked": false,
           "canReturnAfterLogout": false,
           "channel": "nightly",
+          "cloud": {
+            "account": null,
+            "deletion": "idle",
+            "status": "unknown"
+          },
           "configured": true,
           "copyLink": {
             "available": false,
             "copied": false
           },
           "deviceLimit": false,
+          "deviceResetAtMs": null,
           "email": null,
           "error": null,
           "gate": "choose",
@@ -68,12 +74,18 @@
           "blocked": false,
           "canReturnAfterLogout": false,
           "channel": "nightly",
+          "cloud": {
+            "account": null,
+            "deletion": "idle",
+            "status": "unknown"
+          },
           "configured": true,
           "copyLink": {
             "available": false,
             "copied": false
           },
           "deviceLimit": false,
+          "deviceResetAtMs": null,
           "email": null,
           "error": null,
           "gate": "choose",
@@ -127,12 +139,18 @@
           "blocked": false,
           "canReturnAfterLogout": false,
           "channel": "nightly",
+          "cloud": {
+            "account": null,
+            "deletion": "idle",
+            "status": "unknown"
+          },
           "configured": true,
           "copyLink": {
             "available": false,
             "copied": false
           },
           "deviceLimit": false,
+          "deviceResetAtMs": null,
           "email": null,
           "error": null,
           "gate": "choose",
@@ -186,12 +204,18 @@
           "blocked": false,
           "canReturnAfterLogout": false,
           "channel": "nightly",
+          "cloud": {
+            "account": null,
+            "deletion": "idle",
+            "status": "unknown"
+          },
           "configured": true,
           "copyLink": {
             "available": false,
             "copied": false
           },
           "deviceLimit": false,
+          "deviceResetAtMs": null,
           "email": null,
           "error": null,
           "gate": "choose",
@@ -245,12 +269,18 @@
           "blocked": false,
           "canReturnAfterLogout": false,
           "channel": "nightly",
+          "cloud": {
+            "account": null,
+            "deletion": "idle",
+            "status": "unknown"
+          },
           "configured": true,
           "copyLink": {
             "available": false,
             "copied": false
           },
           "deviceLimit": false,
+          "deviceResetAtMs": null,
           "email": null,
           "error": null,
           "gate": "choose",
@@ -304,12 +334,18 @@
           "blocked": false,
           "canReturnAfterLogout": false,
           "channel": "nightly",
+          "cloud": {
+            "account": null,
+            "deletion": "idle",
+            "status": "unknown"
+          },
           "configured": true,
           "copyLink": {
             "available": false,
             "copied": false
           },
           "deviceLimit": false,
+          "deviceResetAtMs": null,
           "email": null,
           "error": null,
           "gate": "choose",
@@ -363,12 +399,32 @@
           "blocked": false,
           "canReturnAfterLogout": false,
           "channel": "nightly",
+          "cloud": {
+            "account": {
+              "discord": false,
+              "email": "qa@example.invalid",
+              "google": true,
+              "name": "Piloto QA",
+              "password": true,
+              "plan": {
+                "amountCents": 599,
+                "currency": "eur",
+                "interval": "month",
+                "kind": "pro",
+                "paidUntilMs": 1796896800000,
+                "renews": true
+              }
+            },
+            "deletion": "idle",
+            "status": "ready"
+          },
           "configured": true,
           "copyLink": {
             "available": false,
             "copied": false
           },
           "deviceLimit": false,
+          "deviceResetAtMs": 1796896800000,
           "email": null,
           "error": null,
           "gate": "none",
@@ -426,12 +482,18 @@
           "blocked": false,
           "canReturnAfterLogout": false,
           "channel": "nightly",
+          "cloud": {
+            "account": null,
+            "deletion": "idle",
+            "status": "unknown"
+          },
           "configured": true,
           "copyLink": {
             "available": false,
             "copied": false
           },
           "deviceLimit": false,
+          "deviceResetAtMs": null,
           "email": null,
           "error": null,
           "gate": "choose",
@@ -485,12 +547,18 @@
           "blocked": false,
           "canReturnAfterLogout": false,
           "channel": "nightly",
+          "cloud": {
+            "account": null,
+            "deletion": "idle",
+            "status": "unknown"
+          },
           "configured": true,
           "copyLink": {
             "available": false,
             "copied": false
           },
           "deviceLimit": false,
+          "deviceResetAtMs": null,
           "email": null,
           "error": null,
           "gate": "choose",
@@ -544,12 +612,18 @@
           "blocked": false,
           "canReturnAfterLogout": false,
           "channel": "nightly",
+          "cloud": {
+            "account": null,
+            "deletion": "idle",
+            "status": "unknown"
+          },
           "configured": true,
           "copyLink": {
             "available": false,
             "copied": false
           },
           "deviceLimit": false,
+          "deviceResetAtMs": null,
           "email": null,
           "error": null,
           "gate": "choose",
@@ -603,12 +677,18 @@
           "blocked": false,
           "canReturnAfterLogout": false,
           "channel": "nightly",
+          "cloud": {
+            "account": null,
+            "deletion": "idle",
+            "status": "unknown"
+          },
           "configured": true,
           "copyLink": {
             "available": false,
             "copied": false
           },
           "deviceLimit": false,
+          "deviceResetAtMs": null,
           "email": null,
           "error": null,
           "gate": "choose",
@@ -662,12 +742,18 @@
           "blocked": false,
           "canReturnAfterLogout": false,
           "channel": "nightly",
+          "cloud": {
+            "account": null,
+            "deletion": "idle",
+            "status": "unknown"
+          },
           "configured": true,
           "copyLink": {
             "available": false,
             "copied": false
           },
           "deviceLimit": false,
+          "deviceResetAtMs": null,
           "email": null,
           "error": null,
           "gate": "choose",
@@ -721,12 +807,18 @@
           "blocked": false,
           "canReturnAfterLogout": false,
           "channel": "nightly",
+          "cloud": {
+            "account": null,
+            "deletion": "idle",
+            "status": "unknown"
+          },
           "configured": true,
           "copyLink": {
             "available": false,
             "copied": false
           },
           "deviceLimit": false,
+          "deviceResetAtMs": null,
           "email": null,
           "error": null,
           "gate": "choose",
@@ -780,12 +872,18 @@
           "blocked": false,
           "canReturnAfterLogout": false,
           "channel": "nightly",
+          "cloud": {
+            "account": null,
+            "deletion": "idle",
+            "status": "unknown"
+          },
           "configured": true,
           "copyLink": {
             "available": false,
             "copied": false
           },
           "deviceLimit": false,
+          "deviceResetAtMs": null,
           "email": null,
           "error": null,
           "gate": "choose",
@@ -839,12 +937,166 @@
           "blocked": false,
           "canReturnAfterLogout": false,
           "channel": "nightly",
+          "cloud": {
+            "account": null,
+            "deletion": "idle",
+            "status": "unknown"
+          },
           "configured": true,
           "copyLink": {
             "available": false,
             "copied": false
           },
           "deviceLimit": false,
+          "deviceResetAtMs": null,
+          "email": null,
+          "error": null,
+          "gate": "choose",
+          "license": null,
+          "modules": [
+            {
+              "id": "studio",
+              "status": "unverified"
+            },
+            {
+              "id": "launcher",
+              "status": "unverified"
+            },
+            {
+              "id": "calendar",
+              "status": "unverified"
+            },
+            {
+              "id": "strategy",
+              "status": "soon"
+            },
+            {
+              "id": "engineer",
+              "status": "soon"
+            }
+          ],
+          "name": "",
+          "notice": null,
+          "photo": null,
+          "plan": {
+            "kind": "unverified"
+          },
+          "portal": false,
+          "purchase": {
+            "message": null,
+            "waiting": false
+          },
+          "session": "signedOut",
+          "sessionNotice": false,
+          "verified": false,
+          "working": false
+        }
+      }
+    },
+    {
+      "id": 1,
+      "kind": "response",
+      "result": {
+        "method": "account.refresh",
+        "value": {
+          "blocked": false,
+          "canReturnAfterLogout": false,
+          "channel": "nightly",
+          "cloud": {
+            "account": {
+              "discord": false,
+              "email": "qa@example.invalid",
+              "google": true,
+              "name": "Piloto QA",
+              "password": true,
+              "plan": {
+                "amountCents": 599,
+                "currency": "eur",
+                "interval": "month",
+                "kind": "pro",
+                "paidUntilMs": 1796896800000,
+                "renews": true
+              }
+            },
+            "deletion": "idle",
+            "status": "ready"
+          },
+          "configured": true,
+          "copyLink": {
+            "available": false,
+            "copied": false
+          },
+          "deviceLimit": false,
+          "deviceResetAtMs": 1796896800000,
+          "email": null,
+          "error": null,
+          "gate": "none",
+          "license": {
+            "status": "active",
+            "tester": true,
+            "untilMs": 1796896800000
+          },
+          "modules": [
+            {
+              "id": "studio",
+              "status": "unverified"
+            },
+            {
+              "id": "launcher",
+              "status": "unverified"
+            },
+            {
+              "id": "calendar",
+              "status": "unverified"
+            },
+            {
+              "id": "strategy",
+              "status": "soon"
+            },
+            {
+              "id": "engineer",
+              "status": "soon"
+            }
+          ],
+          "name": "",
+          "notice": null,
+          "photo": null,
+          "plan": {
+            "kind": "verified"
+          },
+          "portal": false,
+          "purchase": {
+            "message": null,
+            "waiting": false
+          },
+          "session": "signedIn",
+          "sessionNotice": false,
+          "verified": true,
+          "working": false
+        }
+      }
+    },
+    {
+      "id": 1,
+      "kind": "response",
+      "result": {
+        "method": "account.delete",
+        "value": {
+          "blocked": false,
+          "canReturnAfterLogout": false,
+          "channel": "nightly",
+          "cloud": {
+            "account": null,
+            "deletion": "idle",
+            "status": "unknown"
+          },
+          "configured": true,
+          "copyLink": {
+            "available": false,
+            "copied": false
+          },
+          "deviceLimit": false,
+          "deviceResetAtMs": null,
           "email": null,
           "error": null,
           "gate": "choose",
@@ -896,12 +1148,18 @@
           "blocked": false,
           "canReturnAfterLogout": false,
           "channel": "nightly",
+          "cloud": {
+            "account": null,
+            "deletion": "idle",
+            "status": "unknown"
+          },
           "configured": true,
           "copyLink": {
             "available": false,
             "copied": false
           },
           "deviceLimit": false,
+          "deviceResetAtMs": null,
           "email": null,
           "error": null,
           "gate": "choose",
@@ -956,12 +1214,18 @@
           "blocked": false,
           "canReturnAfterLogout": false,
           "channel": "nightly",
+          "cloud": {
+            "account": null,
+            "deletion": "idle",
+            "status": "unknown"
+          },
           "configured": true,
           "copyLink": {
             "available": false,
             "copied": false
           },
           "deviceLimit": false,
+          "deviceResetAtMs": null,
           "email": null,
           "error": null,
           "gate": "choose",
@@ -1124,6 +1388,29 @@
       "kind": "request",
       "request": {
         "method": "account.choose"
+      }
+    },
+    {
+      "id": 1,
+      "kind": "request",
+      "request": {
+        "method": "account.refresh"
+      }
+    },
+    {
+      "id": 1,
+      "kind": "request",
+      "request": {
+        "confirmEmail": "qa@example.invalid",
+        "method": "account.delete"
+      }
+    },
+    {
+      "id": 1,
+      "kind": "request",
+      "request": {
+        "method": "account.portal",
+        "page": "billing"
       }
     },
     {

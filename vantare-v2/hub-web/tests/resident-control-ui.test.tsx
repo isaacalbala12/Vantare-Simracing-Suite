@@ -30,6 +30,7 @@ function controller(): ResidentControlController {
     scope: { instance: "b".repeat(64), accountGeneration: "a".repeat(64) },
     capable: true,
     hasProfiles: true,
+    launched: false,
     cancelTarget: undefined,
     busy: false,
     reason: () => undefined,
@@ -66,7 +67,7 @@ it("the visible rehearsal button submits its rendered profile and revision only"
   mount(control, view);
   expect(
     screen
-      .getByRole("button", { name: /^Lanzar/u })
+      .getByRole("button", { name: /^Lanzar Creador de Contenido/u })
       .getAttribute("aria-describedby"),
   ).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Probar sin el juego" }));
@@ -83,7 +84,7 @@ it("cancel uses the active execution revision, not the current document revision
   view.running = true;
   view.revision = "e".repeat(64);
   mount(control, view);
-  fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancelar lanzamiento" }));
   expect(control.cancel).toHaveBeenCalledExactlyOnceWith(control.cancelTarget);
 });
 it("disabled capability has a keyboard-readable reason and never sends", () => {
@@ -98,9 +99,7 @@ it("disabled capability has a keyboard-readable reason and never sends", () => {
       .getAttribute("aria-describedby")
       ?.split(" ")
       .map((id) => document.getElementById(id)?.textContent),
-  ).toContain(
-    "El residente actual no admite cancelar ni probar perfiles de forma comprobada.",
-  );
+  ).toContain("Esta versión de Vantare no permite probar ni cancelar.");
   fireEvent.click(button);
   expect(control.rehearse).not.toHaveBeenCalled();
 });
@@ -108,9 +107,7 @@ it("exposes cancellation when the document has no visible profile", () => {
   const control = controller();
   control.cancelTarget = activeTarget;
   render(<ResidentControlNotice control={control} showCancel />);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Cancelar secuencia actual" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Cancelar lanzamiento" }));
   expect(control.cancel).toHaveBeenCalledExactlyOnceWith(control.cancelTarget);
 });
 it.each(["accepted", "rejected", "unknown", "finished"] as const)(
@@ -134,7 +131,7 @@ it.each(["accepted", "rejected", "unknown", "finished"] as const)(
     const status = screen.getByRole("status").textContent;
     if (kind === "accepted")
       expect(status).toBe(
-        "Cancelación: Orden aceptada. La secuencia sigue en curso.",
+        "Cancelación: Orden aceptada. Todavía no ha terminado.",
       );
     if (kind === "rejected")
       expect(status).toBe(
@@ -143,7 +140,7 @@ it.each(["accepted", "rejected", "unknown", "finished"] as const)(
     if (kind === "unknown") expect(status).toContain("Resultado desconocido");
     if (kind === "finished")
       expect(status).toBe(
-        "Cancelación: La secuencia ha terminado con un fallo al cerrar aplicaciones.",
+        "Cancelación: No se pudieron cerrar todos los programas.",
       );
   },
 );
@@ -172,10 +169,10 @@ it("keeps original result indices when a middle application is absent from the c
   };
   mount(control, view);
   const rows = within(
-    screen.getByRole("list", { name: "Pasos de la secuencia" }),
+    screen.getByRole("list", { name: "Lo que abre, en orden" }),
   ).getAllByRole("listitem");
   expect(rows).toHaveLength(3);
-  expect(rows[1].textContent).toContain("Aplicación fuera del catálogo");
+  expect(rows[1].textContent).toContain("Programa fuera del catálogo");
   expect(rows[1].textContent).toContain("Falló");
   expect(rows[2].textContent).toContain("OBS Studio");
   expect(rows[2].textContent).toContain("No ejecutado");

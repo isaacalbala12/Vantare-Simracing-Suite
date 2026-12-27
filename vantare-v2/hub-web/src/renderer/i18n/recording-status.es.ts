@@ -14,7 +14,7 @@ export const recordingStatusText = {
   degraded: "Grabando con pérdidas",
   stopped: "Detenida por un error",
   folderUnusable: "Carpeta de grabaciones no válida",
-  limit: "Grabando · al límite de espacio",
+  limit: "Grabando al límite de espacio",
   quotaUnmet: "No se pudo cumplir el límite de espacio",
   disabled: a.disabled,
   pendingOff: "Se apagará al reiniciar",
@@ -51,23 +51,23 @@ export const recordingStatusText = {
   bytes: (bytes: number, max: number) =>
     `${gigabytes(bytes)} de ${gigabytes(max)} GB`,
   usage: (count: number, max: number, bytes: number) =>
-    `${count} de ${max} · ${gigabytes(bytes)} GB`,
+    `${count} de ${max}, ${gigabytes(bytes)} GB`,
   quota: (count: number, bytes: number) =>
     `Al llegar a ${count} grabaciones o ${gigabytes(bytes)} GB, se borran solas las más antiguas.`,
   catalogUsage: (count: number, bytes: number) =>
-    `${count === 1 ? "1 grabación" : `${count} grabaciones`} · ${gigabytes(bytes)} GB`,
+    `${count === 1 ? "1 grabación" : `${count} grabaciones`}, ${gigabytes(bytes)} GB`,
   prune: "Borradas automáticamente",
   pruneTitle: (count: number) =>
     count === 1
       ? "Se ha borrado una grabación antigua para dejar sitio"
       : `Se han borrado ${count} grabaciones antiguas para dejar sitio`,
   pruneSummary: (when: string, bytes: number) =>
-    `${when} · ${size(bytes)} liberados.`,
+    `${when}: ${size(bytes)} liberados.`,
   pruneList: (when: string, count: number) =>
-    `${when} · ${count === 1 ? "1 grabación" : `${count} grabaciones`} para dejar sitio`,
-  seePrune: "Ver cuáles",
-  acknowledge: "Entendido",
-  notification: "Análisis · espacio",
+    `${when}: ${count === 1 ? "1 grabación" : `${count} grabaciones`} para dejar sitio`,
+  seePrune: "Ver grabaciones borradas",
+  acknowledge: "Cerrar aviso",
+  notification: "Análisis, espacio",
   notice: (count: number) =>
     count === 1
       ? "Se borró una grabación antigua para seguir grabando."

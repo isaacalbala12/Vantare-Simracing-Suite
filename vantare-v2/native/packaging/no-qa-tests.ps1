@@ -38,7 +38,7 @@ Assert-NativeDistributionLicenseRegistry ''
 Assert-NativeDistributionConfigFile 'beta' $emptyConfig
 if(@(Get-ChildItem -LiteralPath $betaOutput -Recurse -File -ErrorAction SilentlyContinue).Count){throw 'Rejected beta left artifacts.'}
 'Beta entry points reject absent ConfigFile and empty registry; local empty smoke allowed PASS'
-$markers=@('qa-e2e','VANTARE_QA_E2E_NOT_FOR_DISTRIBUTION_1916','qa-rfc8032','VANTARE_QA_','qa-fixture-public')
+$markers=@('qa-e2e','VANTARE_QA_E2E_NOT_FOR_DISTRIBUTION_1916','qa-rfc8032','VANTARE_QA_','qa-fixture-public','qa_license','VANTARE_MOTOR_QA_','VANTARE_INSTALLER_QA_CONTEXT','DE DESARROLLO: sin comprobaci',"build`t-tags=hubdev`n","build`t-tags=fips140v1.0,hubdev`n")
 $markers+=@(Get-NativeKnownTestLicenseMarkers)
 # #2771: the Hub update TEST authority (matrix-verifier seed) is one of those denied keys,
 # so the loops below reject each of its spellings in an EXE and in a ZIP member.
@@ -53,7 +53,22 @@ foreach($marker in $markers) {
 "$($markers.Count) adjacent literal test-key/QA controls rejected across 64 KiB PASS"
 [IO.File]::WriteAllText($exe,':versionupdated_msprofilesstartup_profileerr')
 Assert-NativeDistributionTree $EvidenceDirectory
+# The tag GOFIPS140 adds by itself is not a contamination, wherever the 64 KiB chunk ends.
+foreach($cut in 0..24) {
+    [IO.File]::WriteAllBytes($exe,$encoding.GetBytes(('x'*(65536-$cut))+"build`t-tags=fips140v1.0`nbuild`tCGO_ENABLED=0`n"))
+    Assert-NativeDistributionTree $EvidenceDirectory
+}
 'Status serde fields admitted without generic key heuristics PASS'
+
+# #3048: los overlays del motor sin comprobar derechos no se distribuyen, ni por
+# característica resuelta ni por sus bytes (el aviso que solo llevan ellos).
+Expect-GateFailure {Assert-NativeDistributionFeatures @('default','desarrollo-sin-derechos')} 'QA feature in distribution graph.'
+Assert-NativeDistributionFeatures @('default','paquete')
+foreach($programa in @('bin/vantare-relativo.rs','anfitrion/programa.rs')){
+    $fuente=[IO.File]::ReadAllText((Join-Path $PSScriptRoot "../compositor/src/$programa"),[Text.UTF8Encoding]::new($false))
+    if(-not $fuente.Contains('println!("COMPILACIÓN DE DESARROLLO: sin comprobación de derechos")')){throw "El aviso que detecta el empaquetado cambió en $programa."}
+}
+'Overlays sin derechos rechazado PASS'
 
 # A synthetic policy approves a fresh opaque public-key value for this run only.
 # Neither the production whitelist nor real configuration is read or modified.

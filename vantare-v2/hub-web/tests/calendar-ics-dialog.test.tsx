@@ -139,11 +139,6 @@ it("moves focus out of the retry alert before it unmounts", () => {
   );
   expect(screen.queryByRole("alert")).toBeNull();
   expect(document.activeElement).toBe(download);
-  const description = document.getElementById(
-    download.getAttribute("aria-describedby") ?? "",
-  );
-  expect(description?.textContent).toBe(text.expiry);
-  expect(description?.className).not.toContain("sr-only");
 });
 it("ignores cancel, close and Escape while main is exporting", async () => {
   show({ ...props, busy: true, exporting: true });

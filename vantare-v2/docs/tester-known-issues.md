@@ -8,7 +8,7 @@ Las incidencias se consultan en las notas de la versión concreta que estás pro
 - El simulador validado es Le Mans Ultimate; otros pueden funcionar, pero no están probados.
 - La telemetría en directo depende del simulador y de que cada dato esté disponible. Para validar Le Mans Ultimate hay que tener el juego abierto y estar en una sesión. Sin datos recientes, los overlays pueden mostrar guiones.
 - Una captura de pantalla, una demostración o una prueba automática con datos grabados no demuestran que funcione en directo con Le Mans Ultimate.
-- En OBS no hay todavía una dirección (URL) para añadir los overlays: «Publicar en OBS» aparece como «Próximamente». Como alternativa, sin probar formalmente, está «Captura de ventana» en OBS Studio.
+- «Publicar en OBS» está sin comprobar en un equipo real: [cómo se usa y qué falta por probar](obs-local-setup.md).
 - Que un cambio esté terminado en GitHub no significa que ya esté en la versión que tienes instalada. Comprueba tu versión y sus notas.
 
 ## Instalar y actualizar

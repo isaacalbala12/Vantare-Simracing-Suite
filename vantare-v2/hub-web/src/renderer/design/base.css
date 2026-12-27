@@ -2,6 +2,8 @@
 @import "./generated/theme.css";
 @import "./generated/tokens.css";
 @import "./fonts.css";
+@import "./estilo.css";
+@import "./generated/calendar-tokens.css";
 html {
   font-family: var(--font-sans);
   font-size: var(--text-body);
@@ -12,14 +14,6 @@ body {
   margin: 0;
   font-variant-numeric: tabular-nums;
   font-kerning: normal;
-}
-.v-app-header {
-  height: var(--topbar-h);
-  padding-inline: var(--space-9);
-  display: flex;
-  align-items: center;
-  background: var(--bg-sidebar);
-  -webkit-app-region: drag;
 }
 main {
   padding: var(--space-9);

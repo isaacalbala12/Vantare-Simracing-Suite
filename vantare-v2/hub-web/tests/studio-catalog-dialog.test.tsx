@@ -19,6 +19,7 @@ import { UiProvider } from "../src/renderer/app/UiState";
 import { Client } from "../src/renderer/bridge/client";
 import { studioText as t } from "../src/renderer/i18n/studio";
 import { studioCatalogText as text } from "../src/renderer/i18n/studio-catalog";
+import { placeText } from "../src/renderer/i18n/studio-place";
 import {
   StudioProvider,
   useStudio,
@@ -184,8 +185,14 @@ it("keeps Pro cards focusable, marked and inert for mouse and keyboard", async (
   const requests = vi.spyOn(Client.prototype, "request");
   mount("studio-pro-bloqueado");
   const dialog = await openCatalog();
-  const card = await within(dialog).findByRole("button", {
+  // Fuel y stint se abre gratis en parte, y lo dice.
+  const fuel = await within(dialog).findByRole("button", {
     name: catalogCardName("Fuel y stint"),
+  });
+  expect(fuel.getAttribute("aria-disabled")).toBe("false");
+  expect(within(fuel).getByText(text.freePart)).toBeTruthy();
+  const card = within(dialog).getByRole("button", {
+    name: catalogCardName("Radar"),
   });
   expect(card.getAttribute("aria-disabled")).toBe("true");
   expect(
@@ -270,13 +277,13 @@ it("explains unavailable More actions without sending anything, then opens Remov
   const trigger = await screen.findByRole("button", { name: text.moreLabel });
   await userEvent.click(trigger);
   const menu = await screen.findByRole("menu");
-  for (const name of [t.edit, t.obs]) {
-    const item = within(menu).getByRole("menuitem", { name: new RegExp(name) });
-    expect(item.getAttribute("aria-disabled")).toBe("true");
-    fireEvent.click(item);
-  }
-  expect(within(menu).getByText(text.moreEditHelp)).toBeTruthy();
-  expect(within(menu).getByText(text.moreObsHelp)).toBeTruthy();
+  const place = within(menu).getByRole("menuitem", {
+    name: new RegExp(t.edit),
+  });
+  expect(place.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(place);
+  // Sin la aplicación (navegador) «Colocar en pantalla» no puede abrirse.
+  expect(within(menu).getByText(placeText.appOnly)).toBeTruthy();
   expect(
     requests.mock.calls.some(([request]) => request.method === "studio.remove"),
   ).toBe(false);
@@ -382,8 +389,9 @@ it("keeps unavailable More actions in the arrow-key order without activating or 
   expect(place.getAttribute("aria-disabled")).toBe("true");
   await user.keyboard("{Enter}{ArrowDown}");
   expect(document.activeElement).toBe(obs);
-  expect(obs.getAttribute("aria-disabled")).toBe("true");
-  await user.keyboard(" {ArrowDown}");
+  // «Publicar en OBS» siempre se puede abrir (studio-obs.test).
+  expect(obs.getAttribute("aria-disabled")).toBeNull();
+  await user.keyboard("{ArrowDown}");
   expect(document.activeElement).toBe(
     within(menu).getByRole("menuitem", { name: /Eliminar Standings/ }),
   );

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import { chromium } from "playwright-core";
+import AxeBuilder from "./axe.ts";
 import { webQaPreview } from "./web-qa";
 
 const evidence = resolve(
@@ -61,10 +61,10 @@ try {
       );
       assert.equal(await page.getByRole("textbox").count(), 0);
       await page
-        .getByRole("button", { name: "Ver Roadmap", exact: true })
+        .getByRole("button", { name: "Ver Novedades", exact: true })
         .click();
       await page
-        .getByRole("heading", { name: "Roadmap", exact: true })
+        .getByRole("heading", { name: "Novedades", exact: true })
         .waitFor();
     }
   }

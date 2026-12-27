@@ -206,6 +206,7 @@ export function isWidgetSettings(
         view: text,
         toggleKey: text,
         showPercent: bool,
+        popupOnHit: bool,
       });
     case "delta-trace":
       return settingObject(value, kind, {
@@ -468,6 +469,7 @@ export function isWidgetSettingsPatch(value: unknown): boolean {
           view: choices(a.damage.views),
           toggleKey: choices(a.damage.toggleKeys),
           showAero: bool,
+          popupOnHit: bool,
         },
       );
     case "delta-trace":

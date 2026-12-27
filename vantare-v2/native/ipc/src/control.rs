@@ -175,11 +175,19 @@ pub enum CatalogAccess {
 impl CatalogAccess {
     pub fn allows_widget(self, id: &str) -> bool {
         match self {
-            Self::Free | Self::LaunchV1 => {
-                matches!(id, "standings" | "relative" | "delta" | "pedals")
-            }
+            Self::Free | Self::LaunchV1 => matches!(
+                id,
+                "standings" | "relative" | "delta" | "pedals" | "fuel-strategy"
+            ),
             Self::Pro | Self::Founders => true,
         }
+    }
+
+    /// El widget con todo. `fuel-strategy` tiene una parte gratis: quien no sepa
+    /// dibujarla sola tiene que preguntar esto, no `allows_widget`.
+    pub fn allows_full_widget(self, id: &str) -> bool {
+        matches!(self, Self::Pro | Self::Founders)
+            || id != "fuel-strategy" && self.allows_widget(id)
     }
 
     /// Las capacidades de módulo siguen siendo necesarias. Esta restricción
@@ -1003,10 +1011,28 @@ mod tests {
     }
     #[test]
     fn free_denies_widgets_that_require_pro() {
-        for id in ["radar", "fuel-strategy", "broadcast-tower"] {
+        for id in ["radar", "broadcast-tower"] {
             assert!(!CatalogAccess::Free.allows_widget(id), "{id} no es gratis");
             assert!(!CatalogAccess::LaunchV1.allows_widget(id), "{id} no es LE");
             assert!(CatalogAccess::Pro.allows_widget(id), "{id} es Pro");
+        }
+    }
+    #[test]
+    fn matrix_of_fuel_strategy_and_its_paid_part() {
+        use CatalogAccess::{Founders, Free, LaunchV1, Pro};
+        for (catalog, id, shown, full) in [
+            (Free, "fuel-strategy", true, false),
+            (LaunchV1, "fuel-strategy", true, false),
+            (Pro, "fuel-strategy", true, true),
+            (Founders, "fuel-strategy", true, true),
+            (Free, "relative", true, true),
+            (LaunchV1, "pedals", true, true),
+            (Free, "radar", false, false),
+            (LaunchV1, "track-map", false, false),
+            (Pro, "radar", true, true),
+        ] {
+            assert_eq!(catalog.allows_widget(id), shown, "{catalog:?} {id}");
+            assert_eq!(catalog.allows_full_widget(id), full, "{catalog:?} {id}");
         }
     }
     #[test]
@@ -1043,9 +1069,8 @@ mod tests {
         for id in ["standings", "relative", "delta", "pedals"] {
             assert!(free.catalog.allows_widget(id), "{id} sigue en Free");
         }
-        for id in ["radar", "fuel-strategy"] {
-            assert!(!free.catalog.allows_widget(id), "{id} se bloquea en Free");
-        }
+        assert!(!free.catalog.allows_widget("radar"), "se bloquea en Free");
+        assert!(!free.catalog.allows_full_widget("fuel-strategy"));
     }
     #[test]
     fn old_version_clock_rollback_stale_or_expired_policy_denies() {

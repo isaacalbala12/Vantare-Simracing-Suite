@@ -53,6 +53,7 @@ export function isSettings(value: unknown): value is SettingsView {
       "toasts",
       "grabacion",
       "analisisBeta",
+      "obs",
     ]) &&
     oneOf(general.density, densities) &&
     [
@@ -63,6 +64,7 @@ export function isSettings(value: unknown): value is SettingsView {
       general.toasts,
       general.grabacion,
       general.analisisBeta,
+      general.obs,
     ].every((item) => typeof item === "boolean") &&
     record(appearance) &&
     exact(appearance, [
@@ -147,6 +149,7 @@ export function isSettingsPatch(value: unknown): value is SettingsPatch {
     case "toasts":
     case "grabacion":
     case "analisisBeta":
+    case "obs":
     case "reducedMotion":
     case "startup":
       return typeof value.value === "boolean";

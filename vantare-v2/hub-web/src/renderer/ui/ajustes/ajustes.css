@@ -1,0 +1,339 @@
+/* Las páginas de Ajustes. Las filas y tarjetas son las de ui/kit. */
+.v-ajustes-live {
+  color: var(--h-text-2);
+  font-size: var(--h-small);
+}
+
+/* Colores: una muestra por tema, con su nombre debajo. */
+.v-ajustes [data-fila="palette"] .h-fila-text {
+  flex: 0;
+}
+.v-ajustes [data-fila="palette"] .h-fila-actions {
+  flex: 1 1 100%;
+}
+.v-ajustes .v-palettes {
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  width: 100%;
+}
+.v-ajustes .v-palette-card {
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  padding: 3px 3px 6px;
+  border-color: transparent;
+  background: transparent;
+}
+.v-ajustes .v-palette-card[data-checked] {
+  border-color: var(--h-border-strong);
+  background: var(--h-well);
+  font-weight: 600;
+}
+.v-ajustes .v-palette-preview-check {
+  display: none;
+}
+.v-muestra {
+  display: grid;
+  grid-template: 1fr 1fr / 28% 1fr;
+  gap: 5px;
+  width: 100%;
+  height: 52px;
+  overflow: hidden;
+  border: 1px solid var(--h-hair);
+  border-radius: 9px;
+  background: var(--bg-window);
+}
+.v-muestra i {
+  grid-row: 1 / 3;
+  background: var(--surface-1);
+}
+.v-muestra b {
+  align-self: end;
+  width: 76%;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--surface-3);
+}
+.v-muestra em {
+  width: 44%;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--accent-fill);
+}
+
+/* En pista: cómo se mueven. */
+.v-ajustes [data-fila="performance"] .h-fila-actions {
+  flex: 3 1 420px;
+}
+.v-ritmo {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  width: 100%;
+}
+.v-ritmo-caja > strong {
+  display: block;
+  margin-bottom: 7px;
+  font-weight: 550;
+}
+.v-ritmo-widget,
+.v-ritmo-tabla {
+  height: 108px;
+  border: 1px solid var(--h-hair);
+  border-radius: 12px;
+  background: var(--h-well);
+  box-shadow: var(--h-sink);
+  color: var(--h-text-2);
+  font-size: var(--h-small);
+  font-variant-numeric: tabular-nums;
+}
+.v-ritmo-widget {
+  display: grid;
+  grid-template-columns: 62px 70px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  padding: 10px 14px 10px 10px;
+  text-align: center;
+}
+.v-ritmo-widget b {
+  display: block;
+  color: var(--h-text);
+  font-weight: 600;
+  line-height: 1.1;
+}
+.v-ritmo-widget > div:first-child b {
+  font-size: 40px;
+}
+.v-ritmo-widget > div:first-child {
+  white-space: nowrap;
+}
+.v-ritmo-pedales {
+  display: flex;
+  justify-content: space-between;
+}
+.v-ritmo i {
+  display: block;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--h-press);
+}
+.v-ritmo u {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--h-ok);
+  transform-origin: 50% 100%;
+}
+.v-ritmo u[data-brake] {
+  background: var(--h-accent);
+}
+.v-ritmo-pedales i {
+  width: 16px;
+  height: 58px;
+  margin: 0 auto 4px;
+}
+.v-ritmo-delta {
+  text-align: left;
+}
+.v-ritmo-delta b {
+  margin: 3px 0 9px;
+  font-size: var(--h-title);
+}
+.v-ritmo-delta i {
+  height: 6px;
+}
+.v-ritmo-delta u {
+  transform-origin: 100% 50%;
+}
+.v-ritmo-tabla {
+  padding: 3px 5px;
+}
+.v-ritmo-tabla > div {
+  display: flex;
+  gap: 10px;
+  height: 20px;
+  padding: 0 9px;
+  border-radius: 7px;
+}
+.v-ritmo-tabla [data-you] {
+  background: var(--h-card);
+  color: var(--h-text);
+}
+.v-ritmo-tabla [data-gap] {
+  margin-left: auto;
+  color: var(--h-text);
+}
+
+/* En pista: los niveles, con una raya por cada vez que se pinta. */
+.v-niveles {
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+}
+.v-nivel {
+  display: grid;
+  grid-template-columns: 1fr 2.1fr 2.1fr;
+  gap: 24px;
+  align-items: center;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--h-radius-s);
+  background: transparent;
+  color: var(--h-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.v-nivel strong {
+  font-weight: 550;
+}
+.v-nivel[data-checked] {
+  border-color: var(--h-border-strong);
+  background: var(--h-well);
+  box-shadow: var(--h-sink);
+}
+.v-nivel[data-disabled] {
+  cursor: default;
+  opacity: 0.5;
+}
+.v-marcas {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.v-marcas i {
+  --trazo: color-mix(in srgb, var(--h-text) 40%, transparent);
+  flex: 0 1 calc(var(--n) * 5px);
+  height: 14px;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--trazo) 0 2px,
+    transparent 2px calc(200px / var(--n))
+  );
+}
+/* Los de las tablas son menos: van más separados. */
+.v-marcas:last-child i {
+  flex-basis: 100%;
+}
+.v-marcas i[data-full] {
+  flex-basis: 100%;
+  background: var(--trazo);
+  border-radius: 3px;
+}
+.v-nivel[data-checked] .v-marcas i {
+  --trazo: var(--h-text);
+}
+.v-marcas em {
+  flex: none;
+  min-width: 26px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* Atajos: todas las teclas del mismo ancho. */
+.v-ajustes .v-tecla {
+  min-width: 132px;
+  font-variant-numeric: tabular-nums;
+}
+.v-ajustes .v-tecla[data-empty] {
+  color: var(--h-text-2);
+}
+.v-ajustes .v-tecla[data-listening] {
+  background: var(--h-well);
+  box-shadow: var(--h-sink);
+}
+
+/* Versión y ayuda. */
+.v-descarga {
+  width: 160px;
+  height: 6px;
+  accent-color: var(--h-accent);
+}
+.v-ficha {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 12px 18px;
+}
+.v-ficha dt {
+  color: var(--h-text-2);
+  font-size: var(--h-small);
+}
+.v-ficha dd {
+  margin: 0;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.v-version > button {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) 1fr 1.6fr 64px 16px;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 18px;
+  border: 0;
+  background: transparent;
+  color: var(--h-text-2);
+  font: inherit;
+  font-size: var(--h-small);
+  text-align: left;
+  cursor: pointer;
+}
+.v-version > button:hover {
+  background: var(--h-row-hover);
+}
+.v-version > button:focus-visible {
+  outline: 2px solid var(--h-focus);
+  outline-offset: -3px;
+}
+.v-version > button strong {
+  color: var(--h-text);
+  font-size: var(--h-body);
+  overflow-wrap: anywhere;
+}
+.v-version > button em {
+  color: var(--h-text);
+  font-style: normal;
+  font-weight: 600;
+}
+.v-version ul {
+  margin: 0;
+  padding: 4px 18px 14px;
+  list-style: none;
+}
+.v-version li {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 12px;
+  padding: 4px 0;
+}
+.v-version li > span,
+.v-version li p {
+  color: var(--h-text-2);
+  font-size: var(--h-small);
+}
+.v-version li strong {
+  font-weight: 550;
+}
+.v-version li p {
+  margin: 0;
+}
+.v-version-more {
+  display: flex;
+  justify-content: center;
+  padding: 8px;
+}
+.v-informe {
+  padding: 10px 18px;
+}
+.v-informe textarea {
+  width: 100%;
+  height: auto;
+  font: var(--h-small) / 1.5 var(--font-mono);
+  resize: vertical;
+}

@@ -405,3 +405,66 @@ fn a_different_lap_shape_uses_the_canonical_summary() {
     drop(Store::open(&db.0, false).unwrap());
     cached(&db);
 }
+
+/// Todas las vueltas de la base, sin tope, con el cálculo canónico.
+fn every_lap(chunks: &[SeriesChunk]) -> Vec<Value> {
+    let mut analysis = SeriesAnalysis::new(2).unwrap();
+    let mut laps = std::collections::BTreeMap::new();
+    for chunk in chunks {
+        analysis.consume(chunk).unwrap();
+        for lap in analysis.recent().iter().chain(analysis.active()) {
+            laps.insert(lap.first_chunk, inspection::lap(lap));
+        }
+    }
+    let mut laps: Vec<_> = laps.into_values().collect();
+    inspection::link(&mut laps, None);
+    laps
+}
+
+#[test]
+fn laps_beyond_the_summary_are_the_same_as_reading_every_block() {
+    let holes = with_holes(4000, 307, 2);
+    for chunks in [contiguous(4000), holes] {
+        let db = with(&chunks);
+        drop(Store::open(&db.0, false).unwrap());
+        let store = Store::open(&db.0, true).unwrap();
+        // Sin `summaries` antes nadie ha comprobado la huella.
+        assert_eq!(
+            lap_cache::older(&store, 5, 1).unwrap(),
+            json!(["unsupported", "laps"])
+        );
+        let frame = inspection::summaries(&store).unwrap();
+        let recent = frame[3].as_array().unwrap();
+        let before = recent[0]["first_chunk"].as_u64().unwrap();
+        let expected = every_lap(&chunks);
+        let older = lap_cache::older(&store, before, 1300).unwrap();
+        let mut all = older[2].as_array().unwrap().clone();
+        assert!(all.len() > 256);
+        assert_eq!(
+            lap_cache::older(&store, before, 10).unwrap()[2],
+            json!(all[all.len() - 10..])
+        );
+        all.extend(recent.iter().cloned());
+        assert_eq!(all, expected);
+        assert!(lap_cache::older(&store, 0, 1).is_err());
+        assert!(lap_cache::older(&store, before, 0).is_err());
+        assert!(lap_cache::older(&store, before, 1301).is_err());
+    }
+}
+
+#[test]
+fn laps_beyond_the_summary_are_refused_when_the_blocks_do_not_match_their_fingerprint() {
+    let db = with(&contiguous(4000));
+    drop(Store::open(&db.0, false).unwrap());
+    let connection = Connection::open(&db.0).unwrap();
+    connection
+        .execute_batch("UPDATE series_chunks SET payload = payload || ' '::BLOB WHERE idx = 8")
+        .unwrap();
+    drop(connection);
+    let store = Store::open(&db.0, true).unwrap();
+    inspection::summaries(&store).unwrap();
+    assert_eq!(
+        lap_cache::older(&store, 3000, 1300).unwrap(),
+        json!(["unsupported", "laps"])
+    );
+}

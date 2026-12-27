@@ -7,23 +7,26 @@ import {
   triageLocalBodyMaxChars,
   triageLocalTitleMaxChars,
 } from "../../../contract/generated/triage";
+import { useDraft } from "../../app/drafts";
 
+const allItems: TriageItem[] = [...triageItems];
 export function useTriageState({
   session,
   allowed,
   available,
   prepare,
-  send,
 }: {
   session?: object;
   allowed: boolean;
   available: boolean;
   prepare: (selection: TriageSelection) => Promise<TriagePreview>;
-  send: (previewId: string) => Promise<void>;
 }) {
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  const [items, setItems] = useState<TriageItem[]>([...triageItems]);
+  const [title, setTitle] = useDraft("reports.triage.title", "");
+  const [body, setBody] = useDraft("reports.triage.body", "");
+  const [items, setItems] = useDraft<TriageItem[]>(
+    "reports.triage.items",
+    allItems,
+  );
   const [consent, setConsent] = useState(false);
   const [preview, setPreview] = useState<TriagePreview>();
   const [pending, setPending] = useState(false);
@@ -49,16 +52,22 @@ export function useTriageState({
     setPending(false);
     setTitle("");
     setBody("");
-    setItems([...triageItems]);
+    setItems(allItems);
     invalidate();
-  }, [invalidate]);
+  }, [invalidate, setTitle, setBody, setItems]);
   useEffect(() => {
-    if (identity.current === session && previousAllowed.current === allowed)
-      return;
-    identity.current = session;
+    if (identity.current !== session) {
+      identity.current = session;
+      reset();
+    } else if (previousAllowed.current !== allowed) {
+      // Sin acceso se abandona el envío; el texto se queda hasta que cambie la persona.
+      generation.current++;
+      running.current = false;
+      setPending(false);
+      invalidate();
+    }
     previousAllowed.current = allowed;
-    reset();
-  }, [session, allowed, reset]);
+  }, [session, allowed, reset, invalidate]);
   useEffect(() => {
     if (!available) invalidate();
   }, [available, invalidate]);
@@ -121,31 +130,6 @@ export function useTriageState({
       }
     }
   }
-  async function sendReport() {
-    if (
-      running.current ||
-      !preview ||
-      !consent ||
-      !current.current.allowed ||
-      !current.current.available
-    )
-      return;
-    running.current = true;
-    setPending(true);
-    setConsent(false);
-    const epoch = generation.current,
-      expected = revision.current;
-    try {
-      await send(preview.id);
-      if (epoch === generation.current && expected === revision.current)
-        setPreview(undefined);
-    } finally {
-      if (epoch === generation.current) {
-        running.current = false;
-        setPending(false);
-      }
-    }
-  }
   return {
     hasLocalText: () => !!(localText.current.title || localText.current.body),
     reset,
@@ -160,6 +144,5 @@ export function useTriageState({
     choose,
     accept,
     prepareReport,
-    sendReport,
   };
 }

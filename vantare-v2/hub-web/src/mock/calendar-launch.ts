@@ -13,6 +13,7 @@ import type {
   UiToHost,
 } from "../contract/generated/contract";
 import type { MockContext } from "./context";
+import { homeWithCalendar } from "./home-scenes";
 export function calendarDecisionRequired(policy: ProfilePolicy) {
   return (
     policy.alreadyRunning === "ask" ||
@@ -96,13 +97,16 @@ export function calendarLaunchMock(
         result: { method: request.method, value: structuredClone(view) },
       };
     }
-    if (context.sceneName !== "calendar-launch-reference")
+    if (
+      context.sceneName !== "calendar-launch-reference" &&
+      !homeWithCalendar(context.sceneName)
+    )
       return { kind: "failure", id, error: { kind: "unsupported" } };
     if (request.armedGeneration !== core.accountGeneration)
       return { kind: "failure", id, error: { kind: "denied" } };
     if (request.baseRevision !== launcher.revision)
       return { kind: "failure", id, error: { kind: "rejected" } };
-    const profile = launcher.profiles.find(
+    const profile = (context.launcherData ?? launcher).profiles.find(
       (profile) => profile.id === request.profile,
     );
     if (!profile) return { kind: "failure", id, error: { kind: "denied" } };

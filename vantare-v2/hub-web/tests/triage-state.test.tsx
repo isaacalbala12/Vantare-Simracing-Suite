@@ -18,11 +18,9 @@ it("drops a preparation that arrives after editing or changing the session", asy
         finish = resolve;
       }),
   );
-  const send = vi.fn(async () => {});
-  const hook = renderHook(
-    (props) => useTriageState({ ...props, prepare, send }),
-    { initialProps: { session: {}, allowed: true, available: true } },
-  );
+  const hook = renderHook((props) => useTriageState({ ...props, prepare }), {
+    initialProps: { session: {}, allowed: true, available: true },
+  });
   act(() => hook.result.current.accept(true));
   let pending!: Promise<void>;
   act(() => {
@@ -50,13 +48,11 @@ it("drops a preparation that arrives after editing or changing the session", asy
   expect(hook.result.current.pending).toBe(false);
 });
 it("requires access, a connection and consent before asking to prepare", async () => {
-  const prepare = vi.fn(async () => preview),
-    send = vi.fn(async () => {});
+  const prepare = vi.fn(async () => preview);
   const session = {};
-  const hook = renderHook(
-    (props) => useTriageState({ ...props, prepare, send }),
-    { initialProps: { session, allowed: false, available: false } },
-  );
+  const hook = renderHook((props) => useTriageState({ ...props, prepare }), {
+    initialProps: { session, allowed: false, available: false },
+  });
   act(() => hook.result.current.accept(true));
   await act(async () => {
     await hook.result.current.prepareReport();
@@ -73,107 +69,3 @@ it("requires access, a connection and consent before asking to prepare", async (
   });
   expect(prepare).toHaveBeenCalledOnce();
 });
-
-it("refuses sending without a preview or renewed consent, then locks a double send", async () => {
-  let finish!: () => void;
-  const prepare = vi.fn(async () => preview);
-  const send = vi.fn(
-    () =>
-      new Promise<void>((resolve) => {
-        finish = resolve;
-      }),
-  );
-  const hook = renderHook(() =>
-    useTriageState({
-      session: undefined,
-      allowed: true,
-      available: true,
-      prepare,
-      send,
-    }),
-  );
-  act(() => hook.result.current.accept(true));
-  await act(async () => {
-    await hook.result.current.sendReport();
-  });
-  expect(send).not.toHaveBeenCalled();
-  await act(async () => {
-    await hook.result.current.prepareReport();
-  });
-  expect(hook.result.current.preview).toEqual(preview);
-  expect(hook.result.current.consent).toBe(false);
-  await act(async () => {
-    await hook.result.current.sendReport();
-  });
-  expect(send).not.toHaveBeenCalled();
-  act(() => hook.result.current.accept(true));
-  let pending!: Promise<void>;
-  let duplicate!: Promise<void>;
-  act(() => {
-    pending = hook.result.current.sendReport();
-    duplicate = hook.result.current.sendReport();
-  });
-  await act(async () => {
-    await duplicate;
-  });
-  expect(send).toHaveBeenCalledOnce();
-  expect(send).toHaveBeenCalledWith(preview.id);
-  await act(async () => {
-    finish();
-    await pending;
-  });
-  expect(hook.result.current.preview).toBeUndefined();
-  expect(hook.result.current.pending).toBe(false);
-});
-it.each(["session", "rights"] as const)(
-  "ignores a send reply after changing %s without clearing the next preview",
-  async (change) => {
-    let finish!: () => void;
-    const nextPreview = { ...preview, id: "b".repeat(64) };
-    const prepare = vi
-      .fn()
-      .mockResolvedValueOnce(preview)
-      .mockResolvedValueOnce(nextPreview);
-    const send = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          finish = resolve;
-        }),
-    );
-    const initialSession = {};
-    const hook = renderHook(
-      (props) => useTriageState({ ...props, available: true, prepare, send }),
-      {
-        initialProps: { session: initialSession, allowed: true },
-      },
-    );
-    act(() => hook.result.current.accept(true));
-    await act(async () => {
-      await hook.result.current.prepareReport();
-    });
-    act(() => hook.result.current.accept(true));
-    let pending!: Promise<void>;
-    act(() => {
-      pending = hook.result.current.sendReport();
-    });
-    const nextSession = change === "session" ? {} : initialSession;
-    if (change === "rights")
-      hook.rerender({ session: nextSession, allowed: false });
-    hook.rerender({ session: nextSession, allowed: true });
-    act(() => hook.result.current.editTitle("Nueva revisión local"));
-    act(() => hook.result.current.accept(true));
-    await act(async () => {
-      await hook.result.current.prepareReport();
-    });
-    act(() => hook.result.current.accept(true));
-    await act(async () => {
-      finish();
-      await pending;
-    });
-    expect(hook.result.current.preview).toEqual(nextPreview);
-    expect(hook.result.current.title).toBe("Nueva revisión local");
-    expect(hook.result.current.consent).toBe(true);
-    expect(hook.result.current.pending).toBe(false);
-    expect(send).toHaveBeenCalledOnce();
-  },
-);

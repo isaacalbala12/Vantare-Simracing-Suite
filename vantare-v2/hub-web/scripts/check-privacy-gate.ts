@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "playwright-core";
 import { privacyGateText as text } from "../src/renderer/i18n/privacy-gate.es.ts";
+import AxeBuilder from "./axe.ts";
 import { until } from "./wait-for.ts";
 
 export async function checkPrivacyGate(
@@ -33,6 +33,8 @@ export async function checkPrivacyGate(
       const report = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
         .analyze();
+      for (const violation of report.violations)
+        for (const node of violation.nodes) console.log(node.target, node.html);
       reports.push({ scene, scheme, violations: report.violations });
       await writeFile(
         resolve(evidence, "privacy-axe.json"),

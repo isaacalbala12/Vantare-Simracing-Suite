@@ -55,6 +55,7 @@ import {
 } from "./order-refund-ledger.ts";
 
 import { isUuid } from "../_shared/request.ts";
+import { noteUnclaimedPurchase } from "../_shared/unclaimed-purchases.ts";
 
 export const POLAR_PROVIDER = "polar";
 
@@ -102,6 +103,7 @@ export type WebhookProcessorDeps = {
   lifecycle?: SubscriptionLifecycleStore;
   orderRefundLedger?: OrderRefundLedger;
   resolveIdentity?: typeof resolveUserId;
+  noteUnclaimed?: typeof noteUnclaimedPurchase;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -485,7 +487,7 @@ function unsafeLedgerOutcome(
   return `order_refund_ledger_${outcome}`;
 }
 
-function validFoundersPrice(
+export function validFoundersPrice(
   data: Record<string, unknown>,
   config: CheckoutKeyConfig,
 ): boolean {
@@ -1266,6 +1268,17 @@ async function processClaimedWebhook(
     }
     const unsafeReason = quarantineReason(result);
     if (unsafeReason) {
+      if (unsafeReason === "unresolved_user_id") {
+        const mapping = (deps.loadMap ?? loadPolarProductMap)();
+        if (!mapping.ok) throw new Error(mapping.message);
+        // Antes de la cuarentena: si no se puede apuntar, el aviso se reintenta.
+        await (deps.noteUnclaimed ?? noteUnclaimedPurchase)(
+          deps.supabase,
+          mapping.map.environment,
+          event,
+          deps.now?.() ?? new Date(),
+        );
+      }
       await inbox.quarantine(inboxId, leaseToken, unsafeReason);
       return { status: "quarantined", reason: unsafeReason };
     }

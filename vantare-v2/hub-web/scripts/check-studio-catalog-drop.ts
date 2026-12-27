@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "playwright-core";
 import { studioText } from "../src/renderer/i18n/studio.ts";
 import { canvasText } from "../src/renderer/i18n/studio-canvas.ts";
+import AxeBuilder from "./axe.ts";
 import { until } from "./wait-for";
 
 /** Actual pointer capture, clipping/hit testing and focus; jsdom cannot prove these. */
@@ -56,9 +56,9 @@ export async function checkStudioCatalogDrop(
         await page.getByRole("radio", { name: /^3440 × 1440/ }).click();
         await until(
           async () =>
-            (
-              (await page.locator(".v-studio-canvas-plane").textContent()) ?? ""
-            ).includes("3440 × 1440"),
+            (await page
+              .locator(".v-studio-canvas-plane")
+              .getAttribute("data-canvas-width")) === "3440",
           10000,
           "ultrawide canvas",
         );

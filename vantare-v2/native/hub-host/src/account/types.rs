@@ -189,6 +189,10 @@ pub struct AccountView {
     pub purchase: PurchaseView,
     pub portal: bool,
     pub channel: String,
+    pub cloud: CloudView,
+    // Desde cuándo se puede volver a traer la cuenta a este equipo.
+    #[cfg_attr(any(test, feature = "bindings"), ts(type = "number | null"))]
+    pub device_reset_at_ms: Option<u64>,
 }
 
 impl From<EmailMode> for vantare_ipc::services_protocol::EmailMode {
@@ -232,4 +236,112 @@ impl From<vantare_ipc::services_protocol::Session> for SessionView {
 #[serde(rename_all = "camelCase")]
 pub enum PortalPage {
     Profile,
+    // El portal de pagos de Polar.
+    Billing,
+}
+
+/// Lo que se sabe de la cuenta en el servidor (`native-account`).
+#[cfg_attr(any(test, feature = "bindings"), derive(TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CloudStatus {
+    Unknown,
+    Loading,
+    Ready,
+    // La función no está desplegada: la página funciona sin estos datos.
+    NotOffered,
+    Failed,
+    // Borrado empezado y sin terminar.
+    Incomplete,
+}
+/// En qué quedó el último borrado pedido. `Deleted` solo con confirmación del servidor.
+#[cfg_attr(any(test, feature = "bindings"), derive(TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Deletion {
+    Idle,
+    Working,
+    Deleted,
+    Incomplete,
+    Unconfirmed,
+    CheckoutPending,
+    Protected,
+    Mismatch,
+    RateLimited,
+    Forbidden,
+    Failed,
+}
+#[cfg_attr(any(test, feature = "bindings"), derive(TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CloudPlanKind {
+    Free,
+    Tester,
+    Pro,
+    ProPlus,
+    Founders,
+}
+#[cfg_attr(any(test, feature = "bindings"), derive(TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BillingInterval {
+    Month,
+    Year,
+}
+#[cfg_attr(any(test, feature = "bindings"), derive(TS))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CloudPlan {
+    pub kind: CloudPlanKind,
+    pub interval: Option<BillingInterval>,
+    #[cfg_attr(any(test, feature = "bindings"), ts(type = "number | null"))]
+    pub paid_until_ms: Option<u64>,
+    pub renews: bool,
+    #[cfg_attr(any(test, feature = "bindings"), ts(type = "number | null"))]
+    pub amount_cents: Option<u64>,
+    pub currency: Option<String>,
+}
+#[cfg_attr(any(test, feature = "bindings"), derive(TS))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CloudAccount {
+    pub email: String,
+    // Nombre de Clerk, solo de respaldo.
+    pub name: Option<String>,
+    pub google: bool,
+    pub discord: bool,
+    pub password: bool,
+    pub plan: CloudPlan,
+}
+// El correo no llega a registros.
+impl std::fmt::Debug for CloudAccount {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CloudAccount([redacted])")
+    }
+}
+#[cfg_attr(any(test, feature = "bindings"), derive(TS))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CloudView {
+    pub status: CloudStatus,
+    pub account: Option<CloudAccount>,
+    pub deletion: Deletion,
+}
+impl Default for CloudView {
+    fn default() -> Self {
+        Self {
+            status: CloudStatus::Unknown,
+            account: None,
+            deletion: Deletion::Idle,
+        }
+    }
+}
+/// Correo escrito para confirmar el borrado; nunca se imprime.
+#[cfg_attr(any(test, feature = "bindings"), derive(TS))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfirmEmail(pub String);
+impl std::fmt::Debug for ConfirmEmail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ConfirmEmail([redacted])")
+    }
 }

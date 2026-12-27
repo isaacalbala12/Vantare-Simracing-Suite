@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { toggleTheme } from "../nav.ts";
 import type { VisualScene } from "./scenes.ts";
 export const notificationScenes: Record<string, VisualScene> = {
   "notificaciones-completa": {
@@ -7,10 +8,10 @@ export const notificationScenes: Record<string, VisualScene> = {
       const target = new URL(page.url());
       target.searchParams.set("escena", "notificaciones-cinco");
       await page.goto(target.href);
-      await page.getByRole("button", { name: /^Notificaciones/ }).click();
+      await page.getByRole("button", { name: /^Avisos/ }).click();
       await page
         .getByRole("button", {
-          name: "Ver todas las notificaciones",
+          name: "Ver todos los avisos",
           exact: true,
         })
         .click();
@@ -32,13 +33,9 @@ export const notificationScenes: Record<string, VisualScene> = {
         await full.locator('article[data-unread="true"]').count(),
         3,
       );
-      await page
-        .getByRole("heading", { name: "Centro operativo", exact: true })
-        .waitFor();
-      await page.locator(".v-notifications-profile").nth(1).waitFor();
       assert.equal(
-        await page.locator(".v-notification-bell-count").textContent(),
-        "3",
+        await page.locator(".v-notification-bell").getAttribute("aria-label"),
+        "Avisos del Hub 3",
       );
       const geometry = await full.evaluate((card) => {
         const main = card.closest(".v-shell-main");
@@ -65,16 +62,11 @@ export const notificationScenes: Record<string, VisualScene> = {
   "notificaciones-completa-vacio": {
     mock: "notificaciones-base",
     async prepare(page) {
+      await toggleTheme(page);
+      await page.getByRole("button", { name: /^Avisos/ }).click();
       await page
         .getByRole("button", {
-          name: "Cambiar tema claro u oscuro",
-          exact: true,
-        })
-        .click();
-      await page.getByRole("button", { name: /^Notificaciones/ }).click();
-      await page
-        .getByRole("button", {
-          name: "Ver todas las notificaciones",
+          name: "Ver todos los avisos",
           exact: true,
         })
         .click();
@@ -94,7 +86,7 @@ export const notificationScenes: Record<string, VisualScene> = {
     mock: "notificaciones-base",
     async prepare(page) {
       await page.getByRole("button", { name: "Inicio", exact: true }).click();
-      await page.getByRole("button", { name: /^Notificaciones/ }).click();
+      await page.getByRole("button", { name: /^Avisos/ }).click();
       await page.getByText("Todo al día", { exact: true }).waitFor();
     },
   },
@@ -106,7 +98,7 @@ notificationScenes["notificaciones-completa-expandida"] = {
     await notificationScenes["notificaciones-completa"].prepare(page);
     await page
       .getByRole("button", {
-        name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+        name: /^(Plegar|Desplegar) el menú/,
         exact: true,
       })
       .first()
@@ -116,10 +108,6 @@ notificationScenes["notificaciones-completa-expandida"] = {
         document.querySelector(".v-sidebar")?.getBoundingClientRect().width ===
         272,
     );
-    await page
-      .getByRole("heading", { name: "Centro operativo", exact: true })
-      .waitFor();
-    await page.locator(".v-notifications-profile").nth(1).waitFor();
     await page.mouse.move(1000, 890);
     await page.evaluate(
       () =>

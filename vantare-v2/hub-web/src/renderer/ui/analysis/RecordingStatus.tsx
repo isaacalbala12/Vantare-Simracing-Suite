@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AnalysisSnapshot } from "../../app/AnalysisController";
 import { recordingZone } from "../../app/analysis-dates";
 import {
@@ -14,35 +14,33 @@ import {
 import { recordingStatusText as t } from "../../i18n/recording-status.es";
 import { Button } from "../Button";
 import { Badge, Callout } from "../Data";
-import { RailBlock } from "../Frame";
 import "./recording-status.css";
 import { useRecordingClock } from "./useRecordingClock";
 
-type StatusProps = {
-  state: AnalysisSnapshot;
-  enabled: boolean;
-  enabledAtStart?: boolean;
-  settings: () => void;
-  undo?: () => void;
-  undoDisabled?: boolean;
-  compact?: boolean;
-  railCollapsed?: boolean;
-  clock?: () => number;
-  timeZone?: string;
-};
-
+/** Qué está haciendo la grabación. Sin nada raro, solo lo oye el lector de pantalla. */
 export function RecordingStatus({
   state,
   enabled,
   enabledAtStart,
-  settings,
   undo,
   undoDisabled,
-  compact,
-  railCollapsed,
+  problemsOnly = false,
+  hidden = false,
   clock = Date.now,
   timeZone = recordingZone(),
-}: StatusProps) {
+}: {
+  state: AnalysisSnapshot;
+  enabled: boolean;
+  enabledAtStart?: boolean;
+  undo?: () => void;
+  undoDisabled?: boolean;
+  /** En Vueltas solo se dice si algo va mal. */
+  problemsOnly?: boolean;
+  /** La pantalla ya lo dice: aquí solo se anuncia. */
+  hidden?: boolean;
+  clock?: () => number;
+  timeZone?: string;
+}) {
   const now = useRecordingClock(clock, timeZone);
   if (state.recordingStatusPending) return null;
   const status = state.recordingStatus;
@@ -57,11 +55,9 @@ export function RecordingStatus({
     !!usage?.atLimit,
     state.rows.some((row) => row.recording),
   );
-  const live = kind === "recording" || kind === "limit";
-  const tone = live
-    ? "live"
-    : kind === "idle"
-      ? "ok"
+  const tone =
+    kind === "recording" || kind === "limit"
+      ? "live"
       : kind === "stopped" || kind === "folderUnusable"
         ? "err"
         : kind === "degraded" ||
@@ -69,6 +65,16 @@ export function RecordingStatus({
             kind.startsWith("pending")
           ? "warn"
           : "neutral";
+  const quiet =
+    hidden ||
+    kind === "idle" ||
+    (problemsOnly &&
+      !(
+        kind === "stopped" ||
+        kind === "folderUnusable" ||
+        kind === "degraded" ||
+        kind === "quotaUnmet"
+      ));
   const pruneIncomplete =
     kind === "degraded" && status?.cause === "pruneIncomplete";
   const help =
@@ -79,124 +85,18 @@ export function RecordingStatus({
       : pruneIncomplete
         ? t.pruneIncompleteHelp
         : t[`${kind}Help`];
-  const content = (
-    <>
-      <div className="v-an-status-message" data-kind={kind}>
-        <Badge tone={tone} dot>
-          <span role="status">{pruneIncomplete ? t.recording : t[kind]}</span>
-        </Badge>
-        <p>{help}</p>
-        {compact && status && usage && (
-          <span>
-            {t.usage(usage.count, status.limits.maxRecordings, usage.bytes)}
-          </span>
-        )}
-      </div>
-      {kind === "disabled" && (
-        <Button size="sm" onClick={settings}>
-          {a.settings}
-        </Button>
-      )}
-      {kind.startsWith("pending") && undo && (
+  return (
+    <div className={quiet ? "v-sr-only" : "h-an-status"} data-kind={kind}>
+      <Badge tone={tone} dot>
+        <span role="status">{pruneIncomplete ? t.recording : t[kind]}</span>
+      </Badge>
+      {!quiet && <p>{help}</p>}
+      {!quiet && kind.startsWith("pending") && undo && (
         <Button size="sm" onClick={undo} disabled={undoDisabled}>
           {a.undo}
         </Button>
       )}
-    </>
-  );
-  if (compact)
-    return (
-      <div
-        className="v-an-strip v-an-status-strip"
-        data-rail-collapsed={railCollapsed || undefined}
-      >
-        {content}
-      </div>
-    );
-  return (
-    <>
-      <RailBlock icon="pulse" title={a.automatic}>
-        {content}
-      </RailBlock>
-      {status && usage && (
-        <RailBlock icon="pulse" title={t.space}>
-          <QuotaMeter
-            label={a.recordings}
-            value={usage.count}
-            max={status.limits.maxRecordings}
-            caption={t.count(usage.count, status.limits.maxRecordings)}
-          />
-          <QuotaMeter
-            label={a.size}
-            value={usage.bytes}
-            max={status.limits.maxBytes}
-            caption={t.bytes(usage.bytes, status.limits.maxBytes)}
-          />
-          <p>{t.quota(status.limits.maxRecordings, status.limits.maxBytes)}</p>
-          <p>{a.local}</p>
-        </RailBlock>
-      )}
-    </>
-  );
-}
-
-function QuotaMeter({
-  label,
-  value,
-  max,
-  caption,
-}: {
-  label: string;
-  value: number;
-  max: number;
-  caption: string;
-}) {
-  if (max <= 0) return null;
-  return (
-    <div className="v-an-quota-meter">
-      <span>{label}</span>
-      <span>{caption}</span>
-      <meter
-        min={0}
-        max={max}
-        value={Math.min(value, max)}
-        aria-label={label}
-        aria-valuetext={caption}
-      />
     </div>
-  );
-}
-
-type PruneProps = {
-  batch: NonNullable<ReturnType<typeof deletedRecordings>>;
-  clock?: () => number;
-  timeZone?: string;
-};
-
-export function RecordingPruneRail({
-  batch,
-  clock = Date.now,
-  timeZone = recordingZone(),
-  headingRef,
-}: PruneProps & { headingRef: Ref<HTMLParagraphElement> }) {
-  const now = useRecordingClock(clock, timeZone);
-  return (
-    <RailBlock icon="pulse" title={t.prune}>
-      <p ref={headingRef} tabIndex={-1}>
-        {t.pruneList(
-          recordingDateLabel(batch.atMs, now, timeZone),
-          batch.items.length,
-        )}
-      </p>
-      <ul className="v-an-prune-list">
-        {batch.items.map((item) => (
-          <li key={item.name}>
-            <span>{recordingDateLabel(item.modifiedAtMs, now, timeZone)}</span>
-            <span>{size(item.sizeBytes)}</span>
-          </li>
-        ))}
-      </ul>
-    </RailBlock>
   );
 }
 
@@ -204,17 +104,30 @@ export function RecordingPruneNotice({
   batch,
   clock = Date.now,
   timeZone = recordingZone(),
-  show,
   acknowledge,
-}: PruneProps & { show: () => void; acknowledge: () => void }) {
+}: {
+  batch: NonNullable<ReturnType<typeof deletedRecordings>>;
+  clock?: () => number;
+  timeZone?: string;
+  acknowledge: () => void;
+}) {
   const now = useRecordingClock(clock, timeZone);
+  const [list, setList] = useState(false);
+  const heading = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (list) heading.current?.focus();
+  }, [list]);
   return (
-    <div className="v-an-prune-notice">
+    <div className="h-an-prune">
       <Callout
         title={t.pruneTitle(batch.items.length)}
         actions={
           <div className="v-an-prune-actions">
-            <Button size="sm" onClick={show}>
+            <Button
+              size="sm"
+              aria-expanded={list}
+              onClick={() => setList(!list)}
+            >
               {t.seePrune}
             </Button>
             <Button
@@ -235,6 +148,26 @@ export function RecordingPruneNotice({
         {t.pruneSummary(
           recordingDateLabel(batch.atMs, now, timeZone),
           batch.bytes,
+        )}
+        {list && (
+          <>
+            <p ref={heading} tabIndex={-1}>
+              {t.pruneList(
+                recordingDateLabel(batch.atMs, now, timeZone),
+                batch.items.length,
+              )}
+            </p>
+            <ul className="v-an-prune-list">
+              {batch.items.map((item) => (
+                <li key={item.name}>
+                  <span>
+                    {recordingDateLabel(item.modifiedAtMs, now, timeZone)}
+                  </span>
+                  <span>{size(item.sizeBytes)}</span>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </Callout>
     </div>

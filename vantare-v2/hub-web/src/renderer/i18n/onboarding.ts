@@ -1,7 +1,6 @@
 export const onboardingText = {
   brand: "VANTARE",
   setup: "Configuración inicial",
-  lessMinute: "MENOS DE 1 MINUTO",
   skip: "Saltar",
   back: "← Atrás",
   enter: "Enter",
@@ -9,31 +8,27 @@ export const onboardingText = {
   next: "Continuar",
   later: "Ahora no",
   finish: "Terminar",
-  ready: "LISTO",
-  yourWidgets: "TUS WIDGETS",
-  yourOverlay: "TU OVERLAY",
-  pro: "PRO",
+  ready: "Listo",
+  yourWidgets: "Tus widgets",
+  yourOverlay: "Tu overlay",
+  pro: "Pro",
   widgetsSummary: (count: number, pro: number) =>
-    `${count} widgets${pro ? ` · ${pro} Pro` : ""}`,
+    `${count} widgets${pro ? `, ${pro} Pro` : ""}`,
   loading: "Cargando configuración",
   privateExit: "Entrar sin guardar",
-  assistant: "VANTA · ASISTENTE",
+  assistant: "Vanta, asistente",
   cursor: "▌",
   progress: (step: number) =>
-    step === 0
-      ? "6 PASOS · MENOS DE 1 MINUTO"
-      : step === 7
-        ? "LISTO"
-        : `PASO ${step} DE 6`,
+    step === 0 ? "6 pasos" : step === 7 ? "Listo" : `Paso ${step} de 6`,
   titles: [
-    "LO QUE NECESITAS\nVER EN PISTA.",
-    "¿A QUÉ CORRES?",
-    "¿CÓMO CORRES?",
-    "GUARDA TU\nCONFIGURACIÓN.",
-    "SIN QUITARTE FPS.",
-    "A TU GUSTO.",
-    "TÚ DECIDES.",
-    "TODO LISTO.",
+    "Lo que necesitas\nver en pista.",
+    "¿A qué corres?",
+    "¿Cómo corres?",
+    "Guarda tu\nconfiguración.",
+    "Sin quitarte FPS.",
+    "A tu gusto.",
+    "Tú decides.",
+    "Todo listo.",
   ],
   leads: [
     "Seis preguntas rápidas y tu overlay queda hecho a tu medida.",
@@ -71,7 +66,6 @@ export const onboardingText = {
     "Para resistencia añado Combustible y Clima.",
     "Para streaming añado Torre de TV, Mapa y Pedals.",
   ],
-  assistantCaption: "VANTA · ASISTENTE DE CONFIGURACIÓN",
 };
 
 export const onboardingChoicesText = {
@@ -97,13 +91,13 @@ export const onboardingChoicesText = {
     },
     { id: 3, name: "Streaming", description: "Emites en Twitch o YouTube" },
   ],
-  found: "ENCONTRADO",
-  missing: "NO ENCONTRADO",
+  found: "Encontrado",
+  missing: "No encontrado",
   library: "En tu biblioteca",
   installLater: "Márcalo si lo vas a instalar",
   check: "✓",
   radarLmu: "Le Mans Ultimate",
   radarAcc: "ACC",
-  added: "AÑADIDO",
-  computer: "TU PC",
+  added: "Añadido",
+  computer: "Tu PC",
 } as const;

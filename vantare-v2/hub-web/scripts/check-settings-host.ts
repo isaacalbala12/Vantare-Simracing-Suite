@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
 import { record } from "../src/contract/validation-common.ts";
-import { shellText } from "../src/renderer/i18n/shell.es.ts";
+import { frameText } from "../src/renderer/i18n/frame.ts";
 import { checkPrivacyHost } from "./check-privacy-host.ts";
 import { checkTrackHost } from "./check-track-host.ts";
 import { until } from "./wait-for.ts";
@@ -99,10 +99,7 @@ export async function checkSettingsHost(
     "Rust saves minimized",
   );
   await until(
-    () =>
-      page
-        .getByRole("button", { name: "Aumentar tamaño de la interfaz" })
-        .isEnabled(),
+    async () => (await minimized.getAttribute("aria-checked")) === "true",
     5000,
     "first save acknowledged before shortcut",
   );
@@ -121,9 +118,7 @@ export async function checkSettingsHost(
     5000,
     "Electron applies zoom factor",
   );
-  await page
-    .getByRole("button", { name: "Restablecer tamaño de la interfaz" })
-    .click();
+  await page.keyboard.press("Control+0");
   await until(
     async () => (await readDocument()).zoom === 100,
     5000,
@@ -133,48 +128,28 @@ export async function checkSettingsHost(
   external.value.general = { ...external.general, updates: false };
   await writeFile(path, JSON.stringify(external.value));
   await minimized.click();
-  const conflict = page
+  // Un cambio desde fuera: la fila lo dice, se relee y no se pisa al otro.
+  await page
     .getByRole("alert")
-    .filter({ hasText: "Los ajustes han cambiado" });
-  await conflict.waitFor();
-  await page.keyboard.press("Control+k");
-  await page
-    .getByRole("combobox", { name: "Buscar o ejecutar un comando" })
-    .fill("Cerrar Hub");
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Enter");
-  await until(
-    async () =>
-      (await readFile(join(data, "hub-ui-qa.log"), "utf8")).includes(
-        "HUB_QA_CLOSE_BLOCKED",
-      ),
-    10000,
-    "failed save protects close",
-  );
-  assert.equal(page.isClosed(), false);
-  await page
-    .getByRole("button", { name: "Reintentar guardado", exact: true })
-    .click();
-  await conflict.waitFor({ state: "hidden" });
+    .filter({ hasText: "No se ha podido guardar. Se queda como estaba." })
+    .waitFor();
   await until(
     async () => {
       const saved = await readDocument();
-      return (
-        saved.general.minimized === false && saved.general.updates === false
-      );
+      return saved.general.updates === false;
     },
     5000,
-    "retry preserves concurrent writer",
+    "conflict preserves concurrent writer",
   );
   await page.screenshot({ path: join(evidence, "general-native.png") });
   await page.getByRole("tab", { name: "Apariencia", exact: true }).click();
-  await page.getByRole("radio", { name: "Claro", exact: true }).click();
+  await page.getByRole("button", { name: "Claro", exact: true }).click();
   await until(
     async () => (await readDocument()).appearance.scheme === "light",
     5000,
     "scheme persisted",
   );
-  await page.getByRole("radio", { name: "Iris", exact: true }).click();
+  await page.getByRole("radio", { name: "Lirio", exact: true }).click();
   await until(
     async () => (await readDocument()).appearance.palette === "iris",
     5000,
@@ -234,16 +209,21 @@ export async function checkSettingsHost(
   assert.equal(await minimized.getAttribute("aria-checked"), "false");
   assert.equal(
     await page
-      .getByRole("switch", { name: "Avisos de actualización", exact: true })
+      .getByRole("switch", {
+        name: "Cuando haya una versión nueva",
+        exact: true,
+      })
       .getAttribute("aria-checked"),
     "false",
   );
   await checkTrackHost(page, data, evidence);
-  await page.getByRole("tab", { name: "Actualizaciones", exact: true }).click();
-  await page.getByText("Entorno de desarrollo", { exact: true }).waitFor();
+  await page.getByRole("tab", { name: "Versión y ayuda", exact: true }).click();
+  await page
+    .getByText("Esta copia no se actualiza sola", { exact: true })
+    .waitFor();
   assert.equal(
     await page
-      .getByRole("button", { name: "Instalar y reiniciar", exact: true })
+      .getByRole("button", { name: "Reiniciar e instalar", exact: true })
       .count(),
     0,
   );
@@ -258,8 +238,7 @@ export async function checkSettingsHost(
       scale,
       realRustSave: true,
       zoomApplied: true,
-      conflictProtectsClose: true,
-      retryPreservesConcurrentWriter: true,
+      conflictPreservesConcurrentWriter: true,
       paletteRestored: true,
       performanceSaved: process.env.VANTARE_HUB_LAYOUT_MISSING !== "1",
       layoutAbsencePreserved: process.env.VANTARE_HUB_LAYOUT_MISSING === "1",
@@ -275,18 +254,13 @@ export async function checkSettingsHost(
 export async function waitForIsolatedCore(page: Page) {
   await page
     .getByRole("status")
-    .filter({ hasText: shellText.waitingSimulator })
+    .filter({ hasText: frameText.offTrack })
     .waitFor();
-  await page.getByRole("tab", { name: "Diagnóstico", exact: true }).click();
-  await until(
-    async () =>
-      (await page
-        .getByRole("status")
-        .filter({ hasText: /^No disponible$/ })
-        .count()) === 3,
-    15000,
-    "isolated photos, rights and services are unavailable",
-  );
+  await page.getByRole("tab", { name: "Versión y ayuda", exact: true }).click();
+  // Aislado: fotos, derechos y servicios no contestan.
+  await page
+    .getByText("Una parte de Vantare no responde", { exact: true })
+    .waitFor({ timeout: 15000 });
   await page.getByRole("tab", { name: "General", exact: true }).click();
   await page.getByRole("heading", { name: "General", exact: true }).waitFor();
 }

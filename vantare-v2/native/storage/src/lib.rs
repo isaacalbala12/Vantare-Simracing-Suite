@@ -38,6 +38,10 @@ use vantare_runtime::flows::MAX_STORAGE_PAGE_CHUNKS as MAX_PAGE_CHUNKS;
 /// Bloques por consulta de rango al reanudar (#2948). Solo acota la consulta:
 /// la decodificación y el análisis siguen en tandas de `MAX_PAGE_CHUNKS`.
 const RESUME_WINDOW: u64 = 1024;
+/// Filas por grupo al escribir. Con las 122 880 de serie, cada punto de control
+/// reescribe todos los bloques y el parón crece con la grabación. `DuckDB` no lo
+/// guarda en el archivo: hay que pedirlo en cada apertura.
+const ROW_GROUP_ROWS: u32 = 2048;
 
 /// El modo histórico se conserva para los consumidores de la misma generación.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,6 +166,8 @@ struct Store {
     /// Suma de `lost_before` de lo guardado. Solo se cuenta al escribir.
     lost: u64,
     lap_state: Option<lap_cache::Saved>,
+    /// `summaries` ya comprobó en esta conexión la huella de `lap_summary`.
+    laps_verified: std::cell::Cell<bool>,
 }
 
 impl Store {
@@ -217,8 +223,11 @@ impl Store {
                 return Err("versión de almacenamiento desconocida".into());
             }
         }
-        let config = configuration(read_only)?;
-        let mut connection = Connection::open_with_flags(path, config)?;
+        let mut connection = if read_only {
+            Connection::open_with_flags(path, configuration(true)?)?
+        } else {
+            open_writer(path)?
+        };
         if !exists {
             #[cfg(test)]
             tests::creation_step("before-meta");
@@ -268,6 +277,7 @@ impl Store {
             cause: None,
             lost: 0,
             lap_state: None,
+            laps_verified: std::cell::Cell::new(false),
         })
     }
 
@@ -566,6 +576,32 @@ fn sent_cause(fields: &[Value]) -> Result<Option<LossCause>> {
     }
 }
 
+/// Abre para escribir con grupos de `ROW_GROUP_ROWS`. Esa opción solo existe en
+/// `ATTACH`: se abre una base vacía en memoria, se cierra el acceso externo
+/// dejando solo esta grabación y después se engancha. El archivo nunca se toca
+/// con el acceso abierto y el motor no permite reabrirlo.
+fn open_writer(path: &Path) -> duckdb::Result<Connection> {
+    let text = path
+        .to_str()
+        .ok_or_else(|| duckdb::Error::InvalidPath(path.to_owned()))?;
+    let quoted = |suffix: &str| format!("'{}{suffix}'", text.replace('\'', "''"));
+    let config = configuration(false)?
+        .enable_external_access(true)?
+        // Junto a la grabación, como al abrirla directamente; en memoria sería
+        // `.tmp` en la carpeta actual.
+        .with("temp_directory", format!("{text}.tmp"))?;
+    let connection = Connection::open_in_memory_with_flags(config)?;
+    connection.execute_batch(&format!(
+        "SET allowed_paths = [{}, {}, {}, {}]; SET enable_external_access = false; ATTACH {} AS recording (ROW_GROUP_SIZE {ROW_GROUP_ROWS}); USE recording;",
+        quoted(""),
+        quoted(".wal"),
+        quoted(".wal.checkpoint"),
+        quoted(".wal.recovery"),
+        quoted(""),
+    ))?;
+    Ok(connection)
+}
+
 fn configuration(read_only: bool) -> duckdb::Result<Config> {
     Config::default()
         .access_mode(if read_only {
@@ -640,6 +676,11 @@ pub fn serve_mode(
             [Value::String(name)] if name == "status" => store.state("status"),
             [Value::String(name)] if name == "summaries" && read_only => {
                 inspection::summaries(&store)?
+            }
+            [Value::String(name), before, limit] if name == "older-laps" && read_only => {
+                let before = before.as_u64().ok_or("cursor inválido")?;
+                let limit = usize::try_from(limit.as_u64().ok_or("límite inválido")?)?;
+                lap_cache::older(&store, before, limit)?
             }
             [Value::String(name), after, limit] if name == "plot-page" && read_only => {
                 let after = after.as_u64().ok_or("cursor inválido")?;

@@ -24,7 +24,7 @@ export function EmptyCanvas({ model }: { model: ReturnTypeOfStudioFocus }) {
               aspectRatio: `${view.canvas.width} / ${view.canvas.height}`,
             }}
           >
-            <span>{`${view.canvas.width} × ${view.canvas.height} · ${view.canvas.source === "monitor" ? t.monitorSource : t.customSource}`}</span>
+            <span>{`${view.canvas.width} × ${view.canvas.height}`}</span>
           </div>
         )}
         <div className="v-canvas-empty-message">

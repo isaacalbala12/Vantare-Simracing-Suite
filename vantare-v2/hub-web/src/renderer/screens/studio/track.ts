@@ -3,19 +3,8 @@ import type {
   InstancePatch,
   OverlayInstance,
 } from "../../../contract/generated/studio";
-import { studioText as t } from "../../i18n/studio";
 import { useStudio } from "./state";
 export const trackSessions = ["practice", "qualifying", "race"] as const;
-export function sessionsSummary(item: Pick<OverlayInstance, "showIn">) {
-  const keys = trackSessions.filter((key) => item.showIn[key]);
-  return keys.length === 3
-    ? t.sessionsAll
-    : keys.length === 0
-      ? t.noSessions
-      : keys.length === 1
-        ? t.onlySessions(keys.map((key) => t.sessionNames[key]))
-        : t.trackSeveralSessions(keys.map((key) => t.sessionNames[key]));
-}
 export function useTrack(item: OverlayInstance) {
   const state = useStudio();
   const view = state.view;

@@ -49,7 +49,6 @@ export function LayoutStrip({ model }: { model: ReturnTypeOfStudioFocus }) {
           <Icon name="v-studio" />
         </span>
         <div>
-          <small>{t.layoutLabel}</small>
           {state.canvasMode ? (
             <BaseTooltip.Root
               onOpenChange={(open, details) => {
@@ -98,7 +97,10 @@ export function LayoutStrip({ model }: { model: ReturnTypeOfStudioFocus }) {
         )}
       </div>
       {view && view.instances.length >= 9 && (
-        <fieldset className="v-focus-filters" aria-label={t.filterLabel}>
+        <fieldset
+          className="v-focus-filters v-track"
+          aria-label={t.filterLabel}
+        >
           {(["all", "visible", "hidden"] as const).map((value) => (
             <Button
               key={value}
@@ -113,6 +115,7 @@ export function LayoutStrip({ model }: { model: ReturnTypeOfStudioFocus }) {
               {t.filters[value]}
             </Button>
           ))}
+          <SlidingMark />
         </fieldset>
       )}
       <section className="v-studio-list" aria-label={t.title} tabIndex={-1}>
@@ -170,7 +173,18 @@ export function LayoutStrip({ model }: { model: ReturnTypeOfStudioFocus }) {
                     id={`${addHint}-name-${index}`}
                   >
                     <strong>{widgetName(item, view)}</strong>{" "}
-                    {!state.canvasMode && <small>{widgetStatus(item)}</small>}
+                    {!state.canvasMode && (
+                      // «Visible» a secas ya lo dice el ojo: solo se lee.
+                      <small
+                        className={
+                          widgetStatus(item) === t.visible
+                            ? "v-sr-only"
+                            : undefined
+                        }
+                      >
+                        {widgetStatus(item)}
+                      </small>
+                    )}
                   </span>
                 </button>
                 <IconButton
@@ -236,19 +250,14 @@ export function LayoutStrip({ model }: { model: ReturnTypeOfStudioFocus }) {
           <span>{t.add}</span>
         </Button>
       </Tooltip>
-      <footer>
-        <Icon name="v-studio" />
-        <span>
-          {state.canvasMode ? canvasText.placementHint : t.placementHint}
-        </span>
-        {!state.canvasMode && (
-          <button type="button" onClick={() => state.setCanvasMode(true)}>
-            {canvasText.openLink}
-          </button>
-        )}
-      </footer>
+      {state.canvasMode && (
+        <footer>
+          <span>{canvasText.placementHint}</span>
+        </footer>
+      )}
     </aside>
   );
 }
 
 import { canvasText } from "../../i18n/studio-canvas";
+import { SlidingMark } from "../SlidingMark";

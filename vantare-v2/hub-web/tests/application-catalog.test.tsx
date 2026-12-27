@@ -326,7 +326,7 @@ describe("application catalog", () => {
   it("requires a selection, preserves a draft on conflict and retries its latest fields explicitly", async () => {
     mount("launcher-aplicaciones-conflicto");
     const add = await screen.findByRole("button", {
-      name: /Añadir aplicación/,
+      name: /Añadir programa/,
     });
     fireEvent.click(add);
     const form = await screen.findByRole("dialog", { name: text.editor });

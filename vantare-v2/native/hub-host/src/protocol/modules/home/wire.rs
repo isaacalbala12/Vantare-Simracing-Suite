@@ -20,12 +20,14 @@ pub enum Reply {
 #[serde(rename_all = "camelCase")]
 pub enum Topic {
     Home,
+    HomeMarks,
 }
 #[cfg_attr(any(test, feature = "bindings"), derive(TS))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "topic", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Event {
     Home { value: crate::home::HomeView },
+    HomeMarks { value: crate::home::HomeMarks },
 }
 #[cfg(any(test, feature = "bindings"))]
 pub(crate) mod bindings;

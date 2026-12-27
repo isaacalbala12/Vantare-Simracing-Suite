@@ -2,7 +2,6 @@ export const canvasText = {
   expandList: "Ampliar lista de widgets",
   collapseList: "Contraer lista de widgets",
   view: "Vista",
-  openMini: "Abrir el lienzo desde la miniatura",
   noCanvasTitle: "No se puede abrir este diseño",
   noCanvasHelp:
     "Vuelve a cargar. Si sigue igual, el archivo puede estar dañado o no ser compatible.",
@@ -14,29 +13,27 @@ export const canvasText = {
   snap: "imán",
   fitShort: "Encajar",
   anchorShort: "Anclar",
-  done: "Listo",
-  note: "Dibujos orientativos · la vista previa real los sustituirá",
+  done: "Volver al widget",
+  note: "Dibujos orientativos: la vista previa real los sustituirá",
   emptyTitle: "Tu pantalla está vacía",
   emptyHelp:
     "Añade un widget y aparecerá aquí, en un hueco libre. Después lo arrastras a su sitio.",
   anchorHelp: "Lo pega a una esquina, un borde o el centro de la pantalla.",
   openLink: "abrir el lienzo",
   coordinates: (x: number, y: number) =>
-    `x ${Math.round(x)} · y ${Math.round(y)}`,
+    `x ${Math.round(x)}, y ${Math.round(y)}`,
   resolution: "Resolución del lienzo",
   monitor: "Tu monitor",
-  monitorSource: "monitor",
-  customSource: "personalizado",
   savedShort: "Guardado",
   saving: "Guardando…",
   failedShort: "No se ha guardado",
   readonlyShort: "Solo lectura",
-  liveReadOnly: "Solo lectura mientras los overlays están en pista.",
+  liveReadOnly: "Solo lectura mientras estás en pista.",
   liveReadOnlyHelp:
-    "Puedes mirar la distribución, pero no moverla. Deja de mostrar en pista para editar.",
+    "Puedes mirar la distribución, pero no moverla. Vuelve al garaje para editar.",
   proportions: "Proporción",
   center: "Centro",
-  dismiss: "Entendido",
+  dismiss: "Cerrar aviso",
   keyArrows: "←↑→↓",
   keyMove: "mover",
   keyAlt: "Alt",
@@ -55,7 +52,7 @@ export const canvasText = {
     "El anfitrión no ha podido determinar el lienzo. Vuelve a cargar el diseño.",
   readOnly:
     "Solo lectura: no se puede editar con el simulador en pista, sin derechos verificados o con el documento protegido.",
-  help: "Arrastra para mover. Flechas: mover · Alt + flechas: tamaño · Mayús: paso mayor · Esc: cancelar el gesto.",
+  help: "Arrastra para mover. Flechas: mover. Alt + flechas: tamaño. Mayús: paso mayor. Esc: cancelar el gesto.",
   move: (name: string) => `Mover ${name}`,
   resize: (name: string, handle: string) => `Redimensionar ${name}: ${handle}`,
   handles: [
@@ -71,7 +68,7 @@ export const canvasText = {
   outside: "Fuera del lienzo",
   hidden: "Oculto en pista",
   position: (x: number, y: number, w: number, h: number) =>
-    `x ${Math.round(x)} · y ${Math.round(y)} · ${Math.round(w)} × ${Math.round(h)}`,
+    `x ${Math.round(x)}, y ${Math.round(y)}, ${Math.round(w)} × ${Math.round(h)} px`,
   changed:
     "El diseño ha cambiado; revisa la posición. Se ha descartado el gesto sin reenviarlo.",
   failed:

@@ -7,16 +7,14 @@ const destination = new URL(
   import.meta.url,
 );
 await mkdir(destination, { recursive: true });
+// backdrop.svg y panel.svg son propios del Hub: van en burdeos.
 for (const name of [
-  "backdrop.svg",
   "helmet.svg",
   "discord.svg",
   "google.svg",
   "email.svg",
-  "panel.svg",
   "track.svg",
   "pro.png",
-  "plus.png",
 ]) {
   await cp(new URL(name, source), new URL(name, destination));
 }

@@ -26,7 +26,7 @@ export function seriesHistory(
   return {
     count: text.races(mine.length),
     best,
-    mean: `P${mean} · ${sr >= 0 ? "+" : ""}${sr} SR`,
+    mean: `P${mean}, ${sr >= 0 ? "+" : ""}${sr} SR`,
   };
 }
 export function seriesRules(series: CalendarSeries) {
@@ -71,7 +71,7 @@ export function seriesRules(series: CalendarSeries) {
       text.cars,
       series.classes
         .map((c) => (c.name.includes("McLaren") ? "McLaren 720S" : c.name))
-        .join(" · ") || series.vehicleClass,
+        .join(", ") || series.vehicleClass,
     ],
     [
       text.content,

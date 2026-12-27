@@ -10,7 +10,7 @@ import type { Opened } from "../src/renderer/app/AnalysisController";
 import { unbroken } from "../src/renderer/i18n/analysis.es";
 import {
   AnalysisCatalog,
-  AnalysisRail,
+  RecordingHealth,
 } from "../src/renderer/ui/analysis/Analysis";
 
 afterEach(cleanup);
@@ -56,7 +56,7 @@ const rail = (
   recordingStatus?: AnalysisRecordingStatus | null,
 ) =>
   render(
-    <AnalysisRail
+    <RecordingHealth
       state={{
         rows: [row],
         inspections: {},
@@ -67,15 +67,14 @@ const rail = (
         opened: value,
         recordingStatus,
       }}
-      clock={() => 2}
-      timeZone="Europe/Madrid"
     />,
   );
 
 it("says complete only when storage confirmed the end (#2871)", () => {
+  // Completa y sin pérdidas: no se dice nada en Vueltas (lo dice la tabla).
   rail(opened(true, [lap(1, 1), lap(2, 2)]));
-  expect(screen.getByText("Completa")).toBeTruthy();
   expect(screen.queryByText(/Incompleta|Se guardó/)).toBeNull();
+  expect(document.querySelector("dl")).toBeNull();
 });
 const saved = () =>
   screen.queryByText("Se guardó")?.closest("div")?.textContent;
@@ -139,7 +138,6 @@ it.each(reasons)(
         ...(lossCause === undefined ? {} : { lossCause }),
       });
       expect(screen.getByText("Incompleta")).toBeTruthy();
-      expect(screen.queryByText("Completa")).toBeNull();
       expect(lostWords()).toBe(`Se perdió${part}${why}`);
       // The PC is blamed only with proof of load, saving only with its own.
       expect(/cargado/.test(document.body.textContent ?? "")).toBe(
@@ -179,7 +177,7 @@ it.each([
 it("a cause without losses adds no row and keeps it complete (#2883)", () => {
   for (const [lossCause] of reasons) {
     rail({ ...opened(true, [lap(1, 4)]), lossCause });
-    expect(screen.getByText("Completa")).toBeTruthy();
+    expect(screen.queryByText("Incompleta")).toBeNull();
     expect(screen.queryByText("Se perdió")).toBeNull();
     cleanup();
   }
@@ -201,7 +199,7 @@ const indicator = (
 });
 const labels = () =>
   [...document.querySelectorAll("dt")].map((dt) => dt.textContent);
-const common = ["Fecha", "Circuito", "Coche", "Vueltas", "Tamaño", "Estado"];
+const common = ["Estado"];
 const anyReason = /Motivo|falló\sal\sguardar|el\sguardado\sno\sterminó/;
 
 it("an incomplete recording of the indicator says why, under its state (#2884)", () => {
@@ -237,8 +235,8 @@ it("the reason also shows when a loss under load is what makes it incomplete", (
 it("a complete recording never shows a reason, whatever the indicator says", () => {
   for (const cause of ["writerDown", "finishTimeout"] as const) {
     rail(opened(true, [lap(1, 4)]), indicator(cause));
-    expect(screen.getByText("Completa")).toBeTruthy();
-    expect(labels()).toEqual(common);
+    expect(screen.queryByText("Incompleta")).toBeNull();
+    expect(labels()).toEqual([]);
     expect(document.body.textContent).not.toMatch(anyReason);
     cleanup();
   }
@@ -260,7 +258,7 @@ it("nothing is said about a recording that is not the indicator's", () => {
 });
 it("the reason leaves when the indicator moves on to another recording", () => {
   const view = (recordingStatus: AnalysisRecordingStatus) => (
-    <AnalysisRail
+    <RecordingHealth
       state={{
         rows: [row],
         inspections: {},
@@ -271,8 +269,6 @@ it("the reason leaves when the indicator moves on to another recording", () => {
         opened: opened(false, [lap(1, 4)]),
         recordingStatus,
       }}
-      clock={() => 2}
-      timeZone="Europe/Madrid"
     />
   );
   const { rerender } = render(view(indicator("writerDown")));
@@ -343,7 +339,7 @@ it("the lost row keeps its cause when the reason row is absent or says something
 });
 it("the lost row says the failure again once the reason row leaves (#2916)", () => {
   const view = (recordingStatus: AnalysisRecordingStatus) => (
-    <AnalysisRail
+    <RecordingHealth
       state={{
         rows: [row],
         inspections: {},
@@ -358,8 +354,6 @@ it("the lost row says the failure again once the reason row leaves (#2916)", () 
         },
         recordingStatus,
       }}
-      clock={() => 2}
-      timeZone="Europe/Madrid"
     />
   );
   const { rerender } = render(view(indicator("writerDown")));
@@ -401,8 +395,6 @@ it("the list never shows the reason: it would change with the next recording", (
           opening: false,
           recordingStatus: indicator(cause),
         }}
-        enabled
-        settings={() => undefined}
         clock={() => 2}
         timeZone="Europe/Madrid"
       />,

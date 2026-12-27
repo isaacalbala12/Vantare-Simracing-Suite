@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import { chromium } from "playwright-core";
 import { t } from "../src/renderer/i18n/es.ts";
 import { privacyText } from "../src/renderer/i18n/privacy.es";
+import AxeBuilder from "./axe.ts";
+import { toggleTheme } from "./nav.ts";
 import { until } from "./wait-for.ts";
 import { webQaPreview } from "./web-qa";
 
@@ -54,12 +55,7 @@ try {
       (await page.evaluate(() => document.documentElement.dataset.scheme)) !==
       scheme
     ) {
-      await page
-        .getByRole("button", {
-          name: "Cambiar tema claro u oscuro",
-          exact: true,
-        })
-        .click();
+      await toggleTheme(page);
     }
     await until(
       async () =>
@@ -108,12 +104,7 @@ try {
       (await page.evaluate(() => document.documentElement.dataset.scheme)) !==
       scheme
     ) {
-      await page
-        .getByRole("button", {
-          name: "Cambiar tema claro u oscuro",
-          exact: true,
-        })
-        .click();
+      await toggleTheme(page);
     }
     await until(
       async () =>

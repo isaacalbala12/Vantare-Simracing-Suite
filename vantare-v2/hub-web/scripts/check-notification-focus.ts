@@ -22,13 +22,13 @@ export async function checkNotificationFocus(owner: Page, base: string) {
       };
     });
     await page.goto(`${base}?escena=visual-dark:launcher-ready`);
-    await page.locator('.v-search input[type="search"]').waitFor();
+    await page.locator(".v-shell-main").waitFor();
     const sidebar = page.locator(".v-sidebar"),
       before = await sidebar.getAttribute("class");
     const bell = page.locator(".v-notification-bell");
     await bell.click();
     const popup = page.getByRole("dialog", {
-      name: "Notificaciones",
+      name: "Avisos del Hub",
       exact: true,
     });
     await popup.waitFor();

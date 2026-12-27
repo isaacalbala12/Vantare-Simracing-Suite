@@ -121,11 +121,15 @@ export function nextRace(
   now: number,
   following: readonly string[],
   limit: number,
+  /** La que ya enseña el armazón: el Hub no puede decir dos próximas distintas. */
+  shown?: { series: CalendarSeries; at: number },
 ) {
   const rows = board(schedule, now, following, limit).favorites;
-  const row = rows.find((r) => r.next !== undefined);
+  const row =
+    rows.find((r) => r.series.id === shown?.series.id) ??
+    rows.find((r) => r.next !== undefined);
   if (!row || row.next === undefined) return undefined;
-  const at = row.next;
+  const at = row.series.id === shown?.series.id ? shown.at : row.next;
   const after = rows
     .flatMap((r) =>
       starts(schedule, r.series, at, at + 6 * 60 * minute, limit)

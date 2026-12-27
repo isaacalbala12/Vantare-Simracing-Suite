@@ -1,3 +1,4 @@
 # SHA-256 lowercase hex of the 32 raw Ed25519 public-key bytes.
 # Only production license keys approved by Isaac belong here; never private keys.
-# No production fingerprint supplied: reject every configured registry.
+# license-prod-20261019-329f6f81: the one in the installed beta 0.0.986; approved by Isaac on 24 Dec 2026.
+2b18e72b65b04c1fce48b47ae7075cd8ece18d33e30973535b78e5d9c693041a

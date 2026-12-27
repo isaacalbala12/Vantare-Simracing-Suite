@@ -61,6 +61,7 @@ function useStateValue() {
   useEffect(() => {
     if (selected) remember(selected);
   }, [selected, remember]);
+  const isBusy = useCallback(() => busy.current, []);
   const execute = useCallback(
     async (
       request: StudioRequest,
@@ -271,6 +272,8 @@ function useStateValue() {
     setNotice,
     focusAfter,
     pending,
+    // Lo de ahora mismo; `pending` es lo último que se pintó.
+    isBusy,
     failure,
     execute,
     retry,

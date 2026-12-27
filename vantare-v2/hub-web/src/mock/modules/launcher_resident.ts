@@ -6,6 +6,7 @@ import type {
 } from "../../contract/generated/contract";
 import { residentActionLabels } from "../../contract/generated/launcher_resident";
 import type { MockContext, MockHandler } from "../context";
+import { homeResident, homeScene } from "../home-scenes";
 import { createLauncherNoticeMock } from "../launcher-notice";
 import { createResidentControlMock } from "../resident-control";
 import { createResidentRemovalMock } from "../resident-removal";
@@ -45,6 +46,8 @@ export function create(
       firstRetainedSeq: "1",
       events: [],
     };
+  if (homeScene(context.sceneName) && context.launcherData)
+    homeResident(context, view, context.launcherData);
   if (context.sceneName === "launcher-decision") {
     view.running = true;
     view.decision = {

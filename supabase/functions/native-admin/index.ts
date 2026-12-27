@@ -10,6 +10,11 @@ import { ACTIONS, validateAdminRequest } from "./actions.ts";
 export { validateAdminRequest } from "./actions.ts";
 import { createLocalOAuthVerifier } from "./local-auth.ts";
 import {
+  cancelAccountBilling,
+  cancelSubscriptions,
+  deleteClerkUser,
+} from "../_shared/account-deletion.ts";
+import {
   effectAudit,
   EffectFailure,
   type EffectRecorder,
@@ -32,10 +37,8 @@ import {
   verifyNativeOAuth,
 } from "../_shared/native-auth.ts";
 import {
-  getPolarCustomerStateByExternalId,
   polarAdminRequest,
   type PolarClientDeps,
-  PolarClientError,
   requirePolarEnvironment,
 } from "../_shared/polar.ts";
 import { isUuid, readJsonObject } from "../_shared/request.ts";
@@ -243,82 +246,6 @@ async function enrich(
     delete row.clerk_blocked;
     delete row.subscriptions;
     delete row.clerk_subject;
-  }
-}
-
-async function cancelSubscriptions(
-  subscriptions: unknown,
-  environment: "production" | "sandbox",
-  polar: PolarClientDeps | undefined,
-  audit: ReturnType<typeof effectAudit>,
-  action: "set_blocked" | "delete_account",
-): Promise<void> {
-  if (
-    !Array.isArray(subscriptions) ||
-    !subscriptions.every((id) => typeof id === "string")
-  ) {
-    throw new NativeError(503, "bridge_unavailable");
-  }
-  for (const id of subscriptions) {
-    const path = `/subscriptions/${encodeURIComponent(id)}`;
-    let subscription: ObjectValue;
-    try {
-      subscription = await polarAdminRequest(
-        "GET",
-        path,
-        undefined,
-        environment,
-        polar,
-      );
-    } catch (error) {
-      if (
-        error instanceof PolarClientError && error.details.polar_status === 404
-      ) {
-        // No subscription identity in logs; a missing resource is already gone.
-        console.info(
-          JSON.stringify({
-            event: "native_admin_subscription_missing",
-            environment,
-          }),
-        );
-        continue;
-      }
-      throw error;
-    }
-    if (subscription.id !== id) {
-      throw new NativeError(503, "account_change_incomplete");
-    }
-    if (subscription.status === "canceled") continue;
-    await audit(action, "polar_cancel", id, async () => {
-      let canceled: ObjectValue;
-      let providerStatus: number | undefined;
-      try {
-        canceled = await polarAdminRequest(
-          "DELETE",
-          path,
-          undefined,
-          environment,
-          {
-            ...polar,
-            fetchFn: async (input, init) => {
-              const response = await (polar?.fetchFn ?? fetch)(input, init);
-              providerStatus = response.status;
-              return response;
-            },
-          },
-        );
-      } catch (error) {
-        if (
-          error instanceof PolarClientError &&
-          error.details.polar_status !== undefined
-        ) throw new EffectFailure(error.details.polar_status);
-        throw error;
-      }
-      if (canceled.id !== id || canceled.status !== "canceled") {
-        throw new NativeError(503, "account_change_incomplete");
-      }
-      return providerStatus;
-    });
   }
 }
 
@@ -710,58 +637,21 @@ export async function handleNativeAdmin(
           if (!Array.isArray(erased.subscriptions)) {
             throw new NativeError(503, "bridge_unavailable");
           }
-          let remoteSubscriptions: string[] = [];
-          try {
-            // Checkout binds external_customer_id to our UUID. Read Polar too:
-            // a completed purchase may not have delivered its webhook yet.
-            const state = await getPolarCustomerStateByExternalId(
-              String(params.account_id),
-              environment,
-              deps.polar,
-            );
-            if (state.externalId !== params.account_id) {
-              throw new NativeError(503, "account_change_incomplete");
-            }
-            remoteSubscriptions = state.activeSubscriptions.map((sub) =>
-              sub.id
-            );
-          } catch (error) {
-            if (
-              !(error instanceof PolarClientError &&
-                error.code === "polar_customer_not_found")
-            ) throw error;
-            console.info(
-              JSON.stringify({
-                event: "native_admin_customer_missing",
-                environment,
-              }),
-            );
-          }
-          await cancelSubscriptions(
-            [...new Set([...erased.subscriptions, ...remoteSubscriptions])],
+          await cancelAccountBilling({
+            accountId: String(params.account_id),
+            known: erased.subscriptions as string[],
             environment,
-            deps.polar,
-            effect,
-            "delete_account",
-          );
-          await effect(action, "clerk_delete", subject, async () => {
-            const response = await (deps.fetch ?? fetch)(
-              `https://api.clerk.com/v1/users/${encodeURIComponent(subject)}`,
-              {
-                method: "DELETE",
-                headers: {
-                  Authorization: `Bearer ${nativeConfig(deps).secretKey}`,
-                },
-                redirect: "error",
-                signal: AbortSignal.timeout(4000),
-              },
-            );
-            // 404 is safe only AFTER our durable, email-confirmed deletion request.
-            if (!response.ok && response.status !== 404) {
-              throw new EffectFailure(response.status);
-            }
-            return response.status;
+            polar: deps.polar,
+            request: polarAdminRequest,
+            audit: effect,
+            log: "native_admin",
           });
+          await effect(
+            action,
+            "clerk_delete",
+            subject,
+            () => deleteClerkUser(subject, deps),
+          );
           await effect(
             action,
             "storage_cleanup",
@@ -821,6 +711,8 @@ export async function handleNativeAdmin(
             deps.polar,
             effect,
             "set_blocked",
+            polarAdminRequest,
+            "native_admin",
           );
         } else {await (deps.finishChange ?? finishChange)(
             actor,

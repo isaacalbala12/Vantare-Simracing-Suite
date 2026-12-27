@@ -1,0 +1,18 @@
+{ "modelo": "telemetria/1",
+  "campos": {
+    "en_garaje": "bool",
+    "pausa": "bool",
+    "pausa_texto": "texto",
+    "historia": {"muestras": 3},
+    "ahora": "numero",
+    "punto_y": "numero",
+    "punto_opacidad": "numero",
+    "aviso": "texto",
+    "con_embrague": "bool",
+    "embrague_largo": "numero",
+    "freno_largo": "numero",
+    "gas_largo": "numero",
+    "revoluciones": "texto",
+    "marcha": "texto",
+    "velocidad": "texto"
+  } }

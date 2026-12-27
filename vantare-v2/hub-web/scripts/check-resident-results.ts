@@ -11,14 +11,14 @@ import {
   assertControlCaption,
   observeResidentControls,
 } from "./check-resident-control.ts";
-import { until } from "./wait-for.ts";
+import { openLauncher } from "./nav";
 
 export async function prepareResidentResults(page: Page, state: string) {
   await observeResidentControls(page);
   if (state === "timeout") await page.clock.install();
-  await page.getByRole("button", { name: /^Launcher(, ?\d+)?$/ }).click();
+  await openLauncher(page);
   await page
-    .getByRole("heading", { name: "Creador de Contenido", exact: true })
+    .getByRole("region", { name: "Creador de Contenido", exact: true })
     .waitFor();
   const button = page.getByRole("button", {
     name: controlText.retryAll,
@@ -101,26 +101,16 @@ export async function prepareResidentResults(page: Page, state: string) {
       exact: true,
     });
     assert.equal(await list.locator("li").count(), residentStepLimit);
-    await list.focus();
-    await until(
-      () => list.evaluate((node) => node === document.activeElement),
-      5000,
-      "overflow list is keyboard focusable",
-    );
-    await page.keyboard.press("ArrowRight");
-    await until(
-      () => list.evaluate((node) => node.scrollLeft > 0),
-      5000,
-      "ArrowRight scrolls the real step list",
-    );
+    // La lista es vertical: quien se desliza es el cuerpo de la ficha.
+    const body = page.locator(".v-launcher-card-body");
     const last = list.locator("li").last();
     await last.scrollIntoViewIfNeeded();
-    const bounds = await list.boundingBox(),
+    const bounds = await body.boundingBox(),
       item = await last.boundingBox();
     assert.ok(bounds && item);
     assert.ok(
-      item.x >= bounds.x - 1 &&
-        item.x + item.width <= bounds.x + bounds.width + 1,
+      item.y >= bounds.y - 1 &&
+        item.y + item.height <= bounds.y + bounds.height + 1,
       "last step remains accessible",
     );
   }
@@ -164,6 +154,11 @@ export async function prepareResidentResults(page: Page, state: string) {
 export async function checkResidentResults(owner: Page, base: string) {
   const page = await owner.context().newPage();
   try {
+    // Sin ningún lanzamiento previo no sale nada de «Última vez».
+    await page.goto(`${base}?escena=visual-dark:launcher-base`);
+    await openLauncher(page);
+    await page.locator(".v-launcher-chain li").first().waitFor();
+    assert.equal(await page.locator(".v-launcher-run-results").count(), 0);
     for (const state of [
       "many",
       "final-pass",

@@ -1,0 +1,67 @@
+[package]
+name = "vantare-compositor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Compositor propio de overlays (DirectComposition + Direct2D/DirectWrite) y `vantare-relativo`."
+
+[features]
+default = []
+# Solo para probar contra el núcleo en desarrollo, que no sirve derechos.
+desarrollo-sin-derechos = []
+# La activa `packaging/build-candidate.ps1`; con ella no compila la anterior.
+paquete = []
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+# Las fotos de los coches vienen en webp; Windows no siempre sabe abrirlo.
+image-webp = "0.2.4"
+taffy = { version = "0.15.1", default-features = false, features = ["std", "flexbox", "taffy_tree"] }
+# Programa `vantare-relativo` y `datos` (#3048).
+flate2 = "1"
+vantare-domain.workspace = true
+vantare-ipc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# Macro #[implement] para IDWriteTextRenderer.
+windows-core = "=0.62.2"
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_DirectComposition",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D_Fxc",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Imaging",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Threading",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Performance",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(windows)'.dev-dependencies]
+# Para que una medida espere a quedarse sola en la suite.
+windows = { version = "0.62.2", features = ["Win32_System_Diagnostics_ToolHelp"] }
+
+[[example]]
+name = "relativo"
+path = "examples/relativo/main.rs"
+test = true
+
+[lints]
+workspace = true

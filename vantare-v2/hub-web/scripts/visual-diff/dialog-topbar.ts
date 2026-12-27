@@ -224,7 +224,7 @@ scenes["dialog-topbar-app-remove"] = {
   mock: "launcher-borrar-app",
   async prepare(page) {
     await launcher(page);
-    await page.getByRole("tab", { name: "Aplicaciones", exact: true }).click();
+    await page.getByRole("tab", { name: "Programas", exact: true }).click();
     await page
       .getByRole("button", { name: /^Eliminar / })
       .first()
@@ -242,8 +242,8 @@ scenes["dialog-topbar-app-remove"] = {
 scenes["dialog-topbar-app-edit"] = {
   mock: "launcher-aplicaciones",
   async prepare(page) {
-    await page.getByRole("button", { name: /^Launcher(, ?\d+)?$/ }).click();
-    await page.getByRole("tab", { name: "Aplicaciones", exact: true }).click();
+    await page.getByRole("button", { name: /^Lanzador$/ }).click();
+    await page.getByRole("tab", { name: "Programas", exact: true }).click();
     await page.getByRole("button", { name: /^Editar OBS Studio/ }).click();
     await page
       .getByRole("dialog", {
@@ -343,15 +343,15 @@ for (const [kind, button, section] of [
 scenes["dialog-topbar-notifications"] = {
   mock: "notificaciones-base",
   async prepare(page) {
-    await page.getByRole("button", { name: /^Notificaciones/ }).click();
+    await page.getByRole("button", { name: /^Avisos/ }).click();
     await page.locator(".v-notifications--compact").waitFor();
   },
   async cleanup(page) {
     if (process.env.VANTARE_DIALOG_AUDIT_PHASE === "after") {
-      await page.getByRole("dialog", { name: /^Notificaciones/ }).focus();
+      await page.getByRole("dialog", { name: /^Avisos/ }).focus();
       await page.keyboard.press("Escape");
       const bell = page.getByRole("button", {
-        name: "Notificaciones",
+        name: "Avisos del Hub",
         exact: true,
       });
       await until(

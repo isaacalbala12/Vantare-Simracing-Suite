@@ -21,7 +21,7 @@
   gap: 12px;
 }
 .v-canvas-catalog h2 {
-  font: 600 24px var(--font-display);
+  font: 600 24px var(--font-sans);
 }
 .v-canvas-catalog p,
 .v-canvas-catalog small {
@@ -41,9 +41,7 @@
   );
 }
 .v-canvas-catalog-list h3 {
-  font: 500 11px var(--font-mono);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font: 500 11px var(--font-sans);
   margin: 12px 0 8px;
 }
 .v-canvas-catalog-card {

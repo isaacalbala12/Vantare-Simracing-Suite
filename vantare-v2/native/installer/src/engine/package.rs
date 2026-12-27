@@ -176,13 +176,13 @@ pub fn expand(
             "Compresión ZIP no compatible",
         )?;
     }
-    fs::create_dir_all(destination)?;
+    write_fs::make_folder(destination)?;
     for index in 0..archive.len() {
         let mut member = archive.by_index(index)?;
         let target = destination.join(member.name());
         write_fs::path(&target)?;
         if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent)?;
+            write_fs::make_folder(parent)?;
         }
         let mut output = fs::OpenOptions::new()
             .write(true)

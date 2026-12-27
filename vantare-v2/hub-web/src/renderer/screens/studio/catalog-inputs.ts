@@ -242,7 +242,7 @@ export function useCatalogInputs(
         });
         setMessage(
           result
-            ? `${result.guides.some((guide) => guide !== null) ? `${t.snapped} · ` : ""}${t.release}`
+            ? `${result.guides.some((guide) => guide !== null) ? `${t.snapped}. ` : ""}${t.release}`
             : t.outside,
         );
       }

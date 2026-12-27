@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { dialogShortcut, hubBindings } from "../src/renderer/ui/hub-shortcuts";
 
 it("only lets the three exact zoom actions cross partial-window modality", () => {
-  for (const binding of hubBindings) {
+  for (const binding of hubBindings()) {
     for (const repeat of [false, true]) {
       const event = new KeyboardEvent("keydown", {
         key: binding.key,

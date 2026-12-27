@@ -238,7 +238,7 @@ it("the mock recalculates with tyres that last: the plan keeps them and says so"
     pinned: { changeTyres: true },
   });
   expect([done.edit.cause, done.edit.canReset]).toEqual([null, false]);
-  // «Restablecer» after another change returns to this plan, tyres kept
+  // «Restablecer plan» after another change returns to this plan, tyres kept
   fix(done.computeId, 0, null);
   expect(act("strategy.resetEdit", done.computeId)).toEqual(done);
   // left to the calculation again, the stop fits new tyres

@@ -181,6 +181,61 @@ it("moves with a held key locally and sends one revision-bound request on releas
   });
   expect(await screen.findByText(t.saved)).toBeTruthy();
 });
+it("a canvas resize keeps the arrow being pressed and only cancels a drag", async () => {
+  // La barra puede saltar de línea mientras se pulsa: la flecha no se pierde.
+  const observers = new Set<() => void>();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: () => void) {
+        observers.add(callback);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const resizeTo = (width: number) => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(
+      width,
+    );
+    act(() => {
+      for (const callback of observers) callback();
+    });
+  };
+  const spy = vi.spyOn(Client.prototype, "request");
+  const { move } = await mount();
+  fireEvent.keyDown(move, { key: "ArrowRight" });
+  resizeTo(500);
+  fireEvent.keyUp(move, { key: "ArrowRight" });
+  await waitFor(() => expect(requests(spy)).toHaveLength(1));
+  await waitFor(() => expect(move.getAttribute("aria-disabled")).toBe("false"));
+  fireEvent.pointerDown(move, {
+    button: 0,
+    pointerId: 7,
+    clientX: 20,
+    clientY: 20,
+  });
+  fireEvent.pointerMove(move, { pointerId: 7, clientX: 90, clientY: 60 });
+  resizeTo(420);
+  fireEvent.pointerUp(move, { pointerId: 7, clientX: 90, clientY: 60 });
+  await act(async () => {});
+  expect(requests(spy)).toHaveLength(1);
+});
+it("an arrow pressed the instant a save ends is not swallowed", async () => {
+  const spy = vi.spyOn(Client.prototype, "request");
+  const { move } = await mount();
+  arrow(move);
+  await waitFor(() => expect(requests(spy)).toHaveLength(1));
+  await act(async () => {
+    // Dentro de `act` no se pinta: el guardado ha acabado y la pantalla aún no.
+    await spy.mock.results.at(-1)?.value;
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    fireEvent.keyDown(move, { key: "ArrowRight" });
+    fireEvent.keyUp(move, { key: "ArrowRight" });
+  });
+  await waitFor(() => expect(requests(spy)).toHaveLength(2));
+});
 it("Escape discards a keyboard gesture without a write", async () => {
   const spy = vi.spyOn(Client.prototype, "request");
   const { move } = await mount();
@@ -1073,6 +1128,13 @@ it.each(["button", "Enter"] as const)(
 it.each(["protected", "readOnly", "limit", "pro", "noCanvas"] as const)(
   "prevents catalogue writes in the %s UI state",
   async (mode) => {
+    // The rule is «at the limit», not 256: drawing them took most of the timeout.
+    if (mode === "limit")
+      vi.spyOn(
+        studioLimits as { instances: number },
+        "instances",
+        "get",
+      ).mockReturnValue(6);
     const project = (view: StudioView): StudioView => {
       const value = structuredClone(view);
       if (mode === "protected") value.state = "protected";

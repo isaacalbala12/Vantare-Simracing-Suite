@@ -149,9 +149,7 @@ export function calendarTokens(source: string, filters: string) {
         `  --calendar-tier-${tier}-bg: ${color(match[2])}${alpha};`,
       ];
     });
-    css.push(
-      `[data-scheme="${scheme}"] :is(.v-calendar, .v-calendar-rail) {\n${tierValues.join("\n")}\n}`,
-    );
+    css.push(`[data-scheme="${scheme}"] {\n${tierValues.join("\n")}\n}`);
     const classValues = Object.entries(classes).map(([name, token]) => {
       const line = source
         .split("\n")
@@ -178,9 +176,7 @@ export function calendarTokens(source: string, filters: string) {
     if (!match) throw new Error(`Calendar filter color missing: ${tier}`);
     return `  --calendar-filter-${tier}: ${color(match[1])};`;
   });
-  css.push(
-    `:is(.v-calendar, .v-calendar-rail) {\n${filterValues.join("\n")}\n}`,
-  );
+  css.push(`html {\n${filterValues.join("\n")}\n}`);
   return `${css.join("\n\n")}\n`;
 }
 if (import.meta.main)

@@ -129,7 +129,7 @@ export const amounts = {
       `En la parada ${stop} has fijado ${value} y «${keep ? "No cambiar" : "Cambiar"}» en los neumáticos.`,
   },
   pending:
-    "«Restablecer» vuelve al último plan válido, con lo que tuviera fijado; para quitar todo lo fijado, usa «Volver todo a automático».",
+    "«Restablecer plan» vuelve al último plan válido, con lo que tuviera fijado; para quitar todo lo fijado, usa «Volver todo a automático».",
   certificate: {
     // a plan with amounts fixed always comes from a recalculation of fixed stops
     title:

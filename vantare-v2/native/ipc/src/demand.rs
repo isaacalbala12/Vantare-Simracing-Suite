@@ -37,6 +37,7 @@ pub enum Signal {
     Weather,
     Damage,
     Penalties,
+    LiveStrategy,
 }
 
 impl Signal {
@@ -69,6 +70,7 @@ impl Signal {
         Self::Weather,
         Self::Damage,
         Self::Penalties,
+        Self::LiveStrategy,
     ];
 
     pub(crate) const fn bit(self) -> u64 {
@@ -101,6 +103,13 @@ impl Demand {
     pub fn union(&mut self, other: &Self) {
         for (&signal, &interval) in &other.0 {
             self.request(signal, interval);
+        }
+        // Van juntas: al cruzar meta, una distancia nueva con las vueltas de antes
+        // cuenta una vuelta entera de más.
+        if let Some(&progress) = self.0.get(&Signal::LapProgress)
+            && self.contains(Signal::LapsRemaining)
+        {
+            self.request(Signal::LapsRemaining, progress);
         }
     }
 
@@ -210,6 +219,27 @@ impl Photo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn laps_remaining_never_lags_behind_the_lap_progress() {
+        let mut fuel = Demand::default();
+        fuel.request(Signal::LapsRemaining, 250);
+        fuel.request(Signal::LapProgress, 250);
+        let mut delta = Demand::default();
+        delta.request(Signal::LapProgress, 16);
+        for (mut a, b) in [(fuel.clone(), &delta), (delta.clone(), &fuel)] {
+            a.union(b);
+            let mut clock = Cadence::default();
+            for ms in (0..500).step_by(16) {
+                let due = clock.due(&a, Duration::from_millis(ms), false);
+                assert_eq!(
+                    due.contains(Signal::LapProgress),
+                    due.contains(Signal::LapsRemaining),
+                    "{ms} ms"
+                );
+            }
+        }
+    }
 
     #[test]
     fn union_uses_the_fastest_consumer_and_cadence_hydrates_new_signals() {

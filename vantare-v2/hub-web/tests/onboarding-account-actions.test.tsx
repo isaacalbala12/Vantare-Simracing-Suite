@@ -105,7 +105,7 @@ async function mount(
   fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
   fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
   if (scene.includes("cuenta-tester"))
-    await screen.findByRole("heading", { name: "TESTER" });
+    await screen.findByRole("heading", { name: "Tester" });
   else if (configured) {
     await waitFor(() =>
       expect(
@@ -142,7 +142,7 @@ it("opens the existing email form and retains the current wizard step", async ()
   expect(
     screen.queryByRole("button", { name: "Continuar con Discord" }),
   ).toBeNull();
-  expect(screen.getByRole("heading", { name: /GUARDA TU/ })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: /Guarda tu/ })).toBeTruthy();
   expect(
     fake.request.mock.calls.some(
       ([r]) =>
@@ -179,32 +179,11 @@ it("Pro with a session purchases the existing product once on a batched double c
     fake.request.mock.calls.some(([r]) => r.method === "onboarding.prices"),
   ).toBe(false);
 });
-it("Plus opens prices instead of a purchase", async () => {
-  await mount(true);
-  const plus = screen.getByRole("button", { name: "Elegir Pro Plus" });
-  fireEvent.click(plus);
-  await waitFor(() => expect(plus.hasAttribute("disabled")).toBe(false));
-  expect(
-    fake.request.mock.calls.filter(([r]) => r.method === "onboarding.prices"),
-  ).toHaveLength(1);
-  expect(
-    fake.request.mock.calls.some(([r]) => r.method === "account.purchase"),
-  ).toBe(false);
-});
-
-it("keeps public prices usable when account access is not configured", async () => {
+it("offers no purchase when account access is not configured", async () => {
   await mount(false, false);
   expect(
     screen.getByRole("button", { name: "Elegir Pro" }).hasAttribute("disabled"),
   ).toBe(true);
-  const plus = screen.getByRole("button", { name: "Elegir Pro Plus" });
-  expect(plus.hasAttribute("disabled")).toBe(false);
-  fireEvent.click(plus);
-  await waitFor(() =>
-    expect(
-      fake.request.mock.calls.filter(([r]) => r.method === "onboarding.prices"),
-    ).toHaveLength(1),
-  );
   expect(
     fake.request.mock.calls.some(([r]) => r.method === "account.purchase"),
   ).toBe(false);
@@ -258,8 +237,8 @@ it.each([
     expect(art?.firstElementChild?.className).toBe("v-ob-plans");
     expect(
       Array.from(art?.querySelectorAll("button") ?? [], (n) => n.textContent),
-    ).toEqual(["Elegir Pro", "Elegir Pro Plus"]);
-    expect(screen.queryByRole("heading", { name: "TESTER" })).toBeNull();
+    ).toEqual(["Elegir Pro"]);
+    expect(screen.queryByRole("heading", { name: "Tester" })).toBeNull();
     expect(screen.queryByText(accountText.betaHelpTester)).toBeNull();
   },
 );

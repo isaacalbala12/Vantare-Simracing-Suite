@@ -23,7 +23,7 @@ El comportamiento previsto está en [ADR 0093](adr/0093-overlay-studio-autosave-
 
 1. Iniciar/detener el overlay con un perfil válido; comprobar apertura y cierre reales.
 2. Editar el perfil en Studio, esperar guardado y comprobar coherencia de geometría y contenido en Desktop.
-3. Añadir OBS con la [URL local del perfil](obs-local-setup.md); comprobar el mismo perfil, estados de fuente y cambios guardados.
+3. Encender «Publicar en OBS» y añadir la ventana «Vantare OBS» ([guía](obs-local-setup.md)); comprobar fondo transparente, el mismo diseño que en pantalla y los cambios guardados.
 4. Desconectar/reconectar la fuente y cerrar las superficies. Verificar que no quedan ventanas o suscripciones visibles inesperadas.
 
 ## Reporte

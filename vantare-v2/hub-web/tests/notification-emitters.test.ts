@@ -104,13 +104,8 @@ function harness() {
         },
       },
     });
-  const report = (
-    id: number,
-    state = "accepted",
-    notice = true,
-    method: "testing.refresh" | "triage.send" = "testing.refresh",
-  ) => {
-    observe({ phase: "start", id, method });
+  const report = (id: number, state = "accepted", notice = true) => {
+    observe({ phase: "start", id, method: "testing.refresh" });
     const value: TestingView = {
       reports: [
         {
@@ -128,8 +123,8 @@ function harness() {
     observe({
       phase: "done",
       id,
-      method,
-      reply: { method, value },
+      method: "testing.refresh",
+      reply: { method: "testing.refresh", value },
     });
     return value;
   };
@@ -195,7 +190,7 @@ it("publishes Applications ready only after a scoped Finished and keeps it in th
   expect(h.records()).toHaveLength(1);
   expect(h.records()[0]).toEqual(
     expect.objectContaining({
-      title: "Aplicaciones listas",
+      title: "Programas listos",
       source: "launcher",
       action: "launcher",
       unread: true,
@@ -540,15 +535,6 @@ it.each(["pending", "rejected", "submitted"])(
     h.connection.dispose();
   },
 );
-
-it("emits an accepted report from triage.send", () => {
-  const h = harness();
-  h.login();
-  h.report(1, "accepted", true, "triage.send");
-  expect(h.records()).toHaveLength(1);
-  expect(h.records()[0].dedupeKey).toBe("report:report1:accepted");
-  h.connection.dispose();
-});
 
 it("keeps an unacknowledged report unread on repeated refreshes", () => {
   const h = harness();

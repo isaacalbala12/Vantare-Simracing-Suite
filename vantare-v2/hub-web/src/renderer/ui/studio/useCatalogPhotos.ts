@@ -12,7 +12,11 @@ import {
   previewAuthority,
 } from "./previewPhoto";
 
-/** One sequential queue per opening. An attempted kind is never retried here. */
+/**
+ * One sequential queue. A photo is kept while the account and the connection
+ * last: the catalog always uses the default settings. A failed kind is not
+ * retried until the next opening.
+ */
 export function useCatalogPhotos(
   open: boolean,
   widgets: readonly WidgetInfo[],
@@ -40,6 +44,7 @@ export function useCatalogPhotos(
     .filter((widget) => widget.allowed)
     .map((widget) => widget.kind)
     .join(",");
+  const available = new Set(order.split(","));
   const authority = previewAuthority(core, core.accountGeneration);
   const invalidated = useRef(false);
   const session = useRef<
@@ -55,8 +60,6 @@ export function useCatalogPhotos(
 
   useEffect(() => {
     const account = core.accountGeneration;
-    session.current?.photos.clear();
-    setPhotos(new Map());
     setPending(undefined);
     if (!open) invalidated.current = false;
     else if (
@@ -67,13 +70,16 @@ export function useCatalogPhotos(
         session.current.client !== client)
     )
       invalidated.current = true;
-    if (!open || !client || issue || !authority || invalidated.current) {
+    if (!client || issue || !authority || invalidated.current) {
       session.current = undefined;
+      setPhotos(new Map());
       return;
     }
+    if (!open) return;
+    const kept = session.current?.photos ?? new Map<WidgetKind, PreviewPhoto>();
     const state = {
-      requested: new Set<WidgetKind>(),
-      photos: new Map<WidgetKind, PreviewPhoto>(),
+      requested: new Set(kept.keys()),
+      photos: kept,
       candidates: [] as WidgetKind[],
       account,
       client,
@@ -123,9 +129,9 @@ export function useCatalogPhotos(
             scene: "demo",
             scale: "1",
           });
-          if (!valid() || !state.candidates.includes(kind)) return;
+          if (!valid()) return;
           const photo = await decodePhoto(reply);
-          if (photo && valid() && state.candidates.includes(kind)) {
+          if (photo && valid()) {
             state.photos.set(kind, photo);
             setPhotos(new Map(state.photos));
           }
@@ -149,15 +155,8 @@ export function useCatalogPhotos(
       // visible one, even when it was already requested.
       if (last >= 0 && cards[last + 1])
         state.candidates.push(cards[last + 1].dataset.kind as WidgetKind);
-      for (const kind of state.photos.keys())
-        if (!state.candidates.includes(kind)) state.photos.delete(kind);
-      setPhotos(new Map(state.photos));
       pump();
     };
-    // Filter changes release removed cards before the observer's first delivery.
-    for (const kind of state.photos.keys())
-      if (!allowed.has(kind)) state.photos.delete(kind);
-    setPhotos(new Map(state.photos));
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -205,7 +204,7 @@ export function useCatalogPhotos(
       !issue &&
       session.current?.account === core.accountGeneration &&
       session.current?.client === client
-        ? photos
+        ? new Map([...photos].filter(([kind]) => available.has(kind)))
         : new Map<WidgetKind, PreviewPhoto>(),
     pending:
       open &&

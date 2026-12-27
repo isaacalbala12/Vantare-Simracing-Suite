@@ -17,6 +17,8 @@ pub enum Banner {
     FullCourseYellow,
     LocalYellow(u8),
     InPits,
+    /// La fuente sigue viva, pero las diferencias que se enseñan han caducado.
+    OutOfDate,
 }
 
 /// Tendencia del gap por vuelta: valor sin signo, si se acerca y si te
@@ -338,6 +340,8 @@ pub(crate) fn track_window<'a>(
     };
     let player = anchor.id;
     slots[ahead_count] = Some(anchor);
+    // Un número interno repetido solo ocupa un hueco: identifica a la fila.
+    let mut seen = std::collections::HashSet::new();
     for ahead in [true, false] {
         let mut neighbors: Vec<_> = cars
             .iter()
@@ -357,6 +361,7 @@ pub(crate) fn track_window<'a>(
             })
             .collect();
         neighbors.sort_by(|(a, da), (b, db)| da.total_cmp(db).then(a.id.0.cmp(&b.id.0)));
+        neighbors.retain(|(car, _)| seen.insert(car.id));
         for (index, (car, _)) in neighbors
             .into_iter()
             .take(if ahead { ahead_count } else { behind_count })
@@ -421,6 +426,7 @@ pub fn project_content(snapshot: &Snapshot, prefs: Preferences, content: Content
 }
 
 /// Una ventana y sus hechos complementarios; no recibe Look.
+#[allow(clippy::too_many_lines)] // Los hechos del tablero, seguidos.
 pub fn project_configured(
     snapshot: &Snapshot,
     prefs: Preferences,
@@ -450,6 +456,7 @@ pub fn project_configured(
     };
 
     let slots = window_rows(&state.cars, player, content, race, &traffic_car);
+    let old = slots.iter().flatten().any(|row| row.gap_stale);
     let strip = player.map_or_else(Vec::new, |me| strip(&state.cars, me, same_class));
 
     let traffic_cars: Vec<&Car> = if player_pace.is_some() {
@@ -509,6 +516,8 @@ pub fn project_configured(
         status: source_status(
             if header_player.is_none() && live {
                 SourceState::Waiting
+            } else if old {
+                SourceState::Stale
             } else {
                 state.source_state
             },
@@ -520,7 +529,9 @@ pub fn project_configured(
         player_present: player.is_some(),
         player_in_pits,
         pit_limiter,
-        banner: if live {
+        banner: if old {
+            Some(Banner::OutOfDate)
+        } else if live {
             banner(snapshot, player_in_pits)
         } else {
             None
@@ -967,7 +978,9 @@ fn banner(snapshot: &Snapshot, in_pits: bool) -> Option<Banner> {
     }
     match crate::banner::yellow(snapshot) {
         Some(crate::banner::Yellow::FullCourse) => Some(Banner::FullCourseYellow),
-        Some(crate::banner::Yellow::Sector(sector)) => Some(Banner::LocalYellow(sector + 1)),
+        Some(crate::banner::Yellow::Sector(sector)) => {
+            Some(Banner::LocalYellow(sector.saturating_add(1)))
+        }
         None => None,
     }
 }
@@ -976,6 +989,34 @@ fn banner(snapshot: &Snapshot, in_pits: bool) -> Option<Banner> {
 mod tests {
     use super::*;
     use crate::{Driver, Player, Quality, SessionKind};
+
+    /// La fuente vive, pero el juego ya no escribe las diferencias: se siguen
+    /// enseñando, con su aviso, en los dos aspectos.
+    #[test]
+    fn old_gaps_of_a_live_source_are_disclosed() {
+        let mut photo = Snapshot::default();
+        photo.state.source_state = SourceState::Live;
+        photo.state.player = Some(crate::Player {
+            car: CarId(1),
+            ..Default::default()
+        });
+        photo.state.cars = [(1, 0.0), (2, 1.5), (2, 1.5)]
+            .map(|(id, gap)| Car {
+                id: CarId(id),
+                relative_s: Quality::Reliable(gap),
+                ..Car::default()
+            })
+            .into();
+        let fresh = project(&photo, Preferences::default());
+        assert_eq!((fresh.status, fresh.banner), (None, None));
+        let shown = fresh.slots.iter().flatten().count();
+        assert_eq!(shown, 2, "un número interno repetido, una fila");
+        crate::degrade(&mut photo.state);
+        let old = project(&photo, Preferences::default());
+        assert_eq!(old.status.as_deref(), Some("DATOS ANTIGUOS"));
+        assert_eq!(old.banner, Some(Banner::OutOfDate));
+        assert_eq!(old.slots.iter().flatten().count(), 2);
+    }
 
     fn scene() -> Snapshot {
         let mut snapshot = Snapshot::default();

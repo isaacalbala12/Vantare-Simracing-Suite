@@ -1,4 +1,3 @@
-import { notificationHistoryLimit } from "../../contract/generated/contract";
 import { Icon, type IconName } from "../assets/icons/Icon";
 import { notices as text } from "../i18n/notifications";
 import {
@@ -55,9 +54,11 @@ export function NotificationsLayout({
     <>
       <header>
         <h1>{text.title}</h1>
-        <span className="v-notification-count" data-unread={unread > 0}>
-          {text.count(unread)}
-        </span>
+        {unread > 0 && (
+          <span className="v-notification-count" data-unread>
+            {text.count(unread)}
+          </span>
+        )}
         <button type="button" disabled={!unread} onClick={() => onRead()}>
           {text.readAll}
         </button>
@@ -86,8 +87,7 @@ export function NotificationsLayout({
             .filter((value) => value !== "beta" || tester)
             .map((value) => ({
               value,
-              label:
-                value === "unread" ? `${text.unread} · ${unread}` : text[value],
+              label: text[value],
             }))}
         />
       </div>
@@ -169,7 +169,7 @@ export function NotificationsLayout({
         )}
       </div>
       <footer>
-        <span>{text.history(notificationHistoryLimit)}</span>
+        <span />
         <button type="button" disabled={!records.length} onClick={onClear}>
           {text.clear}
         </button>

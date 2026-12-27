@@ -14,6 +14,8 @@ mod foreground;
 pub mod model;
 pub mod motion;
 #[cfg(all(windows, feature = "write-engine"))]
+pub mod motor;
+#[cfg(all(windows, feature = "write-engine"))]
 pub mod payload;
 #[cfg(all(windows, feature = "ui"))]
 mod screens;

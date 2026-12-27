@@ -1,5 +1,5 @@
 import { setTimeout } from "node:timers/promises";
-import type { Locator } from "playwright-core";
+import type { Locator, Page } from "playwright-core";
 // Bounded polling of external process/file state; no fixed startup sleeps.
 export async function until(
   predicate: () => boolean | Promise<boolean>,
@@ -71,4 +71,23 @@ export async function pressKey(locator: Locator, key: string, timeout = 20000) {
   await visible(locator, timeout);
   await enabled(locator, timeout);
   await locator.press(key, { timeout });
+}
+
+// Espera a que acaben los fundidos y movimientos en marcha. Los que no acaban
+// nunca (una rueda de carga) no cuentan.
+export async function still(page: Page, timeout = 5000) {
+  await until(
+    () =>
+      page.evaluate(() =>
+        document
+          .getAnimations()
+          .every(
+            (item) =>
+              item.playState !== "running" ||
+              item.effect?.getTiming().iterations === Infinity,
+          ),
+      ),
+    timeout,
+    "animaciones acabadas",
+  );
 }

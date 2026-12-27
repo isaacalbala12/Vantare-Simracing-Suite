@@ -36,12 +36,11 @@
   border-radius: calc(6 * var(--ob-unit));
   font-size: calc(10 * var(--ob-unit));
   font-weight: 700;
-  letter-spacing: calc(1.08 * var(--ob-unit));
   color: var(--ob-raw-ffffff);
 }
 .v-ob-tester-pass h2 {
   margin: 0;
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: calc(72 * var(--ob-unit));
   font-weight: 600;
   line-height: 0.9;

@@ -27,14 +27,18 @@ impl std::fmt::Display for WriteError {
     }
 }
 impl std::error::Error for WriteError {}
+/// Ocupado tiene su propio código (2) de punta a punta: no es un fallo de la
+/// instalación y nadie puede deshacer ni reparar nada por él.
 impl From<io::Error> for WriteError {
     fn from(error: io::Error) -> Self {
-        Self::new(1, error.to_string())
+        let code = if installation::busy_io(&error) { 2 } else { 1 };
+        Self::new(code, error.to_string())
     }
 }
 impl From<super::ReadError> for WriteError {
     fn from(error: super::ReadError) -> Self {
-        Self::new(1, error.to_string())
+        let code = if error.is_busy() { 2 } else { 1 };
+        Self::new(code, error.to_string())
     }
 }
 impl From<serde_json::Error> for WriteError {
@@ -101,7 +105,7 @@ pub fn open_root(root: &Path, initialize: bool) -> Result<PathBuf> {
             !root.try_exists()? || fs::read_dir(&root)?.next().is_none(),
             "Instalar exige una carpeta vacía o reconocida",
         )?;
-        fs::create_dir_all(&root)?;
+        make_folder(&root)?;
         write_new(&marker, b"offline-candidate-v1")?;
     }
     installation::walk_installation(&root)?;
@@ -112,6 +116,16 @@ pub fn open_root(root: &Path, initialize: bool) -> Result<PathBuf> {
     Ok(root)
 }
 
+/// Toda operación de carpeta espera a quien mira dentro un momento (un antivirus
+/// sobre lo recién extraído): Windows no deja moverla ni borrarla mientras tanto.
+pub fn make_folder(path: &Path) -> io::Result<()> {
+    installation::patient(path, || fs::create_dir_all(path))
+}
+pub fn move_folder(source: &Path, target: &Path) -> io::Result<()> {
+    installation::patient(source, || fs::rename(source, target))
+}
+
+const DELETE: u32 = 0x0001_0000;
 fn exclusive(options: &mut fs::OpenOptions) {
     use std::os::windows::fs::OpenOptionsExt;
     options.share_mode(0);
@@ -136,7 +150,7 @@ pub fn read_json(path: &Path, limit: Option<u64>) -> Result<serde_json::Value> {
             "Documento demasiado grande",
         )?;
     }
-    let raw = fs::read(path)?;
+    let raw = installation::patient(path, || fs::read(path))?;
     Ok(serde_json::from_slice(
         raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&raw),
     )?)
@@ -171,7 +185,6 @@ pub fn open_exclusive(path: &Path) -> io::Result<fs::File> {
 pub fn open_recording(path: &Path, owned: bool) -> io::Result<fs::File> {
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
     const GENERIC_READ: u32 = 0x8000_0000;
-    const DELETE: u32 = 0x0001_0000;
     const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
     let file = fs::OpenOptions::new()
         .read(true)
@@ -190,15 +203,17 @@ pub fn open_recording(path: &Path, owned: bool) -> io::Result<fs::File> {
     Ok(file)
 }
 pub fn binary_guard(root: &Path) -> Result<Vec<fs::File>> {
-    binary_guard_except(root, None)
+    binary_guard_except(root, &[])
 }
-/// The applying session cannot exclusively open its own executable image.
-/// Only that exact OS-reported image is omitted; every other installed EXE
-/// retains the exclusive guard.
-pub fn binary_guard_running(root: &Path) -> Result<Vec<fs::File>> {
-    binary_guard_except(root, Some(&std::env::current_exe()?))
+/// The applying process cannot exclusively open its own executable image, nor
+/// the one of the session that asked it to apply. Only those exact OS-reported
+/// images are omitted; every other installed EXE retains the exclusive guard.
+pub fn binary_guard_running(root: &Path, session: Option<&Path>) -> Result<Vec<fs::File>> {
+    let own = std::env::current_exe()?;
+    let running: Vec<&Path> = std::iter::once(own.as_path()).chain(session).collect();
+    binary_guard_except(root, &running)
 }
-fn binary_guard_except(root: &Path, running: Option<&PathBuf>) -> Result<Vec<fs::File>> {
+fn binary_guard_except(root: &Path, running: &[&Path]) -> Result<Vec<fs::File>> {
     let generations = root.join("generations");
     if !generations.try_exists()? {
         return Ok(Vec::new());
@@ -212,8 +227,8 @@ fn binary_guard_except(root: &Path, running: Option<&PathBuf>) -> Result<Vec<fs:
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
             && !running
-                .as_ref()
-                .is_some_and(|image| super::context::same_path(image, &file).unwrap_or(false))
+                .iter()
+                .any(|image| super::context::same_path(image, &file).unwrap_or(false))
         {
             handles.push(open_exclusive(&file).map_err(|_| {
                 WriteError::new(
@@ -228,19 +243,51 @@ fn binary_guard_except(root: &Path, running: Option<&PathBuf>) -> Result<Vec<fs:
 pub fn id() -> Result<String> {
     super::windows::new_id()
 }
-pub fn replace(source: &Path, target: &Path) -> Result<()> {
-    super::windows::replace(source, target)
+/// El temporal de un documento: nadie más puede abrirlo hasta que se renombra
+/// sobre su destino con este mismo handle.
+pub(super) fn create_staged(path: &Path, bytes: &[u8]) -> io::Result<fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const GENERIC_WRITE: u32 = 0x4000_0000;
+    let mut options = fs::OpenOptions::new();
+    options
+        .write(true)
+        .create_new(true)
+        .access_mode(GENERIC_WRITE | DELETE);
+    exclusive(&mut options);
+    let mut file = options.open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    Ok(file)
 }
+/// Un archivo ya escrito, abierto para renombrarlo.
+fn open_to_move(path: &Path) -> io::Result<fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    fs::OpenOptions::new().access_mode(DELETE).open(path)
+}
+/// Un solo intento de sustituir `target`: en él queda el anterior o `source`.
+pub fn replace(source: &Path, target: &Path) -> Result<()> {
+    super::windows::swap(open_to_move(source)?, source, target, false)
+}
+/// Quien tenga abierto el destino un momento no hace fallar la operación; si no
+/// lo suelta, el temporal se retira.
 pub fn replace_temporary(source: &Path, target: &Path) -> Result<()> {
-    let result = replace(source, target);
+    let result = installation::insist(|_| true, || open_to_move(source))
+        .map_err(WriteError::from)
+        .and_then(|file| super::windows::swap(file, source, target, true));
     if result.is_err() {
         let _ = remove_file(source);
     }
     result
 }
 pub fn publish_json(target: &Path, value: &impl Serialize) -> Result<()> {
+    publish(target, &serde_json::to_vec_pretty(value)?)
+}
+/// Sustituye `target` de una vez: entero el anterior o entero el nuevo.
+pub fn publish(target: &Path, bytes: &[u8]) -> Result<()> {
     let temporary = target.with_extension(format!("{}.tmp", id()?));
-    let result = write_json(&temporary, value).and_then(|()| replace_temporary(&temporary, target));
+    let result = create_staged(&temporary, bytes)
+        .map_err(WriteError::from)
+        .and_then(|file| super::windows::swap(file, &temporary, target, true));
     if result.is_err() {
         let _ = remove_file(&temporary);
     }
@@ -252,13 +299,17 @@ pub fn commit_raw(
     checkpoint: &mut dyn FnMut(&str) -> Result<()>,
 ) -> Result<()> {
     let temporary = root.join(format!(".state-{}.tmp", id()?));
-    write_new(&temporary, bytes)?;
+    let file = create_staged(&temporary, bytes)?;
     checkpoint("before-commit")?;
-    replace_temporary(&temporary, &root.join("state.json"))?;
+    let target = root.join("state.json");
+    if let Err(error) = super::windows::swap(file, &temporary, &target, true) {
+        let _ = remove_file(&temporary);
+        return Err(error);
+    }
     checkpoint("after-commit")
 }
 pub fn remove_file(path: &Path) -> Result<()> {
-    match fs::remove_file(path) {
+    match installation::patient(path, || fs::remove_file(path)) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.into()),
@@ -273,7 +324,7 @@ pub fn remove_owned_tree(root: &Path, owned: &Path) -> Result<()> {
     )?;
     if owned.try_exists()? {
         installation::walk(&owned, false)?;
-        fs::remove_dir_all(&owned)?;
+        installation::patient(&owned, || fs::remove_dir_all(&owned))?;
     }
     Ok(())
 }
@@ -297,16 +348,57 @@ pub fn data_index(root: &Path) -> Result<BTreeMap<PathBuf, Option<(u64, String)>
     }
     Ok(index)
 }
+/// Cuándo se escribió por última vez algo de la carpeta.
+pub fn last_change(folder: &Path) -> Result<Option<std::time::SystemTime>> {
+    let mut last = None;
+    if folder.is_dir() {
+        for (file, is_directory) in installation::walk(folder, false)? {
+            if !is_directory {
+                last = last.max(Some(fs::metadata(file)?.modified()?));
+            }
+        }
+    }
+    Ok(last)
+}
+/// El día de `last_change`, para decírselo a una persona.
+pub fn day_of(folder: &Path) -> String {
+    const MONTHS: [&str; 12] = [
+        "enero",
+        "febrero",
+        "marzo",
+        "abril",
+        "mayo",
+        "junio",
+        "julio",
+        "agosto",
+        "septiembre",
+        "octubre",
+        "noviembre",
+        "diciembre",
+    ];
+    // Sin ningún archivo, el de la propia carpeta.
+    let used = last_change(folder)
+        .ok()
+        .flatten()
+        .or_else(|| fs::metadata(folder).ok()?.modified().ok());
+    let Some(age) = used.and_then(|used| used.duration_since(std::time::UNIX_EPOCH).ok()) else {
+        return "fecha desconocida".into();
+    };
+    let date = utc(age.as_secs());
+    let number = |text: &str| text.parse::<usize>().unwrap_or(1);
+    let month = MONTHS[number(&date[5..7]) - 1];
+    format!("{} de {month} de {}", number(&date[8..10]), &date[..4])
+}
 pub fn copy_data(source: &Path, destination: &Path) -> Result<()> {
     let before = data_index(source)?;
-    fs::create_dir_all(destination)?;
+    make_folder(destination)?;
     for (relative, entry) in &before {
         let target = destination.join(relative);
         if entry.is_none() {
-            fs::create_dir_all(&target)?;
+            make_folder(&target)?;
         } else {
             if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent)?;
+                make_folder(parent)?;
             }
             super::windows::copy_new(&source.join(relative), &target)?;
             flush(&target)?;
@@ -331,9 +423,7 @@ pub fn flush(path: &Path) -> Result<()> {
     if locked {
         read_only(false)?;
     }
-    let flushed = fs::OpenOptions::new()
-        .write(true)
-        .open(path)
+    let flushed = installation::patient(path, || fs::OpenOptions::new().write(true).open(path))
         .and_then(|file| file.sync_all());
     if locked {
         read_only(true)?;

@@ -27,7 +27,7 @@ function Harness({ action = () => {} }: { action?: () => void }) {
         <header className="v-titlebar">
           <div className="v-titlebar-actions">
             <NotificationPopover
-              label="Notificaciones"
+              label="Avisos"
               open={open}
               onOpenChange={setOpen}
             >
@@ -64,9 +64,9 @@ function Harness({ action = () => {} }: { action?: () => void }) {
 }
 async function open() {
   const user = userEvent.setup();
-  const bell = screen.getByRole("button", { name: "Notificaciones" });
+  const bell = screen.getByRole("button", { name: "Avisos" });
   await user.click(bell);
-  const popup = await screen.findByRole("dialog", { name: "Notificaciones" });
+  const popup = await screen.findByRole("dialog", { name: "Avisos" });
   return { user, bell, popup };
 }
 it("cycles focus through the popup and caption, closes with Escape and restores the bell", async () => {
@@ -82,12 +82,12 @@ it("cycles focus through the popup and caption, closes with Escape and restores 
   expect(document.activeElement).toBe(
     screen.getByRole("button", { name: "Cerrar ventana" }),
   );
-  expect(screen.getByRole("dialog", { name: "Notificaciones" })).toBeTruthy();
+  expect(screen.getByRole("dialog", { name: "Avisos" })).toBeTruthy();
   await user.keyboard("{Tab}");
   expect(document.activeElement).toBe(first);
   await user.keyboard("{Escape}");
   await waitFor(() =>
-    expect(screen.queryByRole("dialog", { name: "Notificaciones" })).toBeNull(),
+    expect(screen.queryByRole("dialog", { name: "Avisos" })).toBeNull(),
   );
   await waitFor(() => expect(document.activeElement).toBe(bell));
   expect(document.querySelector(".v-sidebar")?.hasAttribute("inert")).toBe(

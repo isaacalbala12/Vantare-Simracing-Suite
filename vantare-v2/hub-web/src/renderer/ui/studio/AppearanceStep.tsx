@@ -8,6 +8,7 @@ import type {
 } from "../../../contract/generated/studio";
 import { studioWidgetOptions } from "../../../contract/generated/studio";
 import { studioText as t } from "../../i18n/studio";
+import { studioCatalogText as catalog } from "../../i18n/studio-catalog";
 import { useAppearance } from "../../screens/studio/appearance";
 import { Segmented, Switch } from "../Forms";
 import { AccentSwatches } from "./AccentSwatches";
@@ -24,21 +25,7 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
   const s = item.settings;
   if (!s || !model.readable || !("designSystem" in s))
     return <p>{t.appearanceUnavailable}</p>;
-  const { disabled, pending, saving, patch } = model;
-  const brand =
-    s.kind === "standings" ? (
-      <dl className="v-studio-appearance-brand">
-        <dt>{t.widgetBrand}</dt>
-        <dd>
-          {s.brandVisible === undefined
-            ? t.brandAuto
-            : s.brandVisible
-              ? t.brandShown
-              : t.brandHidden}
-        </dd>
-        <dd>{t.brandReadOnly}</dd>
-      </dl>
-    ) : null;
+  const { disabled, paidLocked, pending, saving, patch } = model;
   const color =
     s.designSystem === "vantare" ? (
       <Group
@@ -91,7 +78,6 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
             <small id={transparentHelp}>{t.transparentHelp}</small>
           </div>
         )}
-        {s.kind === "standings" && brand}
       </Group>
     ) : null;
   let middle: ReactNode;
@@ -100,11 +86,7 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
     (s.kind === "standings" || s.kind === "delta")
   ) {
     middle = (
-      <Group
-        title={t.widgetDesign}
-        help={t.designHelp}
-        active={saving === "design"}
-      >
+      <Group title={t.widgetDesign} active={saving === "design"}>
         {s.kind === "standings" ? (
           <ChoiceCards<StandingsTemplate>
             label={t.widgetDesign}
@@ -142,7 +124,6 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
             }
           />
         )}
-        {brand}
       </Group>
     );
   } else if (
@@ -151,11 +132,7 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
   ) {
     const kind = s.kind;
     middle = (
-      <Group
-        title={t.tablePreset}
-        help={t.tablePresetHint}
-        active={saving === "preset"}
-      >
+      <Group title={t.tablePreset} active={saving === "preset"}>
         <ChoiceCards
           action
           label={t.tablePreset}
@@ -170,7 +147,6 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
             void patch({ kind, tablePreset }, "preset")
           }
         />
-        <p>{t.tablePresetHelp}</p>
       </Group>
     );
   } else if (s.kind === "delta" && s.designSystem === "vantare") {
@@ -182,7 +158,6 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
     middle = (
       <Group
         title={t.formatGroup}
-        help={t.formatHelp}
         active={saving === "format" || saving === "bar"}
       >
         <ChoiceCards<DeltaSize>
@@ -214,7 +189,6 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
     middle = (
       <Group
         title={t.formatGroup}
-        help={t.formatHelp}
         active={saving === "format" || saving === "bar"}
       >
         <ChoiceCards<TableSize>
@@ -255,7 +229,7 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
       aria-disabled={disabled || pending || undefined}
       data-pending={pending}
     >
-      <Group title={t.widgetLook} help={t.lookHelp} active={saving === "look"}>
+      <Group title={t.widgetLook} active={saving === "look"}>
         <ChoiceCards
           label={t.widgetLook}
           value={s.designSystem}
@@ -267,15 +241,14 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
               art: "look-eficiencia",
             },
           ]}
-          disabled={disabled}
+          // Eficiencia es de pago; quien ya lo tenga puede volver a Vantare.
+          disabled={disabled || (paidLocked && s.designSystem === "vantare")}
           pending={pending}
           onChange={(designSystem) =>
             void patch({ kind: s.kind, designSystem }, "look")
           }
         />
-        <p>
-          {s.designSystem === "vantare" ? t.lookToEficiencia : t.lookToVantare}
-        </p>
+        {paidLocked && <p>{catalog.freePart}</p>}
       </Group>
       {middle}
       {color}
@@ -301,13 +274,11 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
 }
 function Group({
   title,
-  help,
   children,
   active,
 }: {
   active?: boolean;
   title: string;
-  help?: string;
   children: ReactNode;
 }) {
   return (
@@ -316,10 +287,7 @@ function Group({
       aria-label={title}
       data-active={active}
     >
-      <h2>
-        {title}
-        {help && <small>{help}</small>}
-      </h2>
+      <h2>{title}</h2>
       {children}
     </section>
   );

@@ -133,7 +133,7 @@ it("lets the user select an undetected simulator without replacing the detected 
   await userEvent.setup().click(acc);
   expect(acc.getAttribute("aria-pressed")).toBe("true");
   expect(lmu.getAttribute("aria-pressed")).toBe("true");
-  expect(screen.getByText("NO ENCONTRADO")).toBeTruthy();
+  expect(screen.getByText("No encontrado")).toBeTruthy();
 });
 it("keeps independent style selections and blocks changes while saving", async () => {
   const toggle = vi.fn();
@@ -229,7 +229,7 @@ it("blocks the real first steps until the user selects a simulator and a style",
       .disabled,
   ).toBe(true);
   press(screen.getByRole("region"), { key: "Enter" });
-  expect(screen.getByRole("heading", { name: "¿A QUÉ CORRES?" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "¿A qué corres?" })).toBeTruthy();
   await user.click(
     screen.getByRole("button", { name: "Assetto Corsa Competizione" }),
   );
@@ -241,16 +241,16 @@ it("blocks the real first steps until the user selects a simulator and a style",
   ).toBe(true);
   await user.click(screen.getByRole("button", { name: "Ligas" }));
   await user.click(screen.getByRole("button", { name: "Continuar" }));
-  expect(screen.getByRole("heading", { name: /GUARDA TU/ })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: /Guarda tu/ })).toBeTruthy();
 });
 it("skips to privacy and restores the previous step with Escape", async () => {
   const user = userEvent.setup();
   render(<FlowHarness />);
   await user.click(screen.getByRole("button", { name: "Saltar" }));
-  expect(screen.getByRole("heading", { name: "TÚ DECIDES." })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Tú decides." })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Saltar" })).toBeNull();
   press(screen.getByRole("region"), { key: "Escape" });
-  expect(screen.getByRole("heading", { name: "A TU GUSTO." })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "A tu gusto." })).toBeTruthy();
 });
 
 it("requires a fresh Enter release on the same step and cancels native repeats", () => {

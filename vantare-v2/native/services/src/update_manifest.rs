@@ -57,8 +57,7 @@ pub fn verify(json: &[u8]) -> Result<Vec<u8>> {
 /// entrega al enlazador como símbolos vivos de todo binario que enlace esta biblioteca,
 /// llame o no al verificador. Con `black_box` y una matriz local, el EXE de Debug no
 /// llevaba la clave contigua. La referencia de Rust no promete `#[used]` para el binario
-/// final: por eso `packaging/hub-update-qa-exe-tests.ps1` busca esos bytes, los mismos
-/// que rechaza `no-qa.ps1`, en el EXE real de Debug y de Release.
+/// final; `no-qa.ps1` rechaza esos bytes en cualquier EXE de distribución.
 #[cfg(feature = "hub-update-qa")]
 mod qa_authority {
     #[used]

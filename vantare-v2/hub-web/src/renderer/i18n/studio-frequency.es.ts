@@ -6,7 +6,7 @@ export const studioFrequencyText = {
   hz: (value: number) => `${value} Hz`,
   snapshot: "cada foto",
   applied: (value: string, level: string) =>
-    `Frecuencia aplicada: ${value} · ${level}`,
+    `Frecuencia aplicada: ${value}, ${level}`,
   flags:
     "Las banderas se actualizan con cada foto para conservar los avisos inmediatos.",
   preserved:

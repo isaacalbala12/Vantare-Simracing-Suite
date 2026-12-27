@@ -18,6 +18,9 @@ import {
 import { exact, integer, oneOf } from "../validation-common";
 
 export { analysisMethods as methods } from "../generated/analysis";
+// Laps of one opened recording: a 24 h race does not fit in analysisMax. The
+// Go bridge sends at most this many; the Rust one never more than analysisMax.
+export const analysisLapsMax = 1300;
 export function isRequest(v: Record<string, unknown>): boolean {
   switch (v.method) {
     case "analysis.status":
@@ -90,7 +93,7 @@ export function isReply(v: Record<string, unknown>): boolean {
         ].every(decimal) &&
         typeof v.finished === "boolean" &&
         Array.isArray(v.laps) &&
-        v.laps.length <= analysisMax &&
+        v.laps.length <= analysisLapsMax &&
         sessions(rows) &&
         v.laps.every((value) => lap(value, rows.length))
       );

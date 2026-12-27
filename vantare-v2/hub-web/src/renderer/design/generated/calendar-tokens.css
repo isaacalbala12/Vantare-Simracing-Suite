@@ -37,7 +37,7 @@
   --text-on-accent: #ffffff;
 }
 
-[data-scheme="light"] :is(.v-calendar, .v-calendar-rail) {
+[data-scheme="light"] {
   --calendar-tier-beginner: #8a4a16;
   --calendar-tier-beginner-bg: #f6e6d8;
   --calendar-tier-intermediate: #4a525c;
@@ -93,7 +93,7 @@
   --text-on-accent: #ffffff;
 }
 
-[data-scheme="dark"] :is(.v-calendar, .v-calendar-rail) {
+[data-scheme="dark"] {
   --calendar-tier-beginner: #e8ae7e;
   --calendar-tier-beginner-bg: #cd7f3229;
   --calendar-tier-intermediate: #d3d8de;
@@ -116,7 +116,7 @@
 
 [data-palette="classic"] .v-calendar { --calendar-proximas-wash-end: 46%; }
 
-:is(.v-calendar, .v-calendar-rail) {
+html {
   --calendar-filter-beginner: #cd7f32;
   --calendar-filter-intermediate: #b8c0c8;
   --calendar-filter-advanced: #e2b93b;

@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
-import { shellText } from "../src/renderer/i18n/shell.es.ts";
+import { frameText } from "../src/renderer/i18n/frame.ts";
 import {
   assertRendererIsolation,
   assertWindowFitsScreen,
@@ -115,13 +115,13 @@ try {
   });
   await window
     .getByRole("status")
-    .filter({ hasText: shellText.waitingSimulator })
+    .filter({ hasText: frameText.offTrack })
     .waitFor();
   for (let reload = 0; reload < 2; reload++) {
     await window.reload();
     await window
       .getByRole("status")
-      .filter({ hasText: shellText.waitingSimulator })
+      .filter({ hasText: frameText.offTrack })
       .waitFor();
   }
   if (process.env.VANTARE_HUB_TEST_SCENE === "specimen") {

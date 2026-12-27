@@ -20,6 +20,7 @@ import { discardAccountSecrets } from "../bridge/account-secrets";
 import { HostFailure } from "../bridge/client";
 import { accessText as text } from "../i18n/access.es";
 import { AccountSessionContext, createAccountSession } from "./AccountSession";
+import { useDrafts } from "./drafts";
 import { useHost } from "./Host";
 
 interface AccountState {
@@ -38,7 +39,8 @@ export function useAccount() {
 }
 export function AccountProvider({ children }: { children: ReactNode }) {
   const { client } = useHost();
-  const [session] = useState(createAccountSession);
+  const drafts = useDrafts();
+  const [session] = useState(() => createAccountSession(drafts));
   const [value, setValue] = useState<AccountView>();
   const [pending, setPending] = useState(false);
   const [pendingMethod, setPendingMethod] =
@@ -185,8 +187,8 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         message.event.topic === "account"
       ) {
         sequence.current++;
-        // A published session is a conservative boundary: the contract has no identity generation.
-        session.invalidate();
+        // Se publica con cada cambio de la vista; la sesión decide si es otra persona.
+        session.published();
         session.confirm(message.event.value);
         setValue(message.event.value);
         setError(undefined);

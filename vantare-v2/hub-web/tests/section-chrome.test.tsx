@@ -6,7 +6,6 @@ import {
   SectionChrome,
   SectionRailSlot,
   SectionTabsSlot,
-  SectionTitle,
 } from "../src/renderer/app/SectionChrome";
 import { isSection } from "../src/renderer/app/sections";
 import { ContextRail } from "../src/renderer/ui/Frame";
@@ -50,7 +49,6 @@ function Frame({
       sidebar={<nav aria-label="Navigation" />}
       header={
         <header>
-          <SectionTitle fallback="Default" />
           <SectionTabsSlot />
         </header>
       }
@@ -77,13 +75,11 @@ describe("screen chrome integration", () => {
     expect(screen.getByText("Default rail").parentElement?.hidden).toBe(true);
     expect(screen.queryByRole("tab", { name: "Hidden tab" })).toBeNull();
   });
-  it("cleans up the previous screen's title, tabs and rail on navigation", () => {
+  it("cleans up the previous screen's tabs and rail on navigation", () => {
     const view = render(<Frame />);
     view.rerender(<Frame show={false} />);
-    expect(screen.queryByText("Roadmap")).toBeNull();
     expect(screen.queryByRole("tab", { name: "Tab 0" })).toBeNull();
     expect(screen.getByText("Default rail").parentElement?.hidden).toBe(false);
-    expect(screen.getByText("Default")).toBeTruthy();
   });
   it("accepts the fixed product routes, never arbitrary module paths", () => {
     expect(isSection("workshop")).toBe(true);

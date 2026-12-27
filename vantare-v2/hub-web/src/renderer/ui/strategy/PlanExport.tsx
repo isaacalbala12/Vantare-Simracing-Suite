@@ -46,10 +46,10 @@ export function ExportMenu({
     <span className="strategy-export">
       {actions.state.status === "copied" && (
         <span className="strategy-export-done">
+          {t.copied}
           <span className="strategy-export-icon">
             <Icon name="check" />
           </span>
-          {t.copied}
         </span>
       )}
       <Menu.Root

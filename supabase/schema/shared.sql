@@ -1653,7 +1653,9 @@ begin
   for update;
 
   if v_last_reset is not null and v_last_reset > now() - interval '24 hours' then
-    raise exception 'rate_limit: solo 1 reset cada 24h';
+    raise exception 'rate_limit: solo 1 reset cada 24h' using
+      hint = 'device_reset_cooldown',
+      detail = to_char((v_last_reset + interval '24 hours') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
   end if;
 
   insert into public.devices (

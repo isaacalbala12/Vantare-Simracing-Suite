@@ -10,6 +10,8 @@ from commercial_storage_race import run_storage_owners, run_storage_multipart, r
 from commercial_roadmap_role import run_roadmap_role_regression, run_existing_role_regression
 from commercial_owner_alert import run_owner_alert_race
 from commercial_checkout_terminal import run_terminal_checkout_race
+from commercial_report_with_log import run_report_with_log
+from commercial_unclaimed_purchases import run_unclaimed_purchases
 from commercial_migration_lock import run_migration_lock_regression
 from commercial_admin_erasure import STEM as ERASURE_STEM, CONSTRAINTS as ERASURE_CONSTRAINTS, run_erasure_sql, run_erasure_e2e, run_erasure_retained_guard, SYNC_STEM, LIMITS_STEM, SEND_STEM, run_send_sql, run_send_retained_guard, run_sync_sql, run_sync_retained_guard
 from commercial_admin_gate import run_admin_gate_race, run_admin_gate_e2e
@@ -1479,7 +1481,8 @@ $$;
    'billing_webhook_inbox.test.sql','billing_commercial_projection.test.sql',
    'billing_reconciliation.test.sql','billing_subscription_lifecycle.test.sql',
    'billing_observability.test.sql','operational_access.test.sql','billing_order_refund_ledger.test.sql',
-   'canonical_device_claim.test.sql','visual_roadmap_clickup.test.sql']
+   'canonical_device_claim.test.sql','visual_roadmap_clickup.test.sql',
+   'native_account_deletion.test.sql']
   if not legacy_writers_enabled: suites.append('native_admin.test.sql')
   if admin_report_root_applied and owner_policy_previous is None: suites.append('native_admin_characterization.test.sql')
   if legacy_writers_enabled:
@@ -1591,6 +1594,8 @@ $$;
      run_erasure_retained_guard(run,conn,OUT,BIN,ENV)
    if not args.admin_effects_only:
     run_terminal_checkout_race(BIN,conn,ENV,run,OUT)
+    run_unclaimed_purchases(BIN,conn,ENV,run,OUT)
+    run_report_with_log(BIN,conn,ENV,run)
     run_owner_alert_race(run,conn,OUT)
    if args.deno_bin and not args.admin_effects_only:
     owner_tests=subprocess.run([args.deno_bin,'test','--cached-only','--no-lock','--allow-env',

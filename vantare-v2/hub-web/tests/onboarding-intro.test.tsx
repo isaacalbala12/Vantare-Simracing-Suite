@@ -332,10 +332,8 @@ it("never offers a plan to a tester on the Account step", async () => {
   fake.request.mockResolvedValue(initial());
   const view = await accountPage();
   const plans = () =>
-    ["Elegir Pro", "Elegir Pro Plus"].filter((name) =>
-      screen.queryByRole("button", { name }),
-    );
-  expect(plans()).toHaveLength(2);
+    ["Elegir Pro"].filter((name) => screen.queryByRole("button", { name }));
+  expect(plans()).toHaveLength(1);
   view.account({
     signedIn: true,
     checking: false,
@@ -345,10 +343,10 @@ it("never offers a plan to a tester on the Account step", async () => {
   expect(plans()).toEqual([]);
   // Only the tester pass takes the plans' place, with nothing to press.
   const art = document.querySelector(".v-ob-art");
-  expect(art?.querySelector("h2")?.textContent).toBe("TESTER");
+  expect(art?.querySelector("h2")?.textContent).toBe("Tester");
   expect(art?.querySelectorAll("button, a")).toHaveLength(0);
   view.account({ signedIn: true, checking: false, blocked: false });
-  expect(plans()).toHaveLength(2);
+  expect(plans()).toHaveLength(1);
 });
 async function accountPage(full = false) {
   const view = mount(true, full);
@@ -414,10 +412,9 @@ it("serializes prices clicks, disables all plan actions and resets errors when l
   expect(
     fake.request.mock.calls.filter(([r]) => r.method === "onboarding.prices"),
   ).toHaveLength(1);
-  for (const name of ["Elegir Pro", "Elegir Pro Plus"])
-    expect(screen.getByRole("button", { name }).hasAttribute("disabled")).toBe(
-      true,
-    );
+  expect(
+    screen.getByRole("button", { name: "Elegir Pro" }).hasAttribute("disabled"),
+  ).toBe(true);
   await act(async () => reject(new Error("offline")));
   expect(screen.getByRole("alert").textContent).toContain(
     "No se han podido abrir los precios",
@@ -538,7 +535,7 @@ it("preserves choices through consent and finishes an absent layout once on doub
     screen.queryByRole("button", { name: "Editar en Overlays Studio" }),
   ).toBeNull();
   expect(commitMail).toHaveBeenCalledOnce();
-  expect(screen.getByText("6 widgets · 2 Pro")).toBeTruthy();
+  expect(screen.getByText("6 widgets, 2 Pro")).toBeTruthy();
   await waitFor(() => expect(prepare.hasAttribute("disabled")).toBe(false));
   fireEvent.click(prepare);
   fireEvent.click(prepare);
@@ -704,7 +701,7 @@ it("commits the chosen cadence and kit after going back from Appearance, with a 
   const view = await accountPage(true);
   fireEvent.click(screen.getByRole("button", { name: "Ahora no" }));
   expect(
-    screen.getByText("Ahora en Ahorro · recomendado para tu PC"),
+    screen.getByText("Ahora en Ahorro, recomendado para tu PC"),
   ).toBeTruthy();
   fireEvent.click(screen.getByRole("radio", { name: "Alto" }));
   fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
@@ -791,7 +788,7 @@ it("never writes consent or finishes from an Enter held across steps", async () 
   fireEvent.keyDown(frame, { key: "Enter" });
   for (let i = 0; i < 3; i++)
     fireEvent.keyDown(frame, { key: "Enter", repeat: true });
-  expect(screen.getByRole("heading", { name: "A TU GUSTO." })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "A tu gusto." })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
   const consent = await screen.findByRole("button", { name: "Terminar" });
   await waitFor(() => expect(consent.hasAttribute("disabled")).toBe(false));
@@ -881,7 +878,7 @@ it("matches GPUI summary_status: disabled usage is a dash, enabled crashes a che
   // The account is mandatory: a guest's plan is pending, never confirmed.
   const plan = screen.getByText("Plan").parentElement;
   expect(plan?.querySelector("dd")?.textContent).toBe(
-    "Sin sesión · te la pediremos al terminar",
+    "Sin sesión, te la pediremos al terminar",
   );
   expect(plan?.querySelector("span")?.textContent).toBe("—");
   expect(screen.queryByText(/sin cuenta/i)).toBeNull();

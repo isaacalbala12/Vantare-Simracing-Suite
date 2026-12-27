@@ -65,7 +65,7 @@ export async function checkFrameParity(page: Page, expanded: boolean) {
   await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
   await page.mouse.move(1000, 890);
   const shadow = await page
-    .locator('.v-sidebar [aria-current="page"]')
+    .locator('.v-rail [aria-current="page"]')
     .first()
     .evaluate((node) => getComputedStyle(node).boxShadow);
   assert.notEqual(shadow, "none");

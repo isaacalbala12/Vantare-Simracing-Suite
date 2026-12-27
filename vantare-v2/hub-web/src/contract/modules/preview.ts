@@ -42,15 +42,26 @@ function target(value: unknown) {
   );
 }
 export function isRequest(value: Record<string, unknown>): boolean {
+  if (value.method === "preview.live") return exact(value, ["method"]);
   return (
     exact(value, ["method", "target", "scene", "scale"]) &&
     target(value.target) &&
-    value.scene === "demo" &&
+    // En vivo, solo un widget del diseño.
+    (value.scene === "demo" ||
+      (value.scene === "live" &&
+        (value.target as { kind: unknown }).kind === "instance")) &&
     oneOf(value.scale, previewScales)
   );
 }
 export function isReply(value: Record<string, unknown>): boolean {
   const image = value.value;
+  if (value.method === "preview.live")
+    return (
+      exact(value, ["method", "value"]) &&
+      record(image) &&
+      exact(image, ["available"]) &&
+      typeof image.available === "boolean"
+    );
   if (
     !exact(value, ["method", "value"]) ||
     !record(image) ||

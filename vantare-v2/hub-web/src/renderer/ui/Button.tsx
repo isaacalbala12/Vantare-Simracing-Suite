@@ -2,8 +2,8 @@ import { Button as BaseButton } from "@base-ui/react/button";
 import type { ReactNode } from "react";
 import { Tooltip } from "./Layers";
 export type ButtonProps = BaseButton.Props & {
-  variant?: "primary" | "neutral" | "ghost" | "danger";
-  size?: "sm" | "md";
+  variant?: "primary" | "strong" | "neutral" | "ghost" | "danger";
+  size?: "sm" | "md" | "lg";
   busy?: boolean;
 };
 export function Button({

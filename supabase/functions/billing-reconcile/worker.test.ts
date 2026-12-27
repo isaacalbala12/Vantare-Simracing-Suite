@@ -190,6 +190,7 @@ Deno.test("orphan recovers automatically after durable binding appears; DB outag
     snapshotHash: "historical-fixture",
   });
   const supabase = {
+    rpc: () => Promise.resolve({ data: null, error: null }),
     from: (table: string) => {
       const chain = {
         select: () => chain,
@@ -615,4 +616,154 @@ Deno.test("reconcile subscriptions uses the lifecycle matrix; unknown snapshots 
     assertEquals({ resources: [...projection.resources], subscriptions: [...lifecycle.subscriptions],
       recovery: [...lifecycle.recoveryGrants], cycles: [...lifecycle.cycles] }, after, row.id);
   }
+});
+
+// #1506: compra por enlace directo, sin cuenta. Su reembolso no tiene pedido
+// al que aplicarse y nunca lo tendrá mientras nadie asigne la compra.
+function orphanRefundFixture() {
+  let now = new Date("2026-12-27T12:00:00Z");
+  const incidents: string[] = [];
+  let ledgerError: unknown = null;
+  let incidentOutage = false;
+  const inbox = new MemoryWebhookInbox(() => now);
+  const supabase = {
+    rpc: (name: string, args: Record<string, unknown>) => {
+      if (name === "billing_reconciliation_item_failed") {
+        incidents.push(String(args.p_resource_id));
+      }
+      return Promise.resolve({
+        data: null,
+        error: incidentOutage ? { code: "fixture" } : null,
+      });
+    },
+    from: () => {
+      let eventId = "";
+      const chain = {
+        select: () => chain,
+        eq: (column: string, value: string) => {
+          if (column === "provider_event_id") eventId = value;
+          return chain;
+        },
+        maybeSingle: () => {
+          const row = inbox.snapshot(eventId);
+          return Promise.resolve({
+            data: { id: row.id, last_error_code: row.lastErrorCode },
+            error: null,
+          });
+        },
+        insert: () => Promise.resolve({ error: null }),
+      };
+      return chain;
+    },
+  } as unknown as SupabaseClient;
+  const ledger = new MemoryOrderRefundLedger();
+  const recordRefund = ledger.recordRefund.bind(ledger);
+  ledger.recordRefund = (input) =>
+    ledgerError ? Promise.reject(ledgerError) : recordRefund(input);
+  const args = {
+    cursor: { resource: "refunds" as const, page: 1 },
+    environment: "sandbox" as const,
+    supabase,
+    processDeps: {
+      inbox,
+      orderRefundLedger: ledger,
+      loadMap: () =>
+        loadPolarProductMap(VALID_POLAR_PRODUCT_MAP_JSON, {
+          environment: "sandbox",
+        }),
+      now: () => now,
+    },
+    page: {
+      maxPage: 1,
+      items: [{
+        id: "refund-orphan",
+        order_id: "order-orphan",
+        status: "succeeded",
+        amount: 599,
+        currency: "usd",
+        created_at: "2026-12-27T10:00:00Z",
+        modified_at: null,
+      }],
+    },
+  };
+  return {
+    args,
+    incidents,
+    ledger,
+    advance: (minutes: number) => {
+      now = new Date(now.getTime() + minutes * 60_000);
+    },
+    failWith: (error: unknown) => {
+      ledgerError = error;
+    },
+    loseIncidents: (lost: boolean) => {
+      incidentOutage = lost;
+    },
+  };
+}
+
+Deno.test("#1506 el reembolso de una compra sin cuenta no retiene la conciliación y se vuelve a mirar", async () => {
+  const fixture = orphanRefundFixture();
+  // Más vueltas que reintentos tiene el buzón: ni antes ni después de agotarlos.
+  for (let lap = 0; lap < 8; lap++) {
+    const result = await reconcilePage(fixture.args);
+    assertEquals(result.next, { resource: "disputes", page: 1 });
+    assertEquals(result.failed.length, 0);
+    assertEquals(result.quarantined, 1);
+    fixture.advance(lap % 2 ? 90 : 0);
+  }
+  // Queda apuntado en cada vuelta, no se pierde.
+  assertEquals(fixture.incidents.length, 8);
+  assertEquals(new Set(fixture.incidents), new Set(["refund-orphan"]));
+});
+
+Deno.test("#1506 en cuanto existe el pedido, el reembolso pendiente se aplica solo", async () => {
+  const fixture = orphanRefundFixture();
+  await reconcilePage(fixture.args);
+  await fixture.ledger.recordOrder({
+    environment: "sandbox",
+    orderId: "order-orphan",
+    userId: "4b6d8919-1c89-492d-a0e2-364124c17878",
+    productId: "00000000-0000-0000-0000-000000000003",
+    checkoutId: "checkout",
+    status: "paid",
+    paid: true,
+    netAmount: 599,
+    currency: "usd",
+    reportedRefundedAmount: 0,
+    modifiedAt: "2026-12-27T09:00:00Z",
+    snapshotHash: "fixture",
+  });
+  fixture.advance(90);
+  const result = await reconcilePage(fixture.args);
+  assertEquals([result.quarantined, result.failed.length], [0, 0]);
+  assertEquals(
+    (await fixture.ledger.readDecision("sandbox", "order-orphan"))
+      ?.accessState,
+    "revoked",
+  );
+});
+
+Deno.test("#1506 un reembolso que falla por otra causa sigue reteniendo la página", async () => {
+  const fixture = orphanRefundFixture();
+  const held = async () => {
+    const result = await reconcilePage(fixture.args);
+    assertEquals(result.next, fixture.args.cursor);
+    assertEquals(result.failed.length, 1);
+  };
+  fixture.failWith({ code: "db_down" });
+  await held();
+  await held(); // En espera de reintento, y la causa no es la falta de pedido.
+  // Primero faltaba el pedido y después cae la base de datos: también retiene.
+  const later = orphanRefundFixture();
+  assertEquals((await reconcilePage(later.args)).failed.length, 0);
+  later.failWith({ code: "db_down" });
+  later.advance(90);
+  assertEquals((await reconcilePage(later.args)).next, later.args.cursor);
+  // Y si no se puede dejar constancia, tampoco se avanza.
+  const lost = orphanRefundFixture();
+  lost.loseIncidents(true);
+  assertEquals((await reconcilePage(lost.args)).next, lost.args.cursor);
+  lost.loseIncidents(false);
+  assertEquals((await reconcilePage(lost.args)).failed.length, 0);
 });

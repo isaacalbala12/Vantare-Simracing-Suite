@@ -221,7 +221,7 @@ function Assert-PublicInventory([string]$Payload,[object]$Inventory,$HubFiles=@(
     foreach($required in @('standings-design-system.sequence.json','session-alerts.snapshot.json')){
         if($required -cnotin $Inventory.resources){throw "Recurso obligatorio ausente: $required"}
     }
-    $expected=@('README.md','licenses/OFL-Inter.txt','dependencies.json','licenses/hub-web-notices.txt')
+    $expected=@('README.md','licenses/OFL-Inter.txt','licenses/OFL-Rajdhani.txt','licenses/OFL-SpaceMono.txt','dependencies.json','licenses/hub-web-notices.txt')
     $expected+=@($listed|ForEach-Object {"bin/$_";"bin/$_.sha256"})
     $expected+=@($Inventory.resources|ForEach-Object {"bin/fixtures/$_"})
     if(@($HubFiles).Count){

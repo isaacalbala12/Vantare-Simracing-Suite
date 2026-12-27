@@ -3,6 +3,7 @@ import { Icon } from "../../assets/icons/Icon";
 import { canvasText as t } from "../../i18n/studio-canvas";
 import { useStudio } from "../../screens/studio/state";
 import { Button } from "../Button";
+import { SlidingMark } from "../SlidingMark";
 
 export function CanvasViewSwitch() {
   const state = useStudio();
@@ -13,7 +14,7 @@ export function CanvasViewSwitch() {
     previous.current = state.canvasMode;
   }, [state.canvasMode]);
   return (
-    <fieldset className="v-studio-view-switch" aria-label={t.view}>
+    <fieldset className="v-studio-view-switch v-track" aria-label={t.view}>
       <Button
         ref={widget}
         size="sm"
@@ -35,6 +36,7 @@ export function CanvasViewSwitch() {
         <Icon name="v-side" />
         {t.layout}
       </Button>
+      <SlidingMark />
     </fieldset>
   );
 }

@@ -28,11 +28,7 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--edge);
-  border-radius: var(--radius-md);
-  background: var(--surface-1);
+  margin: 0;
 }
 .v-studio-view-switch .v-button {
   height: 30px;
@@ -40,45 +36,7 @@
   gap: 7px;
 }
 .v-studio-view-switch [aria-pressed="true"] {
-  background: var(--grad-nav-active);
-  box-shadow:
-    inset 0 1px 0 var(--neo-light),
-    0 2px 6px color-mix(in srgb, var(--ill-shadow) 55%, transparent);
   font-weight: 600;
-}
-.v-studio-view-switch :where([aria-pressed="true"]) .v-icon {
-  color: var(--accent-bright);
-}
-.v-studio-minimap {
-  position: absolute;
-  z-index: 2;
-  inset: auto 12px 12px auto;
-  inline-size: 150px;
-  block-size: 84px;
-  background: var(--surface-panel);
-  border: 1px solid var(--edge);
-  border-radius: var(--radius-md);
-  overflow: clip;
-  cursor: pointer;
-}
-.v-studio-minimap:hover {
-  border-color: var(--accent);
-}
-.v-studio-minimap i {
-  position: absolute;
-  background: var(--ill-ink-2);
-  border-radius: 2px;
-}
-.v-studio-minimap i[data-selected="true"] {
-  background: var(--accent);
-}
-.v-studio-minimap span {
-  position: absolute;
-  inset: auto auto 6px 8px;
-  background: var(--surface-panel);
-  padding: 1px 5px;
-  border-radius: 4px;
-  font-size: 11px;
 }
 .v-focus-strip footer button {
   color: var(--text-1);
@@ -110,9 +68,11 @@
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
-  border: 0;
-  border-radius: 0;
-  background: var(--bg-window);
+  /* Contorno y no borde: el lienzo no pierde ancho. */
+  outline: 1px solid var(--h-border);
+  outline-offset: -1px;
+  border-radius: var(--h-radius-panel) var(--h-radius-panel) 0 0;
+  background: var(--h-panel);
 }
 .v-studio-canvas-space {
   position: relative;
@@ -140,7 +100,7 @@
   position: absolute;
   inset-inline-end: 8px;
   inset-block-end: 6px;
-  font: 11px var(--font-mono);
+  font: 11px var(--font-sans);
   color: var(--text-caption);
 }
 .v-studio-canvas-widget {
@@ -263,7 +223,7 @@
 .v-studio-canvas-guide em {
   position: absolute;
   inset: 4px auto auto 4px;
-  font: 10.5px var(--font-mono);
+  font: 10.5px var(--font-sans);
   color: var(--text-on-accent);
   background: var(--accent);
   padding: 1px 5px;
@@ -281,7 +241,7 @@
   position: absolute;
   z-index: 5;
   pointer-events: none;
-  font: 11px var(--font-mono);
+  font: 11px var(--font-sans);
   background: var(--surface-elevated);
   padding: 3px 8px;
   border-radius: 5px;
@@ -297,16 +257,23 @@
   gap: 4px;
   flex-wrap: wrap;
   min-block-size: 44px;
-  padding: 4px 6px;
-  border: 1px solid var(--edge);
-  border-radius: 0;
-  background: var(--surface-1);
-  color: var(--text-2);
+  padding: 4px 8px;
+  border: 1px solid var(--h-border);
+  border-radius: 0 0 var(--h-radius-panel) var(--h-radius-panel);
+  background: var(--h-card);
+  color: var(--h-text-2);
   white-space: nowrap;
 }
+/* Ancho fijo: si los números o «Guardado» cambian de largo, la barra saltaría de
+   línea, el lienzo cambiaría de escala y se perdería la pulsación en curso. */
+.v-canvas-save-state {
+  min-inline-size: 10ch;
+}
 .v-studio-canvas-position {
-  font: 11px var(--font-mono);
+  font: 11px var(--font-sans);
+  font-variant-numeric: tabular-nums;
   flex: none;
+  min-inline-size: 27ch;
 }
 .v-studio-canvas-tools,
 .v-studio-canvas-zoom {
@@ -330,13 +297,9 @@
   cursor: not-allowed;
 }
 .v-studio-canvas-zoom > output {
-  font: 12px var(--font-mono);
+  font: 12px var(--font-sans);
   min-inline-size: 40px;
   text-align: center;
-}
-.v-studio-canvas-zoom .v-icon-button {
-  inline-size: 30px;
-  padding: 0;
 }
 .v-canvas-grow {
   flex: 1;
@@ -471,13 +434,13 @@
   text-align: center;
 }
 .v-canvas-empty-message h2 {
-  font: 700 28px / 1 var(--font-display);
+  font: 700 28px / 1 var(--font-sans);
 }
 .v-canvas-empty-message p {
   color: var(--text-2);
   max-inline-size: 420px;
 }
-@container studio-focus (max-width: 930px) {
+@container studio-focus (max-width: 1080px) {
   .v-studio-canvas-tools .v-button {
     padding-inline: 5px;
     font-size: 11px;
@@ -532,7 +495,7 @@
 .v-canvas-widget-dim {
   position: absolute;
   inset: calc(100% + 6px) 0 auto auto;
-  font: 10.5px var(--font-mono);
+  font: 10.5px var(--font-sans);
   background: var(--surface-panel);
   padding: 1px 6px;
   border-radius: 4px;
@@ -562,7 +525,7 @@
 .v-canvas-empty-plane > span {
   position: absolute;
   inset: auto 8px 6px auto;
-  font: 11px var(--font-mono);
+  font: 11px var(--font-sans);
   color: var(--text-caption);
 }
 .v-studio-canvas-feedback [role="alert"]:not(:empty) {
@@ -592,10 +555,6 @@
 .v-studio-canvas-position[data-outside="true"] {
   color: var(--warn-text);
 }
-.v-studio-canvas-tools .v-button[aria-pressed="true"] {
-  background: var(--accent-tint);
-  color: var(--text-1);
-}
 .v-studio-canvas-tools .v-button[aria-pressed="true"] .v-canvas-tool-glyph {
   color: var(--accent-bright);
 }
@@ -616,6 +575,12 @@
   block-size: 1px;
   overflow: clip;
   clip-path: inset(50%);
+}
+.v-studio-canvas-readonly:has(> button) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 .v-studio-canvas-readonly strong,
 .v-studio-canvas-readonly small {

@@ -1,0 +1,19 @@
+{ "modelo": "banderas/1",
+  "campos": {
+    "en_garaje": "bool",
+    "pausa": "bool",
+    "pausa_texto": "texto",
+    "a_la_vista": "bool",
+    "con_aviso": "bool",
+    "aviso": "texto",
+    "placa": {"enum": ["espera", "sin", "antigua", "otra", "verde", "amarilla", "roja", "azul", "blanca", "cuadros", "negra", "sancion"]},
+    "quieta": "bool",
+    "sancion": "texto",
+    "titulo": "texto",
+    "mensaje": "texto",
+    "texto_blanco": "bool",
+    "con_sectores": "bool",
+    "sector_1": "bool",
+    "sector_2": "bool",
+    "sector_3": "bool"
+  } }

@@ -20,6 +20,9 @@ use crate::strategy::{
     StrategyExportText, StrategyStopAmount, StrategyStopFixed, StrategyStopLimits,
     StrategyStopServiceReason, StrategyStopTyres, StrategyTyreIssue,
 };
+use crate::strategy::{
+    StrategyAlternative, StrategyAlternativeReason, StrategyComparison, StrategyComparisonState,
+};
 use serde_json::json;
 
 #[allow(clippy::too_many_lines)] // One flat list of declarations.
@@ -29,6 +32,10 @@ pub(crate) fn typescript() -> String {
     declare::<StrategyVariant>(&mut text);
     declare::<StrategyEventSummary>(&mut text);
     declare::<StrategyView>(&mut text);
+    declare::<StrategyComparison>(&mut text);
+    declare::<StrategyComparisonState>(&mut text);
+    declare::<StrategyAlternative>(&mut text);
+    declare::<StrategyAlternativeReason>(&mut text);
     declare::<StrategyFields>(&mut text);
     declare::<StrategyComputeForm>(&mut text);
     declare::<StrategySolverFields>(&mut text);
@@ -196,6 +203,7 @@ fn ready_sample() -> StrategyView {
         active_strategy_id: Some("variant-1".into()),
         dirty: false,
         plan: StrategyPlanView::default(),
+        comparison: None,
         file: Some(StrategyFile {
             name: "strategy-v2.json".into(),
         }),
@@ -217,6 +225,7 @@ pub(crate) fn corpus() -> serde_json::Value {
         active_strategy_id: None,
         dirty: false,
         plan: StrategyPlanView::default(),
+        comparison: None,
         file: Some(StrategyFile {
             name: "strategy-v2.json".into(),
         }),
@@ -444,6 +453,15 @@ Carrera: Fuji · Estrategia: Base"
                 revision: "b".repeat(64),
                 compute_id: 7,
             },
+            Request::StrategyCompare {
+                revision: "b".repeat(64),
+                compute_id: 7,
+            },
+            Request::StrategyUseComparison {
+                revision: "b".repeat(64),
+                compute_id: 9,
+                stops: 2,
+            },
             Request::StrategyPickFile {
                 mode: StrategyFileMode::Open,
                 revision: "a".repeat(64),
@@ -562,7 +580,7 @@ fn solver_sample() -> StrategySolverFields {
 }
 
 #[allow(clippy::too_many_lines)] // One flat list of wire samples.
-fn calculation_samples(dirty: &StrategyView) -> [HostToUi; 7] {
+fn calculation_samples(dirty: &StrategyView) -> [HostToUi; 12] {
     let completed = StrategyCalculationView {
         certificate: Some(StrategyCertificate::Proven),
         steps: StrategyServiceSteps {
@@ -665,7 +683,7 @@ fn calculation_samples(dirty: &StrategyView) -> [HostToUi; 7] {
                     reason: Some(StrategyReason::SearchBudgetExhausted),
                     metrics: None,
                     timeline: None,
-                    ..completed
+                    ..completed.clone()
                 })),
                 error: None,
                 error_field: None,
@@ -704,7 +722,65 @@ fn calculation_samples(dirty: &StrategyView) -> [HostToUi; 7] {
         sample_response(Reply::StrategyCancel {
             value: dirty.clone(),
         }),
+        sample_response(Reply::StrategyCompare {
+            value: with_comparison(dirty, StrategyComparisonState::Calculating, None, None),
+        }),
+        sample_response(Reply::StrategyView {
+            value: with_comparison(
+                dirty,
+                StrategyComparisonState::Ready,
+                Some(StrategyAlternative {
+                    stops: 0,
+                    unavailable: Some(StrategyAlternativeReason::NoPlan),
+                    result: None,
+                }),
+                Some(StrategyAlternative {
+                    stops: 1,
+                    unavailable: None,
+                    result: Some(Box::new(completed.clone())),
+                }),
+            ),
+        }),
+        sample_response(Reply::StrategyView {
+            value: with_comparison(
+                dirty,
+                StrategyComparisonState::Ready,
+                Some(StrategyAlternative {
+                    stops: 0,
+                    unavailable: Some(StrategyAlternativeReason::Rules),
+                    result: None,
+                }),
+                Some(StrategyAlternative {
+                    stops: 2,
+                    unavailable: Some(StrategyAlternativeReason::NotFound),
+                    result: None,
+                }),
+            ),
+        }),
+        sample_response(Reply::StrategyView {
+            value: with_comparison(dirty, StrategyComparisonState::Failed, None, None),
+        }),
+        sample_response(Reply::StrategyUseComparison {
+            value: dirty.clone(),
+        }),
     ]
+}
+
+fn with_comparison(
+    dirty: &StrategyView,
+    state: StrategyComparisonState,
+    fewer: Option<StrategyAlternative>,
+    more: Option<StrategyAlternative>,
+) -> StrategyView {
+    StrategyView {
+        comparison: Some(Box::new(StrategyComparison {
+            compute_id: 9,
+            state,
+            fewer,
+            more,
+        })),
+        ..dirty.clone()
+    }
 }
 
 fn view_with(dirty: &StrategyView, plan: StrategyPlanView) -> HostToUi {
@@ -827,6 +903,15 @@ fn reason_samples(dirty: &StrategyView) -> Vec<HostToUi> {
                 false,
                 StrategyReason::ConstraintsUnsatisfiable,
                 false,
+            ),
+        ),
+        view(
+            StrategyPlanState::Partial,
+            result(
+                Some(StrategyCertificate::NotProven),
+                false,
+                StrategyReason::ChosenStopCount,
+                true,
             ),
         ),
     ]

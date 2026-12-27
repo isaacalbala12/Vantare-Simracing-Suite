@@ -140,6 +140,9 @@ pub struct Preferences {
     #[serde(default)]
     #[serde(rename = "analisisBeta")]
     pub analisis_beta: bool,
+    /// «Publicar en OBS»: el supervisor abre la ventana que captura OBS.
+    #[serde(default)]
+    pub obs: bool,
 }
 const fn default_grabacion() -> bool {
     true
@@ -158,6 +161,7 @@ impl Default for Preferences {
             toasts: DEFAULT_WINDOWS_NOTIFICATIONS,
             grabacion: default_grabacion(),
             analisis_beta: false,
+            obs: false,
         }
     }
 }

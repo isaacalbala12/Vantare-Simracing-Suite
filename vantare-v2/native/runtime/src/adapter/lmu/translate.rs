@@ -627,6 +627,7 @@ fn player(vehicle: &Vehicle, car: CarId, stale: bool, telemetry_stale: bool) -> 
         // Los deltas frente a óptima y líder los deriva el núcleo (#1497).
         delta_optimal_s: Quality::Unavailable,
         delta_leader_s: Quality::Unavailable,
+        live_strategy: Quality::Unavailable,
         lap_invalid: Quality::from_source(
             vehicle.lap_time_counts.map(|counts| !counts),
             telemetry_stale,

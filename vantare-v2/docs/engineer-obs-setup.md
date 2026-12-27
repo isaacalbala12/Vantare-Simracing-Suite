@@ -1,5 +1,7 @@
 # Engineer en OBS local
 
+> Esta guía es de la versión antigua, con dirección local. La aplicación actual no la tiene: usa la ventana «Vantare OBS» ([guía](obs-local-setup.md)).
+
 Usar primero la [guía OBS del mismo PC](obs-local-setup.md). El servidor solo admite loopback; el plan de doble PC no es una función disponible. Añadir el widget `engineer-radio` al perfil que sirve el overlay y comprobar los permisos y el estado de Engineer en esa build.
 
 ## Contrato comprobado en código

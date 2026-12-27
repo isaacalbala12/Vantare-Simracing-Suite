@@ -515,6 +515,7 @@ fn legacy_v1_general_without_recording_migrates_to_v2_with_recording_enabled() {
     let mut expected = general;
     expected["grabacion"] = true.into();
     expected["analisisBeta"] = false.into();
+    expected["obs"] = false.into();
     assert_eq!(saved["version"], 2);
     assert_eq!(saved["general"], expected);
     assert_eq!(fs::read(legacy).unwrap(), bytes);
@@ -701,7 +702,8 @@ fn future_residue_is_saved_sorted_with_exact_bytes() {
     "launcher": true,
     "toasts": true,
     "grabacion": true,
-    "analisisBeta": false
+    "analisisBeta": false,
+    "obs": false
   },
   "appearance": {
     "palette": "vantare",

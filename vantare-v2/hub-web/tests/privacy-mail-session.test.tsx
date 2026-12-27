@@ -25,7 +25,7 @@ import {
   createAccountSession,
 } from "../src/renderer/app/AccountSession";
 import { coreKey, offline } from "../src/renderer/app/Host";
-import { privacyText as text } from "../src/renderer/i18n/privacy.es";
+import { privacy as text } from "../src/renderer/i18n/ajustes.es";
 import { Privacy } from "../src/renderer/screens/settings/Privacy";
 
 const fake = vi.hoisted(() => ({
@@ -34,15 +34,6 @@ const fake = vi.hoisted(() => ({
 vi.mock("../src/renderer/app/Host", async (original) => ({
   ...(await original<typeof import("../src/renderer/app/Host")>()),
   useHost: () => ({ client: fake.client }),
-}));
-// These tests isolate mail's account generation races. Recording uses the
-// independent settings module, exercised with its real CAS in settings-state.
-vi.mock("../src/renderer/app/SettingsState", () => ({
-  useSettings: () => ({
-    view: { general: { grabacion: true } },
-    pending: false,
-    update: vi.fn(),
-  }),
 }));
 let session: ReturnType<typeof createAccountSession>;
 let cache: QueryClient;
@@ -97,15 +88,19 @@ function mount() {
     </QueryClientProvider>,
   );
 }
+const mailSwitch = () => screen.getByRole("switch", { name: text.mail });
+const blocked = () =>
+  mailSwitch().getAttribute("aria-disabled") === "true" ||
+  mailSwitch().hasAttribute("disabled") ||
+  mailSwitch().hasAttribute("data-disabled");
+const checked = () => mailSwitch().getAttribute("aria-checked") === "true";
+/** La elección guardada se ha leído y se puede cambiar. */
 async function loaded() {
-  await screen.findByText(text.optional);
-  await waitFor(() =>
-    expect(
-      screen
-        .getByRole("button", { name: text.enable })
-        .getAttribute("aria-disabled"),
-    ).not.toBe("true"),
-  );
+  await screen.findByRole("switch", { name: text.mail });
+  await waitFor(() => {
+    expect(blocked()).toBe(false);
+    expect(checked()).toBe(false);
+  });
 }
 function nextAccount() {
   act(() => {
@@ -128,7 +123,7 @@ it("rechecks confirmation before dispatching a queued mail mutation in the same 
   await loaded();
   const generation = session.getSnapshot().generation;
   act(() => {
-    fireEvent.click(screen.getByRole("button", { name: text.enable }));
+    fireEvent.click(mailSwitch());
     pending();
   });
   await act(async () => {});
@@ -146,7 +141,7 @@ it("rejects a mail response delivered while confirmation is absent in the same g
         resolve = done;
       }),
   );
-  fireEvent.click(screen.getByRole("button", { name: text.enable }));
+  fireEvent.click(mailSwitch());
   await waitFor(() => expect(resolve).toBeTypeOf("function"));
   act(pending);
   await act(async () =>
@@ -183,7 +178,7 @@ it("does not publish consent when confirmation changes between mutation completi
   });
   mount();
   await loaded();
-  fireEvent.click(screen.getByRole("button", { name: text.enable }));
+  fireEvent.click(mailSwitch());
   await waitFor(() => expect(writes()).toHaveLength(1));
   await act(async () => {});
   expect(session.getSnapshot().confirmed).toBe(false);
@@ -200,10 +195,13 @@ it("does not publish consent when confirmation changes between mutation completi
 it("releases the mail lock after settling so the next explicit choice can be saved", async () => {
   mount();
   await loaded();
-  fireEvent.click(screen.getByRole("button", { name: text.enable }));
-  await screen.findByRole("button", { name: text.disable });
+  fireEvent.click(mailSwitch());
+  await waitFor(() => {
+    expect(checked()).toBe(true);
+    expect(blocked()).toBe(false);
+  });
   await act(async () => {});
-  fireEvent.click(screen.getByRole("button", { name: text.disable }));
+  fireEvent.click(mailSwitch());
   await waitFor(() => expect(writes()).toHaveLength(2));
   expect(writes().map(([r]) => r.consent)).toEqual([true, false]);
 });
@@ -215,10 +213,10 @@ it("does not retain A's saved consent in B while verified remains true", async (
     value: { consent: true },
   }));
   mount();
-  await screen.findByRole("button", { name: text.disable });
+  await waitFor(() => expect(checked()).toBe(true));
   nextAccount();
   await loaded();
-  expect(screen.queryByRole("button", { name: text.disable })).toBeNull();
+  expect(checked()).toBe(false);
   expect(cache.getQueriesData({ queryKey: ["mail", 0] })).toEqual([]);
 });
 it.each(["mail.get", "mail.set"])(
@@ -245,7 +243,7 @@ it.each(["mail.get", "mail.set"])(
             })
           : original(r),
       );
-      fireEvent.click(screen.getByRole("button", { name: text.enable }));
+      fireEvent.click(mailSwitch());
     }
     await waitFor(() => expect(resolve).toBeTypeOf("function"));
     fake.client.request.mockImplementation(original);
@@ -254,18 +252,18 @@ it.each(["mail.get", "mail.set"])(
     await act(async () => {
       resolve({ method, value: { consent: true } });
     });
-    expect(screen.getByRole("button", { name: text.enable })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: text.disable })).toBeNull();
-    expect(screen.queryByRole("button", { name: text.retry })).toBeNull();
+    expect(checked()).toBe(false);
+    expect(screen.queryByText(text.mailFailed)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
     expect(cache.getQueriesData({ queryKey: ["mail", 0] })).toEqual([]);
   },
 );
 it("prevents mail reads and writes while account confirmation is absent", async () => {
   session.invalidate();
   mount();
-  const enable = await screen.findByRole("button", { name: text.enable });
-  expect(enable.getAttribute("aria-disabled")).toBe("true");
-  fireEvent.click(enable);
+  await screen.findByRole("switch", { name: text.mail });
+  expect(blocked()).toBe(true);
+  fireEvent.click(mailSwitch());
   expect(
     fake.client.request.mock.calls.some(([r]) => r.method.startsWith("mail.")),
   ).toBe(false);

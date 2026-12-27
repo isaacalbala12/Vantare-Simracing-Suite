@@ -35,7 +35,7 @@ export async function checkStudioTrackComposition(parent: Page, base: string) {
             ) {
               await page
                 .getByRole("button", {
-                  name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+                  name: /^(Plegar|Desplegar) el menú/,
                 })
                 .first()
                 .click();
@@ -45,7 +45,11 @@ export async function checkStudioTrackComposition(parent: Page, base: string) {
                 Math.abs(
                   (await nav.evaluate((node) =>
                     Number.parseFloat(getComputedStyle(node).width),
-                  )) - (expanded ? 272 : 76),
+                  )) -
+                    // Por debajo de 1100 px el menú solo se abre flotando.
+                    (expanded && width >= 1100
+                      ? 78 + Math.min(280, Math.max(232, width * 0.3 - 152))
+                      : 70),
                 ) < 1,
               5000,
               "Studio sidebar settled",
@@ -64,19 +68,18 @@ export async function checkStudioTrackComposition(parent: Page, base: string) {
             );
             const groups = page.locator(".v-studio-track-group");
             await until(
-              async () => (await groups.count()) === 4,
+              async () => (await groups.count()) === 3,
               5000,
-              "All four Track groups mounted",
+              "All three Track groups mounted",
             );
             assert.equal(
               await groups.count(),
-              4,
-              "Positive control: all four groups are mounted",
+              3,
+              "Positive control: all three groups are mounted",
             );
             for (const name of [
               t.visibilityGroup,
               t.whenGroup,
-              t.placeGroup,
               frequency.title,
             ]) {
               assert.equal(
@@ -128,58 +131,18 @@ export async function checkStudioTrackComposition(parent: Page, base: string) {
               ),
               "Frequency inheritance keeps keyboard focus",
             );
-            for (const group of await groups.all()) {
-              const summary = await group.evaluate((node) => {
-                const heading = node.querySelector("h3");
-                const summary = node.querySelector(
-                  ".v-studio-track-group-summary",
-                );
-                if (!heading || !summary)
-                  throw new Error("Group summary missing");
-                return {
-                  padding: getComputedStyle(summary).paddingTop,
-                  gap:
-                    summary.getBoundingClientRect().top -
-                    heading.getBoundingClientRect().bottom,
-                };
-              });
-              assert.equal(
-                summary.padding,
-                "0px",
-                "No legacy Track panel padding",
-              );
-              assert.ok(Math.abs(summary.gap / pixelScale - 4) < 1);
-            }
             const layout = await page
               .locator(".v-studio-track-groups")
               .evaluate((node) => {
-                const column = node.closest(".v-focus-column");
-                assertElement(column);
-                const children = [...node.children].map((child) =>
-                  child.getBoundingClientRect(),
+                const tops = [...node.children].map(
+                  (child) => child.getBoundingClientRect().top,
                 );
-                return {
-                  column: column.clientWidth,
-                  columns:
-                    getComputedStyle(node).gridTemplateColumns.split(" ")
-                      .length,
-                  lastSpans: getComputedStyle(node.lastElementChild as Element)
-                    .gridColumn,
-                  placementSpans: getComputedStyle(node.children[2]).gridColumn,
-                  tops: children.map((r) => r.top),
-                };
-                function assertElement(
-                  value: Element | null,
-                ): asserts value is Element {
-                  if (!value) throw new Error("Studio focus container missing");
-                }
+                return { tops };
               });
-            assert.equal(layout.columns, layout.column <= 820 ? 2 : 3);
-            if (layout.column <= 820) {
-              assert.equal(layout.lastSpans, "1 / -1");
-              assert.equal(layout.placementSpans, "1 / -1");
-              assert.ok(layout.tops[2] > layout.tops[0]);
-            }
+            assert.ok(
+              layout.tops.every((top, i) => !i || top > layout.tops[i - 1]),
+              "Track groups stack in the settings panel",
+            );
             const geometry = await groups
               .first()
               .locator(".v-slider")
@@ -299,10 +262,6 @@ export async function checkStudioTrackComposition(parent: Page, base: string) {
           await page.keyboard.press("ArrowLeft");
           await until(
             async () =>
-              (await page
-                .getByRole("region", { name: t.visibilityGroup, exact: true })
-                .getByText(t.trackVisibilitySummary(true, 84), { exact: true })
-                .count()) === 1 &&
               (await page
                 .locator(".v-studio-temporary")
                 .getAttribute("aria-busy")) === "false" &&

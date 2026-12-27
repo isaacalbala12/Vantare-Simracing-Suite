@@ -99,6 +99,6 @@ it("keeps a non-preset real monitor first without inventing another preset", asy
   fireEvent.click(screen.getByRole("button", { name: t.resolution }));
   const rows = await screen.findAllByRole("radio");
   expect(rows).toHaveLength(5);
-  expect(rows[0].textContent).toBe("Tu monitor · 3000 × 2000");
+  expect(rows[0].textContent).toBe("Tu monitor: 3000 × 2000");
   expect(rows[0].getAttribute("aria-checked")).toBe("true");
 });

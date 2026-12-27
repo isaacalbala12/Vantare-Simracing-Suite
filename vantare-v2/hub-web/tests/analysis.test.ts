@@ -7,7 +7,12 @@ import {
   analysisMethods,
 } from "../src/contract/generated/analysis";
 import corpus from "../src/contract/generated/corpus/analysis.json";
-import { isError, isReply, isRequest } from "../src/contract/modules/analysis";
+import {
+  analysisLapsMax,
+  isError,
+  isReply,
+  isRequest,
+} from "../src/contract/modules/analysis";
 import { isHostMessage } from "../src/contract/validation";
 import type { MockContext } from "../src/mock/context";
 import { create } from "../src/mock/modules/analysis";
@@ -121,7 +126,7 @@ describe("analysis contract", () => {
     expect(
       isReply({
         method: "analysis.catalog",
-        max: 256,
+        max: 600,
         recordings: [
           {
             id: "a".repeat(64),
@@ -178,7 +183,7 @@ describe("analysis contract", () => {
       expect(
         isReply({
           method: "analysis.catalog",
-          max: 256,
+          max: 600,
           recordings: [{ ...row, recording }],
         }),
       ).toBe(true);
@@ -186,7 +191,7 @@ describe("analysis contract", () => {
       expect(
         isReply({
           method: "analysis.catalog",
-          max: 256,
+          max: 600,
           recordings: [{ ...row, recording }],
         }),
       ).toBe(false);
@@ -506,4 +511,23 @@ it("serves legacy recordings with the approximate time and nullable metadata", (
       ]),
     },
   });
+});
+
+it("accepts the laps of a 24 h race and keeps every other limit", () => {
+  const message = corpus.host.find(
+    (v) =>
+      v.kind === "response" &&
+      v.result?.method === "analysis.open" &&
+      "laps" in v.result &&
+      Array.isArray(v.result.laps) &&
+      v.result.laps.length > 0,
+  );
+  const reply = JSON.parse(JSON.stringify(message)).result;
+  const lap = reply.laps[0];
+  expect(analysisLapsMax).toBe(1300);
+  expect(isReply({ ...reply, laps: Array(1300).fill(lap) })).toBe(true);
+  expect(isReply({ ...reply, laps: Array(1301).fill(lap) })).toBe(false);
+  expect(
+    isReply({ ...reply, sessions: Array(257).fill(reply.sessions[0]) }),
+  ).toBe(false);
 });

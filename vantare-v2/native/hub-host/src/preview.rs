@@ -30,6 +30,8 @@ pub enum PreviewTarget {
 #[serde(rename_all = "camelCase")]
 pub enum PreviewScene {
     Demo,
+    /// Los datos del simulador; solo para una instancia del diseño.
+    Live,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "bindings"), derive(TS))]
@@ -70,6 +72,12 @@ pub struct PreviewImage {
     pub width: u32,
     pub height: u32,
     pub png_base64: String,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(any(test, feature = "bindings"), derive(TS))]
+#[serde(deny_unknown_fields)]
+pub struct PreviewSource {
+    pub available: bool,
 }
 impl PreviewTarget {
     pub fn valid(&self) -> bool {

@@ -40,7 +40,7 @@ export async function checkCommandPalette(
       };
     });
     await page.goto(`${base}?escena=visual-dark:launcher-ready`);
-    await page.locator('.v-search input[type="search"]').waitFor();
+    await page.locator(".v-shell-main").waitFor();
     await page.keyboard.press("Control+k");
     const search = page.locator("[data-command-palette]");
     await until(
@@ -103,9 +103,10 @@ export async function checkCommandPalette(
     );
     assert.equal(
       await page
-        .locator('.v-sidebar [aria-current="page"]')
-        .getAttribute("aria-label"),
-      "Launcher",
+        .locator('.v-rail [aria-current="page"]')
+        .getAttribute("data-nav"),
+      "settings",
+      "Lanzar no cambia de sección: el progreso sale en el menú",
     );
     await page.keyboard.press("Control+k");
     await search.fill("Lanzar Pro");

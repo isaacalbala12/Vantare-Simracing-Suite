@@ -382,7 +382,7 @@ impl Session {
                     || prepare_orphan(&self.context, root),
                 )
             }
-            Operation::Update => operations::update(root, package, false, control),
+            Operation::Update => operations::update(root, package, control),
             Operation::Uninstall => {
                 if !self.context.has_registration()?
                     && !root.join("installer-cleanup.json").try_exists()?

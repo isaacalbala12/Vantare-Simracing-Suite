@@ -7,7 +7,7 @@ import type { VisualScene } from "./scenes.ts";
 async function sidebar(page: Page, expanded: boolean) {
   const control = page
     .getByRole("button", {
-      name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+      name: /^(Plegar|Desplegar) el menú/,
       exact: true,
     })
     .first();

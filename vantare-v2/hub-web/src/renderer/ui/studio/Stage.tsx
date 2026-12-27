@@ -7,7 +7,9 @@ import type {
 import { Icon } from "../../assets/icons/Icon";
 import { studioText as t } from "../../i18n/studio";
 import { Button } from "../Button";
+import { SlidingMark } from "../SlidingMark";
 import { DisabledHint } from "./DisabledHint";
+import { useLivePhoto } from "./useLivePhoto";
 import { usePreviewPhoto } from "./usePreviewPhoto";
 import { VisibilityIcon, WidgetPreview } from "./Widgets";
 
@@ -19,7 +21,6 @@ export function Stage({
   pending,
   onShow,
   actions,
-  canvasPreview,
 }: {
   item: OverlayInstance;
   view: StudioView;
@@ -28,23 +29,37 @@ export function Stage({
   pending: boolean;
   onShow: () => void;
   actions?: ReactNode;
-  canvasPreview?: ReactNode;
 }) {
-  const photo = usePreviewPhoto(item, view);
+  const live = useLivePhoto(item, view);
+  const example = usePreviewPhoto(item, view, true, live.on);
+  // Hasta que llega la primera en vivo se queda la de ejemplo.
+  const photo = live.photo
+    ? {
+        ...example,
+        status: "photo" as const,
+        src: live.photo.src,
+        image: live.photo,
+        retrying: false,
+      }
+    : example;
   const p = t.preview;
   const real = photo.status === "photo";
   const preparing = photo.status === "preparing";
+  // While the next one is being made, the previous photo of this widget stays.
+  const shown = real || (preparing && !!photo.src);
   const failed = ["gpuUnavailable", "captureFailed", "invalidInput"].includes(
     photo.status,
   );
   const retry =
-    [
+    !live.on &&
+    ([
       "gpuUnavailable",
       "captureFailed",
       "timeout",
       "busy",
       "studioConflict",
-    ].includes(photo.status) || photo.retrying;
+    ].includes(photo.status) ||
+      photo.retrying);
   const title = preparing
     ? p.preparing
     : real
@@ -58,21 +73,13 @@ export function Stage({
             : photo.status === "busy"
               ? p.busy
               : p.drawing;
-  const reason = preparing
-    ? ""
-    : real
-      ? p.example
-      : photo.status === "noDemo"
-        ? p.noDemo
-        : ["unavailable", "graphicsDisabled"].includes(photo.status)
-          ? p.unavailable
-          : photo.status === "denied"
-            ? p.protected
-            : photo.status === "studioConflict"
-              ? p.changed
-              : p.fallback;
+  // En vivo no se anuncia nada en cada foto; al salir solo, lo dice su aviso.
   const announcement =
-    preparing || photo.status === "denied" || photo.status === "studioConflict"
+    live.on ||
+    live.ended ||
+    preparing ||
+    photo.status === "denied" ||
+    photo.status === "studioConflict"
       ? ""
       : real
         ? p.announcements.photo
@@ -99,26 +106,25 @@ export function Stage({
     if (real && retryFocused.current) info.current?.focus();
     if (!preparing) retryFocused.current = false;
   }, [real, preparing]);
+  const width = photo.image?.width;
+  const height = photo.image?.height;
   useEffect(() => {
     const node = fit.current;
-    if (!node || !photo.image) return;
-    const image = photo.image;
+    if (!node || !width || !height) return;
     const measure = () => {
       const box = node.getBoundingClientRect();
       setPercent(
-        Math.floor(
-          Math.min(1, box.width / image.width, box.height / image.height) * 100,
-        ),
+        Math.floor(Math.min(1, box.width / width, box.height / height) * 100),
       );
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [photo.image]);
+  }, [width, height]);
   return (
     <>
-      {photo.status === "studioConflict" && (
+      {!live.on && photo.status === "studioConflict" && (
         <section
           className="v-studio-state-feedback v-preview-conflict"
           role="status"
@@ -133,7 +139,7 @@ export function Stage({
       <section
         ref={root}
         className="v-focus-stage v-preview-stage"
-        data-photo={real}
+        data-photo={shown}
       >
         <header>
           <div className="v-preview-source">
@@ -165,7 +171,6 @@ export function Stage({
                 />
               </span>
               <b>{title}</b>
-              {reason && <span className="v-preview-reason">{reason}</span>}
             </span>
             <Popover.Root modal={false}>
               <Popover.Trigger
@@ -189,12 +194,20 @@ export function Stage({
                   >
                     <div role="note">
                       <b>{p.helpTitle}</b>
-                      <p>{real ? p.photoHelp : p.drawingHelp}</p>
+                      <p>
+                        {live.photo
+                          ? p.liveHelp
+                          : real
+                            ? p.photoHelp
+                            : p.drawingHelp}
+                      </p>
                       {real && (
                         <ul>
-                          {p.photoFacts.map((fact) => (
-                            <li key={fact}>{fact}</li>
-                          ))}
+                          {(live.photo ? p.liveFacts : p.photoFacts).map(
+                            (fact) => (
+                              <li key={fact}>{fact}</li>
+                            ),
+                          )}
                         </ul>
                       )}
                     </div>
@@ -202,11 +215,12 @@ export function Stage({
                 </Popover.Positioner>
               </Popover.Portal>
             </Popover.Root>
-            {real && photo.image && (
+            {shown && photo.image && (
               <div className="v-preview-metadata">
-                <span>
-                  {p.size(photo.image.width, photo.image.height, percent)}
-                </span>
+                {/* A tamaño real ya lo dice el título. */}
+                {percent < 100 && (
+                  <span className="v-preview-size">{p.size(percent)}</span>
+                )}
                 <span>
                   <i />
                   {p.transparent}
@@ -238,24 +252,54 @@ export function Stage({
             {actions}
             <fieldset aria-label={t.dataLabel}>
               <span>{t.dataLabel}</span>
-              <Button size="sm" variant="ghost" aria-pressed="true">
-                {t.example}
-              </Button>
-              <DisabledHint label={t.liveHelp}>
-                <Button size="sm" variant="ghost" disabled>
-                  {t.live}
+              <div className="v-track">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-pressed={!live.on}
+                  onClick={live.stop}
+                >
+                  {t.example}
                 </Button>
-              </DisabledHint>
+                {live.available ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-pressed={live.on}
+                    onClick={live.start}
+                  >
+                    {t.live}
+                  </Button>
+                ) : (
+                  <DisabledHint
+                    label={item.locked ? t.lockedWidget : t.liveHelp}
+                  >
+                    <Button size="sm" variant="ghost" disabled>
+                      {t.live}
+                    </Button>
+                  </DisabledHint>
+                )}
+                <SlidingMark />
+              </div>
             </fieldset>
           </div>
+          <span className="v-preview-live-note" role="status">
+            {live.ended ? t.liveEnded[live.ended] : ""}
+          </span>
         </header>
         <div
           className="v-focus-drawing"
           role="img"
-          aria-label={real ? p.photoLabel(name) : p.drawingLabel(name)}
+          aria-label={
+            live.photo
+              ? p.liveLabel(name)
+              : shown
+                ? p.photoLabel(name)
+                : p.drawingLabel(name)
+          }
           aria-describedby={description}
         >
-          {real && photo.image ? (
+          {shown && photo.image ? (
             <div className="v-preview-fit" ref={fit}>
               <img
                 alt={""}
@@ -283,12 +327,11 @@ export function Stage({
           )}
         </div>
         <span className="v-sr-only" id={description}>
-          {real ? p.photoHelp : p.drawingHelp}
+          {live.photo ? p.liveHelp : shown ? p.photoHelp : p.drawingHelp}
         </span>
         <span className="v-sr-only" role="status" aria-atomic="true">
           {announcement}
         </span>
-        {canvasPreview}
         {!item.visible && (
           <div className="v-focus-hidden">
             <span>
@@ -309,24 +352,6 @@ export function Stage({
             </Button>
           </div>
         )}
-        <footer>
-          <span>{t.sceneLabel}</span>
-          <DisabledHint label={t.scenesSoon}>
-            <fieldset aria-label={t.sceneLabel}>
-              {t.scenes.map((scene) => (
-                <Button
-                  key={scene}
-                  size="sm"
-                  variant="ghost"
-                  disabled
-                  aria-pressed={scene === "Boxes"}
-                >
-                  {scene}
-                </Button>
-              ))}
-            </fieldset>
-          </DisabledHint>
-        </footer>
       </section>
     </>
   );

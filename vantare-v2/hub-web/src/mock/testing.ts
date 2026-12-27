@@ -11,6 +11,7 @@ import {
   reportScreenshotsAvailable,
   testingIdLimits,
 } from "../contract/generated/contract";
+import { mockLog } from "./triage";
 
 export function createTestingMock(
   scene: string,
@@ -200,6 +201,8 @@ export function createTestingMock(
       case "report.retryPrepare":
         if (!draft.exists)
           return { kind: "failure", id, error: { kind: "rejected" } };
+        if ("log" in request && request.log && !core.access.tester)
+          return { kind: "failure", id, error: { kind: "denied" } };
         preview = {
           id: (++previewSequence)
             .toString(16)
@@ -218,6 +221,15 @@ export function createTestingMock(
           channel: "nightly",
           retry: request.method === "report.retryPrepare",
           screenshots: [],
+          kind: draft.fields.contextText.startsWith("Tipo: Sugerencia\n")
+            ? "idea"
+            : draft.fields.contextText.startsWith("Tipo: Algo falla\n")
+              ? "bug"
+              : "",
+          log:
+            "log" in request && request.log
+              ? mockLog(previewSequence, ["system", "session", "app_log"])
+              : null,
         };
         return {
           kind: "response",

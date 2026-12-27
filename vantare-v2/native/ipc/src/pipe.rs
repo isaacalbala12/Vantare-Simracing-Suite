@@ -48,7 +48,7 @@ const BUFFER: u32 = 64 * 1024;
 pub const IO_TIMEOUT: Duration = Duration::from_secs(5);
 const INFINITE: u32 = u32::MAX;
 
-fn wide(s: &str) -> Vec<u16> {
+pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
 
@@ -89,7 +89,7 @@ impl Peer {
     }
 }
 
-fn peer(pid: u32) -> io::Result<Peer> {
+pub(crate) fn peer(pid: u32) -> io::Result<Peer> {
     // SAFETY: `OpenProcess` no toma punteros; el resultado se comprueba y se envuelve.
     let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     if process.is_null() {
@@ -298,13 +298,13 @@ impl Write for Pipe {
 }
 
 /// Descriptor de seguridad con un único permiso: control total al usuario actual.
-struct Acl(PSECURITY_DESCRIPTOR);
+pub(crate) struct Acl(pub(crate) PSECURITY_DESCRIPTOR);
 
 // SAFETY: memoria propia, inmutable tras crearse.
 unsafe impl Send for Acl {}
 
 impl Acl {
-    fn current_user_only() -> io::Result<Self> {
+    pub(crate) fn current_user_only() -> io::Result<Self> {
         let sddl = wide(&format!("D:P(A;;GA;;;{})", current_user_sid()?));
         let mut descriptor = null_mut();
         // SAFETY: `sddl` termina en NUL; `descriptor` es un puntero de salida válido.

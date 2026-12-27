@@ -9,7 +9,12 @@ import {
 } from "../contract/generated/contract";
 
 // Called only with a path returned by main's own native dialog. Never an IPC argument.
-export async function saveReport(path: string, report: string, publish = link) {
+export async function saveReport(
+  path: string,
+  report: string,
+  publish = link,
+  createDestination = (path: string) => open(path, "wx"),
+) {
   if (
     !isAbsolute(path) ||
     path.startsWith("\\\\") ||
@@ -40,12 +45,16 @@ export async function saveReport(path: string, report: string, publish = link) {
         throw error;
       // exFAT/FAT32 and some cloud providers cannot create hard links.
       // O_EXCL still refuses any existing destination, including a symlink.
-      const destination = await open(path, "wx");
+      const destination = await createDestination(path);
       try {
         await destination.writeFile(report, "utf8");
         await destination.sync();
-      } finally {
         await destination.close();
+      } catch (error) {
+        // El archivo lo acabamos de crear: a medias no se deja.
+        await destination.close().catch(() => {});
+        await unlink(path).catch(() => {});
+        throw error;
       }
     }
   } finally {

@@ -52,6 +52,28 @@
         }
       },
       "kind": "event"
+    },
+    {
+      "event": {
+        "topic": "homeMarks",
+        "value": {
+          "marks": [
+            {
+              "bestMs": 122418,
+              "class": "LMGT3",
+              "lastAtMs": 1766000000000,
+              "track": "Sebring International Raceway"
+            },
+            {
+              "bestMs": null,
+              "class": "Hypercar",
+              "lastAtMs": 1765000000000,
+              "track": "Fuji Speedway"
+            }
+          ]
+        }
+      },
+      "kind": "event"
     }
   ],
   "ui": [
@@ -69,6 +91,14 @@
     {
       "kind": "unsubscribe",
       "topic": "home"
+    },
+    {
+      "kind": "subscribe",
+      "topic": "homeMarks"
+    },
+    {
+      "kind": "unsubscribe",
+      "topic": "homeMarks"
     }
   ]
 }

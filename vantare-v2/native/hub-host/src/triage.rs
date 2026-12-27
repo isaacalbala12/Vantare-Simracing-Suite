@@ -57,7 +57,6 @@ pub struct TriagePreview {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Operation {
     Prepare,
-    Send,
 }
 pub(crate) fn intent(
     request: &Request,
@@ -90,15 +89,6 @@ pub(crate) fn intent(
                 },
             ))
         }
-        Request::TriageSend {
-            preview_id,
-            consent: true,
-        } if testing::preview_id(preview_id) => Ok((
-            Operation::Send,
-            core::Command::TriageSend {
-                preview_id: preview_id.clone(),
-            },
-        )),
         _ => Err(HostError::Rejected),
     }
 }
@@ -106,12 +96,6 @@ pub(crate) fn complete(operation: Operation, reply: core::Reply) -> Result<Reply
     match (operation, reply) {
         (Operation::Prepare, core::Reply::TriagePreview { preview }) => {
             view(&preview).map(|value| Reply::TriagePrepare { value })
-        }
-        (Operation::Send, core::Reply::Testing { data }) => {
-            match testing::complete(testing::Operation::Refresh, core::Reply::Testing { data })? {
-                Reply::TestingRefresh { value } => Ok(Reply::TriageSend { value }),
-                _ => Err(HostError::Rejected),
-            }
         }
         _ => Err(HostError::Rejected),
     }

@@ -74,6 +74,7 @@ pub fn project(snapshot: &Snapshot) -> Option<SessionInput> {
     }
     let elapsed = current_time(&s.session.elapsed_s);
     let timing = &s.session.timing;
+    let player = s.player_car();
     let phase = match timing.start_phase.current() {
         Some(StartPhase::Formation) => Some(Phase::Formation),
         Some(StartPhase::Countdown) => Some(Phase::Start),
@@ -94,9 +95,14 @@ pub fn project(snapshot: &Snapshot) -> Option<SessionInput> {
         finished_at_s: current_time(&timing.finished_at_s),
         next_kind: timing.next_kind.current().cloned(),
         next_starts_at_s: current_time(&timing.next_starts_at_s),
-        // Sin fuente LMU de fin real: no solicitar Positions/LapTimes para esta rama.
-        position: None,
-        best_lap_ms: None,
+        // El resultado del aviso de fin: tu puesto en la clase y tu mejor vuelta.
+        position: player
+            .and_then(|car| car.class_position.current().copied())
+            .filter(|position| *position > 0),
+        best_lap_ms: player
+            .and_then(|car| current_time(&car.best_lap_s))
+            .map(|seconds| (seconds * 1000.0).round() as u64)
+            .filter(|ms| *ms > 0),
         phase,
         distance_m: (phase == Some(Phase::Start))
             .then(|| current_time(&timing.distance_to_start_line_m))
@@ -201,6 +207,16 @@ impl Notice {
             Kind::Threshold(_) => Tone::Mild,
         }
     }
+    /// Lo mismo para el mismo aviso en otro programa: así no suena dos veces.
+    pub fn sound_key(&self) -> String {
+        let kind = match self.kind {
+            Kind::Threshold(minutes) => minutes.to_string(),
+            Kind::Finished { .. } => "finished".into(),
+            Kind::Formation => "formation".into(),
+            Kind::Start => "start".into(),
+        };
+        format!("{}/{}/{kind}", self.event, self.label)
+    }
     pub fn priority(&self) -> u8 {
         match self.kind {
             Kind::Formation | Kind::Start => 0,
@@ -279,6 +295,7 @@ pub struct Machine {
     active: Option<Notice>,
     sound_revision: u64,
     zero_revision: u64,
+    zero_event: String,
 }
 impl Machine {
     /// Fotos nuevas; un hueco suspende los avisos, conservando identidad y deduplicado.
@@ -588,7 +605,7 @@ impl Machine {
     }
     pub fn tick(&mut self, now: u64, options: &Options) -> View {
         self.thresholds(now, options);
-        for c in self.countdowns.values_mut() {
+        for (event, c) in &mut self.countdowns {
             if c.available
                 && c.shown
                 && !c.scheduled
@@ -600,6 +617,7 @@ impl Machine {
             {
                 c.zero_fired = true;
                 self.zero_revision = self.zero_revision.wrapping_add(1);
+                self.zero_event.clone_from(event);
             }
         }
         let valid = |n: &Notice| {
@@ -668,6 +686,10 @@ impl Machine {
             sound_revision: self.sound_revision,
             zero_revision: self.zero_revision,
         }
+    }
+    /// Como [`Notice::sound_key`], del último cero.
+    pub fn zero_sound_key(&self) -> String {
+        format!("{}/zero", self.zero_event)
     }
     /// Próximo umbral absoluto: una agenda lejana no necesita ticks cada segundo.
     pub fn next_wake_at(&self, now: u64, options: &Options) -> Option<u64> {

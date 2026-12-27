@@ -13,6 +13,7 @@ import {
   residentStepLimit,
 } from "../../contract/generated/contract";
 import type { MockContext, MockHandler } from "../context";
+import { homeScene } from "../home-scenes";
 import { createLauncherAppsMock } from "../launcher-apps";
 import { profileActionReply } from "../profile-actions";
 export function create(context: MockContext): MockHandler {
@@ -61,7 +62,7 @@ export function create(context: MockContext): MockHandler {
       profile.launchable = true;
     });
   }
-  if (sceneName === "inicio-base") {
+  if (sceneName === "inicio-base" || homeScene(sceneName)) {
     core.accountGeneration = "a".repeat(64);
     const options = structuredClone(launcher.profiles[0].options);
     launcher.apps.forEach((app) => {
@@ -82,6 +83,31 @@ export function create(context: MockContext): MockHandler {
       launchable: true,
       options: { ...options },
     }));
+    if (homeScene(sceneName)) {
+      // En las capturas de la maqueta el propio Hub no es un paso.
+      launcher.apps = launcher.apps.filter(
+        (app) => app.id !== "custom:vantare",
+      );
+      launcher.profiles.forEach((profile) => {
+        profile.apps = profile.apps.filter((app) => app !== "custom:vantare");
+      });
+      launcher.profiles[0].apps.push("discord");
+    }
+    if (sceneName === "inicio-primera") launcher.profiles = [];
+    if (sceneName === "inicio-pendientes") {
+      launcher.apps.forEach((app) => {
+        if (app.id === "obs") app.available = false;
+      });
+      launcher.profiles[1].launchable = false;
+      launcher.profiles[2].name = "Liga nocturna";
+      launcher.profiles[2].imported = true;
+    }
+    if (sceneName === "inicio-falta-programa") {
+      launcher.apps.forEach((app) => {
+        if (app.id === "simhub") app.available = false;
+      });
+      launcher.profiles[0].launchable = false;
+    }
   }
   if (
     sceneName === "calendar-live-reference" ||
@@ -184,6 +210,13 @@ export function create(context: MockContext): MockHandler {
   let reservedProfile: string | undefined;
   let subscribed = false;
   return (value: UiToHost): HostToUi | null | undefined => {
+    if (
+      sceneName === "inicio-pendientes" &&
+      value.kind === "request" &&
+      value.request.method === "launcher.scan"
+    )
+      for (const app of launcher.apps)
+        if (app.id === "obs") app.available = true;
     const application = appReply(value);
     if (application !== undefined) {
       if (
@@ -472,6 +505,11 @@ export function create(context: MockContext): MockHandler {
           profile.launchable = false;
         });
         context.launchForNotice?.(request.profile);
+        if (homeScene(sceneName))
+          context.emit?.({
+            kind: "event",
+            event: { topic: "launcher", value: structuredClone(launcher) },
+          });
         return {
           kind: "response",
           id,

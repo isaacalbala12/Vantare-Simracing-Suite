@@ -1,0 +1,12 @@
+# Clases de LMU y si gastan energía virtual. La leen el núcleo (energy.go) y los
+# overlays (native/domain/src/energy.rs): es la única lista.
+HYPER si
+HYPERCAR si
+LMH si
+LMDH si
+GT3 si
+LMGT3 si
+LMP2 no
+LMP3 no
+GTE no
+LMGTE no

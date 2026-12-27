@@ -30,7 +30,7 @@ const { id, payload } = preview.result.value;
 if (typeof id !== "string" || typeof payload !== "string")
   throw new Error("Invalid Rust preview");
 const value = { id, payload };
-it("accepts both Rust-owned methods and the closed preview serialized by Rust", () => {
+it("accepts the Rust-owned method and the closed preview serialized by Rust", () => {
   expect(corpus.ui.every(isUiMessage)).toBe(true);
   expect(corpus.host.every(isHostMessage)).toBe(true);
   expect(isTriagePreview(value)).toBe(true);
@@ -95,13 +95,8 @@ it("rejects unregistered arguments and duplicate or unknown selected items", () 
       consent: true,
     },
     { method: "triage.prepare", selection: { items: ["url"] }, consent: true },
-    { method: "triage.send", previewId: "A".repeat(64), consent: true },
-    {
-      method: "triage.send",
-      previewId: "a".repeat(64),
-      consent: true,
-      payload: "PRIVATE",
-    },
+    // El registro ya no se envía por su cuenta.
+    { method: "triage.send", previewId: "a".repeat(64), consent: true },
   ])
     expect(isUiMessage({ kind: "request", id: 1, request })).toBe(false);
 });
@@ -129,57 +124,6 @@ it("requires tester rights, connection and consent in the mock", () => {
     }),
   ).toMatchObject({ kind: "failure", error: { kind: "rejected" } });
 });
-it("consumes a prepared mock id once and keeps the contribution visible on a later refresh", () => {
-  const host = createMockHost("testing-tester-reports");
-  const prepared = host({
-    kind: "request",
-    id: 1,
-    request: {
-      method: "triage.prepare",
-      selection: { items: [] },
-      consent: true,
-    },
-  });
-  if (
-    prepared?.kind !== "response" ||
-    prepared.result.method !== "triage.prepare"
-  )
-    throw new Error("No preview");
-  expect(isHostMessage(prepared)).toBe(true);
-  const send = {
-    kind: "request",
-    id: 2,
-    request: {
-      method: "triage.send",
-      previewId: prepared.result.value.id,
-      consent: true,
-    },
-  };
-  const sent = host(send);
-  expect(sent).toMatchObject({
-    kind: "response",
-    result: {
-      method: "triage.send",
-      value: { reports: [{ title: "[contenido retirado por privacidad]" }] },
-    },
-  });
-  expect(host({ ...send, id: 3 })).toMatchObject({
-    kind: "failure",
-    error: { kind: "rejected" },
-  });
-  const refreshed = host({
-    kind: "request",
-    id: 4,
-    request: { method: "testing.refresh" },
-  });
-  expect(refreshed).toMatchObject({
-    kind: "response",
-    result: {
-      value: { reports: [{ title: "[contenido retirado por privacidad]" }] },
-    },
-  });
-});
-
 it("rejects repeated consent items in a core preview", () => {
   const source = corpus.host[0];
   if (source.kind !== "response" || source.result.method !== "triage.prepare")

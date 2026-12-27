@@ -4,7 +4,7 @@
       "id": 1,
       "kind": "response",
       "result": {
-        "max": 256,
+        "max": 600,
         "method": "analysis.catalog",
         "recordings": [
           {
@@ -224,6 +224,13 @@
     {
       "error": {
         "kind": "analysisLocked"
+      },
+      "id": 1,
+      "kind": "failure"
+    },
+    {
+      "error": {
+        "kind": "analysisClosing"
       },
       "id": 1,
       "kind": "failure"

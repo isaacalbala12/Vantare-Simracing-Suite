@@ -67,7 +67,22 @@ filter = 'package(vantare-engineer) & binary(recovery)'
 threads-required = 'num-test-threads'
 priority = 100
 
+# Mide milisegundos por foto con un tope (solo en release): no compite con nadie.
+[[profile.default.overrides]]
+filter = 'package(vantare-compositor) & test(coste_por_foto)'
+threads-required = 'num-test-threads'
+
 # Los tests más largos (>15 s) arrancan primero para no quedar solos al final.
 [[profile.default.overrides]]
 filter = 'test(/^solver::parity_tests::go_/) | test(golden_corpora_reach_every_widget) | test(mutated_and_truncated_real_frames_never_panic) | test(/^strategy::state_tests::isa1544_/)'
 priority = 50
+
+# Las matrices del instalador copian instalaciones enteras: dos a la vez bastan
+# para no ahogar un disco mecánico (#3049).
+[test-groups]
+instalador-matrices = { max-threads = 2 }
+
+[[profile.default.overrides]]
+filter = 'package(vantare-installer) & test(/^every_state_/)'
+test-group = 'instalador-matrices'
+priority = 60

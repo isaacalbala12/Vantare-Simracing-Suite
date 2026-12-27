@@ -5,7 +5,8 @@ import type { HostError } from "../../../contract/generated/contract";
 import { coreKey, offline, useHost } from "../../app/Host";
 import { HostFailure } from "../../bridge/client";
 import { useVisibleNow } from "../../ui/useVisibleNow";
-export function useCalendar() {
+/** `period`: cada cuánto se mueve su reloj. */
+export function useCalendar(period = 1000) {
   const { client } = useHost();
   const { data: core = offline } = useQuery({
     queryKey: coreKey,
@@ -19,7 +20,7 @@ export function useCalendar() {
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [failure, setFailure] = useState<HostError["kind"]>();
-  const now = useVisibleNow(1000, allowed);
+  const now = useVisibleNow(period, allowed);
   const generation = useRef(0),
     pending = useRef(false),
     access = useRef(allowed),

@@ -29,8 +29,10 @@ export type StrategyAction =
       : never)
   | Cancel;
 // How often the screen asks the host for the end of a calculation. The host
-// only moves a calculation on when asked, and never pushes the result.
+// only moves a calculation on when asked, and never pushes the result. Most
+// take under a tenth of a second: it asks soon at first and then settles.
 export const calculationPollMs = 250;
+const firstPollMs = 20;
 // Read errors in a row the screen puts up with while it asks; then it stops
 // and lets the person retry or cancel.
 export const calculationPollFailures = 3;
@@ -82,6 +84,14 @@ export function fileActions(view: StrategyView, unconfirmed = false) {
   } as const;
 }
 
+// The calculation the host is doing (a plan or a comparison), or null.
+function working(view: StrategyView) {
+  if (view.plan.state === "calculating") return view.plan.computeId;
+  return view.comparison?.state === "calculating"
+    ? view.comparison.computeId
+    : null;
+}
+
 export function useStrategy(client: StrategyClient) {
   const [view, setView] = useState<StrategyView>();
   const [error, setError] = useState<HostError>();
@@ -125,8 +135,9 @@ export function useStrategy(client: StrategyClient) {
 
   // While the host calculates, ask for the view until it says otherwise. An
   // answer is used only if nothing else replaced the view meanwhile.
-  const calculating = view?.plan.state === "calculating";
-  const computeId = view?.plan.computeId;
+  // a comparison is calculated the same way, apart from the plan
+  const calculating = !!view && working(view) !== null;
+  const computeId = view ? working(view) : null;
   // a failure to read belongs to the calculation it happened in
   useEffect(() => {
     if (!calculating) setPollFailed(false);
@@ -136,11 +147,13 @@ export function useStrategy(client: StrategyClient) {
     if (!calculating || computeId == null || pollFailed) return;
     const token = session.current;
     let failures = 0;
+    let pause = firstPollMs;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
     async function poll() {
       const asked = current.current;
-      if (!running.current) {
+      // cancelled or finished, and the screen not yet redrawn: nothing to ask
+      if (!running.current && asked && working(asked) !== null) {
         const read = await send(client, { method: "strategy.view" });
         if (stopped || session.current !== token) return;
         if (current.current === asked) {
@@ -155,8 +168,7 @@ export function useStrategy(client: StrategyClient) {
             const fresh = read.value;
             if (
               fresh.revision !== asked?.revision ||
-              fresh.plan.state !== "calculating" ||
-              fresh.plan.computeId !== asked.plan.computeId
+              working(fresh) !== working(asked)
             ) {
               current.current = fresh;
               setView(fresh);
@@ -164,7 +176,9 @@ export function useStrategy(client: StrategyClient) {
           }
         }
       }
-      timer = setTimeout(poll, calculationPollMs);
+      // after an error, the usual pace: the retries must outlast a hiccup
+      timer = setTimeout(poll, failures ? calculationPollMs : pause);
+      pause = Math.min(pause * 2, calculationPollMs);
     }
     timer = setTimeout(poll, 0);
     return () => {
@@ -203,6 +217,18 @@ export function useStrategy(client: StrategyClient) {
         result = await send(client, request);
       }
     }
+    // Tras un conflicto, la vista mostrada trae la revisión del archivo y el
+    // host puede seguir en la suya. Descartar va contra lo que hay de verdad.
+    if (
+      action.method === "strategy.discard" &&
+      "error" in result &&
+      result.error.kind === "strategyConflict" &&
+      session.current === token
+    )
+      result = await send(client, {
+        ...action,
+        revision: result.error.current.revision,
+      });
     if (session.current !== token) return;
     running.current = undefined;
     setPending(false);

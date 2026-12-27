@@ -1,0 +1,51 @@
+{
+  "modelo": "relativo/1",
+  "campos": {
+    "en_garaje": "bool",
+    "esperando": "bool",
+    "pausa": "bool",
+    "pausa_texto": "texto",
+    "titulo": "texto",
+    "contexto": "texto",
+    "aviso_visible": "bool",
+    "aviso": { "enum": ["ninguno", "fcy", "amarilla", "boxes"] },
+    "aviso_texto": "texto",
+    "aviso_derecha": "texto",
+    "puntos": {
+      "lista": {
+        "id": "texto",
+        "x": "numero",
+        "clase": { "enum": ["hyper", "lmp", "gt", "otra", "ninguna"] },
+        "jugador": "bool"
+      }
+    },
+    "filas": {
+      "lista": {
+        "id": "texto",
+        "posicion": "texto",
+        "dorsal": "texto",
+        "piloto": "texto",
+        "detalle": "texto",
+        "vueltas": "texto",
+        "vueltas_tipo": { "enum": ["ninguna", "abajo", "arriba"] },
+        "rating": { "enum": ["ninguno", "platino", "oro", "plata", "bronce"] },
+        "rating_texto": "texto",
+        "seguridad": "texto",
+        "tendencia": "texto",
+        "tendencia_tipo": { "enum": ["ninguna", "buena", "mala"] },
+        "gap": "texto",
+        "gap_tono": { "enum": ["normal", "propio", "congelado"] },
+        "clase": { "enum": ["hyper", "lmp", "gt", "otra", "ninguna"] },
+        "resalte": { "enum": ["ninguno", "jugador", "trafico", "gana", "pierde", "boxes"] },
+        "boxes": "bool",
+        "box": "texto"
+      }
+    },
+    "pie_visible": "bool",
+    "pie": { "enum": ["ninguno", "espera", "trafico", "boxes", "sesion", "leyenda"] },
+    "pie_trafico": "texto",
+    "pie_salida": "texto",
+    "pie_perdida": "texto",
+    "pie_sesion": "texto"
+  }
+}

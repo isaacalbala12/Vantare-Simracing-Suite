@@ -199,6 +199,7 @@ describe("the reason of a partial or infeasible result", () => {
     "fineGridNoFallback",
     "constraintsUnsatisfiable",
     "noFeasiblePlan",
+    "chosenStopCount",
   ];
   it("is a closed set", () => {
     expect([...strategyReasons]).toEqual(closed);
@@ -217,7 +218,11 @@ describe("the reason of a partial or infeasible result", () => {
     // each certificate allows only its own reasons
     const allowed: Record<string, string[]> = {
       none: ["searchBudgetExhausted", "fineGridNoFallback"],
-      not_proven: ["searchBudgetExhausted", "fineGridNoFallback"],
+      not_proven: [
+        "searchBudgetExhausted",
+        "fineGridNoFallback",
+        "chosenStopCount",
+      ],
       no_solution: ["constraintsUnsatisfiable", "noFeasiblePlan"],
     };
     for (const certificate of [null, "not_proven", "no_solution"]) {

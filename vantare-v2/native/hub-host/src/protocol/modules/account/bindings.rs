@@ -18,6 +18,14 @@ pub(crate) fn typescript() -> String {
     declare::<EmailView>(&mut text);
     declare::<CopyLinkView>(&mut text);
     declare::<PurchaseView>(&mut text);
+    declare::<CloudStatus>(&mut text);
+    declare::<Deletion>(&mut text);
+    declare::<CloudPlanKind>(&mut text);
+    declare::<BillingInterval>(&mut text);
+    declare::<CloudPlan>(&mut text);
+    declare::<CloudAccount>(&mut text);
+    declare::<CloudView>(&mut text);
+    declare::<ConfirmEmail>(&mut text);
     declare::<AccountView>(&mut text);
     declare::<PortalPage>(&mut text);
     constants!(
@@ -36,7 +44,11 @@ pub(crate) fn typescript() -> String {
             "modules":[ModuleKind::Studio,ModuleKind::Launcher,ModuleKind::Calendar,ModuleKind::Strategy,ModuleKind::Engineer],
             "statuses":[ModuleStatus::Included,ModuleStatus::Unverified,ModuleStatus::Soon],
             "products":[Product::ProMonthly,Product::ProAnnual,Product::Founders],
-            "licenseStatuses":[LicenseStatus::Active,LicenseStatus::Expiring,LicenseStatus::Grace]
+            "licenseStatuses":[LicenseStatus::Active,LicenseStatus::Expiring,LicenseStatus::Grace],
+            "cloudStatuses":[CloudStatus::Unknown,CloudStatus::Loading,CloudStatus::Ready,CloudStatus::NotOffered,CloudStatus::Failed,CloudStatus::Incomplete],
+            "deletions":[Deletion::Idle,Deletion::Working,Deletion::Deleted,Deletion::Incomplete,Deletion::Unconfirmed,Deletion::CheckoutPending,Deletion::Protected,Deletion::Mismatch,Deletion::RateLimited,Deletion::Forbidden,Deletion::Failed],
+            "cloudPlans":[CloudPlanKind::Free,CloudPlanKind::Tester,CloudPlanKind::Pro,CloudPlanKind::ProPlus,CloudPlanKind::Founders],
+            "intervals":[BillingInterval::Month,BillingInterval::Year]
         })
     );
     text
@@ -84,6 +96,8 @@ pub(crate) fn sample() -> AccountView {
         },
         portal: false,
         channel: "nightly".into(),
+        cloud: CloudView::default(),
+        device_reset_at_ms: None,
     }
 }
 /// Tester verificado con fecha firmada: el corpus también cubre `license` no nulo.
@@ -98,6 +112,26 @@ fn licensed_sample() -> AccountView {
         status: LicenseStatus::Active,
         until_ms: Some(1_796_896_800_000),
     });
+    value.cloud = CloudView {
+        status: CloudStatus::Ready,
+        account: Some(CloudAccount {
+            email: "qa@example.invalid".into(),
+            name: Some("Piloto QA".into()),
+            google: true,
+            discord: false,
+            password: true,
+            plan: CloudPlan {
+                kind: CloudPlanKind::Pro,
+                interval: Some(BillingInterval::Month),
+                paid_until_ms: Some(1_796_896_800_000),
+                renews: true,
+                amount_cents: Some(599),
+                currency: Some("eur".into()),
+            },
+        }),
+        deletion: Deletion::Idle,
+    };
+    value.device_reset_at_ms = Some(1_796_896_800_000);
     value
 }
 pub(crate) fn corpus() -> serde_json::Value {
@@ -159,6 +193,12 @@ pub(crate) fn corpus() -> serde_json::Value {
         Reply::AccountChoose {
             value: value.clone(),
         },
+        Reply::AccountRefresh {
+            value: licensed_sample(),
+        },
+        Reply::AccountDelete {
+            value: value.clone(),
+        },
     ];
     let mut host: Vec<HostToUi> = replies.into_iter().map(sample_response).collect();
     host.push(HostToUi::Event {
@@ -197,6 +237,13 @@ fn request_samples() -> Vec<Request> {
         Request::AccountRetry {},
         Request::AccountBack {},
         Request::AccountChoose {},
+        Request::AccountRefresh {},
+        Request::AccountDelete {
+            confirm_email: ConfirmEmail("qa@example.invalid".into()),
+        },
+        Request::AccountPortal {
+            page: PortalPage::Billing,
+        },
         Request::AccountEmail {
             action: EmailIntent::Begin {
                 mode: EmailMode::SignInCode,

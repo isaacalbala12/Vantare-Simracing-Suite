@@ -987,3 +987,100 @@ export async function withdrawCreatorDiscount(
     throw Error("creator_revocation_unconfirmed");
   }
 }
+
+// Borrado de la cuenta propia: también en producción, pero solo puede leer o
+// revocar una suscripción concreta. Mismo contrato que polarAdminRequest, que
+// se queda limitado a sandbox.
+export async function polarSubscriptionRequest(
+  method: "GET" | "POST" | "DELETE",
+  path: string,
+  _body: unknown,
+  environment: BillingEnvironment,
+  deps: PolarClientDeps = {},
+): Promise<Record<string, unknown>> {
+  if (method === "POST" || !/^\/subscriptions\/[A-Za-z0-9_-]+$/.test(path)) {
+    throw new PolarClientError(
+      "polar_subscription_only",
+      "Only one subscription can be read or revoked",
+      500,
+    );
+  }
+  return await polarRequest(
+    `${apiBase(environment, deps)}${path}`,
+    {
+      method,
+      headers: {
+        Authorization: `Bearer ${requireToken(deps)}`,
+        Accept: "application/json",
+      },
+      redirect: "error",
+    },
+    { ...deps, maxRateLimitRetries: 0 },
+    async (response) => {
+      // 403 al revocar: ya estaba revocada (dos peticiones a la vez o una
+      // respuesta perdida). Se comprueba leyéndola.
+      if (method === "DELETE" && response.status === 403) {
+        return await polarSubscriptionRequest(
+          "GET",
+          path,
+          undefined,
+          environment,
+          deps,
+        );
+      }
+      if (!response.ok) {
+        throw new PolarClientError(
+          "polar_subscription_failed",
+          "Subscription request failed",
+          502,
+          { polar_status: response.status },
+        );
+      }
+      const value: unknown = await response.json();
+      if (!isRecord(value)) {
+        throw new PolarClientError(
+          "polar_invalid_response",
+          "Invalid response",
+          502,
+        );
+      }
+      // Una compra que nunca llegó a pagarse tampoco volverá a cobrar.
+      return value.status === "incomplete_expired"
+        ? { ...value, status: "canceled" }
+        : value;
+    },
+  );
+}
+
+/** Estado de una compra abierta; null si Polar ya no la conoce. */
+export async function readPolarCheckoutStatus(
+  id: string,
+  environment: BillingEnvironment,
+  deps: PolarClientDeps = {},
+): Promise<string | null> {
+  return await polarRequest(
+    `${apiBase(environment, deps)}/checkouts/${encodeURIComponent(id)}`,
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${requireToken(deps)}`,
+        Accept: "application/json",
+      },
+      redirect: "error",
+    },
+    deps,
+    async (response) => {
+      if (response.status === 404) return null;
+      const value: unknown = response.ok ? await response.json() : null;
+      if (!isRecord(value) || typeof value.status !== "string") {
+        throw new PolarClientError(
+          "polar_checkout_status_failed",
+          "Checkout status could not be read",
+          502,
+          { polar_status: response.status },
+        );
+      }
+      return value.status;
+    },
+  );
+}

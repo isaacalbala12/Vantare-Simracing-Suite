@@ -1,0 +1,136 @@
+package ipc
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"reflect"
+	"strconv"
+	"time"
+
+	"vantare/core/internal/jsonx"
+)
+
+// unitVariant marca la variante elegida de un enum sin datos.
+var unitVariant = &struct{}{}
+
+func protocol(reason string) error { return fmt.Errorf("protocolo: %s", reason) }
+
+type VersionError struct{ Got uint32 }
+
+func (e VersionError) Error() string { return fmt.Sprintf("versión %d no admitida", e.Got) }
+
+type WireDuration struct {
+	Secs  uint64 `json:"secs" required:"true"`
+	Nanos uint32 `json:"nanos" required:"true"`
+}
+
+func durationToWire(d time.Duration) WireDuration {
+	return WireDuration{uint64(d / time.Second), uint32(d % time.Second)}
+}
+func (d WireDuration) duration() (time.Duration, error) {
+	const max = uint64(1<<63 - 1)
+	n := uint64(d.Nanos)
+	if d.Secs > (max-n)/uint64(time.Second) {
+		return 0, protocol("duración fuera de rango")
+	}
+	return time.Duration(d.Secs*uint64(time.Second) + n), nil
+}
+
+// Vec es un Vec de Rust: vacío se escribe [], nunca null.
+type Vec[T any] []T
+
+func (v Vec[T]) MarshalJSON() ([]byte, error) { return jsonx.Marshal(orEmpty([]T(v))) }
+
+func objectMembers(data []byte) (map[string]json.RawMessage, error) {
+	d := json.NewDecoder(bytes.NewReader(data))
+	token, err := d.Token()
+	if err != nil {
+		return nil, err
+	}
+	if token != json.Delim('{') {
+		return nil, protocol("se esperaba un objeto")
+	}
+	out := make(map[string]json.RawMessage)
+	for d.More() {
+		key, err := d.Token()
+		if err != nil {
+			return nil, err
+		}
+		name := key.(string)
+		if _, ok := out[name]; ok {
+			return nil, fmt.Errorf("campo repetido %q", name)
+		}
+		var raw json.RawMessage
+		if err = d.Decode(&raw); err != nil {
+			return nil, err
+		}
+		out[name] = raw
+	}
+	if _, err = d.Token(); err != nil {
+		return nil, err
+	}
+	if _, err = d.Token(); err != io.EOF {
+		return nil, protocol("datos después del objeto")
+	}
+	return out, nil
+}
+
+func marshalTagged(v tagged) ([]byte, error) {
+	value := reflect.ValueOf(v)
+	tag := value.Field(0).String()
+	if tag == "" && value.Type() == reflect.TypeFor[AccessState]() {
+		tag = AccessStateNoCredential
+	}
+	fields, ok := v.variantFields()[tag]
+	if !ok {
+		return nil, protocol("variante desconocida")
+	}
+	tagName := jsonx.Name(value.Type().Field(0))
+	body := strconv.AppendQuote([]byte{'{'}, tagName)
+	body = append(body, ':')
+	body = strconv.AppendQuote(body, tag)
+	for _, name := range fields {
+		field, _ := value.Type().FieldByName(name)
+		data, err := jsonx.Marshal(value.FieldByIndex(field.Index).Interface())
+		if err != nil {
+			return nil, err
+		}
+		body = append(body, ',')
+		body = strconv.AppendQuote(body, jsonx.Name(field))
+		body = append(body, ':')
+		body = append(body, data...)
+	}
+	return append(body, '}'), nil
+}
+
+func marshalExternal(v any) ([]byte, error) {
+	value := reflect.ValueOf(v)
+	index := -1
+	for i := range value.NumField() {
+		if value.Field(i).IsNil() {
+			continue
+		}
+		if index >= 0 {
+			return nil, protocol("más de una variante")
+		}
+		index = i
+	}
+	if index < 0 {
+		return nil, protocol("falta la variante")
+	}
+	payload := value.Field(index).Elem()
+	tag := jsonx.Name(value.Type().Field(index))
+	if payload.Type() == reflect.TypeFor[struct{}]() {
+		return strconv.AppendQuote(nil, tag), nil
+	}
+	data, err := jsonx.Marshal(payload.Interface())
+	if err != nil {
+		return nil, err
+	}
+	head := strconv.AppendQuote([]byte{'{'}, tag)
+	return append(append(append(head, ':'), data...), '}'), nil
+}
+
+func pointer[T any](v T) *T { return &v }

@@ -86,12 +86,18 @@ impl Preferences {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Cadence {
     last: Option<Instant>,
     identity: Option<(u64, crate::SourceState)>,
 }
 impl Cadence {
+    /// Ya se había entregado algo de esta misma fuente y estado.
+    #[must_use]
+    pub fn follows(&self, identity: (u64, crate::SourceState)) -> bool {
+        self.identity == Some(identity)
+    }
+
     pub fn due(&mut self, hz: u16, identity: (u64, crate::SourceState), now: Instant) -> bool {
         let due = hz == 0
             || self.identity != Some(identity)

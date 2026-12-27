@@ -8,21 +8,21 @@ export function ShellLayout({
   sidebar,
   rail,
   toasts,
+  collapsed = false,
   children,
 }: {
   header: ReactNode;
   sidebar: ReactNode;
   rail: ReactNode;
   toasts?: ReactNode;
+  collapsed?: boolean;
   children: ReactNode;
 }) {
+  // El contenido va primero: con el teclado se llega a él sin pasar por el menú.
   return (
     <SectionChromeProvider>
-      <div className="v-shell">
-        {sidebar}
+      <div className="v-shell" data-collapsed={collapsed || undefined}>
         <div className="v-shell-column">
-          <div className="v-shell-wash" aria-hidden="true" />
-          {header}
           <div className="v-shell-body">
             <div className="v-content-column">
               <main className="v-shell-main" tabIndex={-1}>
@@ -33,6 +33,8 @@ export function ShellLayout({
             <SectionRailVisibility>{rail}</SectionRailVisibility>
           </div>
         </div>
+        {sidebar}
+        {header}
       </div>
     </SectionChromeProvider>
   );
@@ -58,8 +60,4 @@ export function InfoList({
       ))}
     </dl>
   );
-}
-
-export function CardGrid({ children }: { children: ReactNode }) {
-  return <div className="v-card-grid">{children}</div>;
 }

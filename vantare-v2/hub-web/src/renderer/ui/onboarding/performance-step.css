@@ -155,7 +155,7 @@
 }
 .v-ob-performance-art h2 {
   margin: 0;
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: calc(60 * var(--ob-unit));
   font-weight: 600;
   line-height: 0.9;

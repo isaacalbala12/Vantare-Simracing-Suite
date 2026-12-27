@@ -20,7 +20,7 @@ export const onboardingScenes: Record<string, VisualScene> = Object.fromEntries(
             .getByRole("button", { name: "Configuración inicial", exact: true })
             .click();
         }
-        await page.getByRole("heading", { name: /LO QUE NECESITAS/ }).waitFor();
+        await page.getByRole("heading", { name: /Lo que necesitas/ }).waitFor();
         if (step >= 1)
           await page
             .getByRole("button", { name: "Empezar", exact: true })

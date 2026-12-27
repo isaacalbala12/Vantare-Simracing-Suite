@@ -19,3 +19,9 @@ No se configuraron dispatch, workflow, credenciales, ruleset, despliegue ni prod
 ## Secuencia futura de entrega
 
 En un entorno desechable, aplicar primero las dos migraciones y comprobar sus ACL y lectura; después publicar la Edge v2 y el Hub que emite v2 como un corte coordinado. La Edge rechaza binarios Hub antiguos que aún envíen v1. No promover este corte a testers o master hasta que Isaac decida la compatibilidad de esos binarios. Para revertir antes del primer informe v2, volver al Hub/Edge anteriores y ejecutar los `.down.sql` en orden inverso. Con informes v2 o enlaces de agente, los rollbacks rechazan la operación para conservar datos; la recuperación exige una migración de datos revisada, no borrar filas.
+
+## Informe y registro en un solo envío (2026-12-27, #3049)
+
+La variante triage admite un objeto opcional `report` con `app_version`, `os_family`, `os_version`, `module` y `kind` (`bug` o `idea`). El informe con registro usa ese sobre; sin registro sigue la variante diagnóstico, ahora con `kind` opcional. No hay variante nueva: los tres formatos anteriores se siguen aceptando, así que los clientes instalados no se rompen. Un cliente nuevo contra un servidor sin `20261227020000_informe_con_registro.sql` recibe un rechazo; el servidor va primero.
+
+Como el registro cambia en cada recogida, el UUID y la clave salen de su paquete, que se guarda hasta tener recibo: el reintento es idéntico. El texto libre del tester sigue sin salir del PC.

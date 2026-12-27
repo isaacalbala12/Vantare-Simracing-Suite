@@ -10,12 +10,10 @@ import {
 import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import fixture from "../fixtures/launcher-apps.json";
-import launcher from "../fixtures/launcher-base.json";
 import type { CatalogView } from "../src/contract/generated/contract";
 import { appText as text } from "../src/renderer/i18n/launcher-apps";
 import { TooltipProvider } from "../src/renderer/ui/Layers";
 import { ApplicationCatalog } from "../src/renderer/ui/launcher/Applications";
-import { LauncherApplicationsRail } from "../src/renderer/ui/launcher/ApplicationsRail";
 
 afterEach(cleanup);
 function Catalog({ value }: { value: CatalogView }) {
@@ -117,7 +115,8 @@ it.each([false, true])(
         hourCycle: "h23",
       }),
     );
-    expect(screen.queryByText(text.scanWarnings(2))).toBeNull();
+    // Los avisos de la búsqueda se dicen aquí: ya no hay columna derecha.
+    expect(screen.getByRole("status").textContent).toBe(text.scanWarnings(2));
   },
 );
 it("shows unknown without inventing a completed date", () => {
@@ -134,14 +133,23 @@ it.each([
   { completedAtMs: 0, warningCount: 1 },
   { completedAtMs: 0, warningCount: 2 },
 ])(
-  "shows only the generic warning count provided to the rail: %s",
+  "shows only the generic warning count provided to the catalog: %s",
   (lastScan) => {
     render(
       <CSPProvider disableStyleElements>
         <TooltipProvider>
-          <LauncherApplicationsRail
-            view={structuredClone(launcher)}
-            lastScan={lastScan}
+          <ApplicationCatalog
+            value={{ ...structuredClone(fixture), lastScan: lastScan ?? null }}
+            query=""
+            onQuery={vi.fn()}
+            pending={false}
+            onReload={vi.fn()}
+            onScan={vi.fn()}
+            onEdit={vi.fn()}
+            onFavorite={vi.fn()}
+            onRemove={vi.fn()}
+            onRetry={vi.fn()}
+            onDiscard={vi.fn()}
           />
         </TooltipProvider>
       </CSPProvider>,

@@ -101,7 +101,7 @@ export async function checkOnboarding(
   await page.keyboard.down("Enter");
   await page.keyboard.down("Enter");
   await page
-    .getByRole("heading", { name: "A TU GUSTO.", exact: true })
+    .getByRole("heading", { name: "A tu gusto.", exact: true })
     .waitFor();
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
   const consent = page.getByRole("button", { name: "Terminar", exact: true });

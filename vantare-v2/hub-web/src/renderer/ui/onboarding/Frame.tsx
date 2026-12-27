@@ -10,7 +10,6 @@ import { Icon } from "../../assets/icons/Icon";
 import { onboardingText as t } from "../../i18n/onboarding";
 import { Button } from "../Button";
 import { Skeleton } from "../Data";
-import { TrackedCaps } from "../TrackedCaps";
 import { Helmet } from "./Helmet";
 import "./onboarding.css";
 export type OnboardingStep = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
@@ -79,7 +78,7 @@ function Assistant({
       <div className={`v-ob-bubble ${writing ? "v-ob-bubble--writing" : ""}`}>
         <div className="v-ob-assistant-label">
           <span aria-hidden="true" />
-          <TrackedCaps>{t.assistant}</TrackedCaps>
+          {t.assistant}
         </div>
         <p aria-live="polite">
           {chars.slice(0, reducedMotion ? chars.length : length).join("")}
@@ -208,12 +207,6 @@ export function OnboardingFrame(p: FrameProps) {
           <span className="v-ob-wordmark" role="img" aria-label={t.brand} />
         </div>
         <div className="v-ob-header-space" />
-        <div className="v-ob-duration">
-          <span>
-            <Icon name="clock" />
-          </span>
-          <TrackedCaps>{t.lessMinute}</TrackedCaps>
-        </div>
         <Button
           className={`v-ob-button v-ob-skip ${p.step >= 6 ? "v-ob-hidden" : ""}`}
           tabIndex={p.step >= 6 ? -1 : 0}

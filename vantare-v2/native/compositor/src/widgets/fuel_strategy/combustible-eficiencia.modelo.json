@@ -1,0 +1,29 @@
+{
+  "modelo": "combustible-eficiencia/1",
+  "campos": {
+    "en_garaje": "bool",
+    "pausa": "bool",
+    "pausa_texto": "texto",
+    "hay_estado": "bool",
+    "estado": "texto",
+    "nivel": "texto",
+    "media": "texto",
+    "minimo": "texto",
+    "maximo": "texto",
+    "paradas": "texto",
+    "vueltas": "texto",
+    "necesario": "texto",
+    "meta": "texto",
+    "hay_historial": "bool",
+    "dos_columnas": "bool",
+    "historial": {
+      "lista": {
+        "id": "texto",
+        "x": "numero", "segunda": "bool",
+        "y": "numero",
+        "vuelta": "texto",
+        "consumo": "texto"
+      }
+    }
+  }
+}

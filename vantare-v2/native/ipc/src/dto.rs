@@ -404,6 +404,128 @@ struct PoseDto {
     yaw_rad: f64,
 }
 
+// Un nombre que esta versión no conoce se lee como el neutro: un motivo o un aviso
+// nuevos no dejan sin fotos a un overlay de hoy.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum VerdictDto {
+    Finish,
+    Stop,
+    #[default]
+    #[serde(other)]
+    None,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum StrategyReasonDto {
+    Fuel,
+    Energy,
+    NoWindow,
+    FuelOnly,
+    FewLaps,
+    Neutral,
+    Rain,
+    Confirming,
+    Leader,
+    Pits,
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ConfidenceDto {
+    Probable,
+    Sure,
+    #[default]
+    #[serde(other)]
+    Indicative,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum AlertDto {
+    Finish,
+    Short,
+    Soon,
+    Now,
+    #[default]
+    #[serde(other)]
+    None,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct LiveStrategyDto {
+    verdict: VerdictDto,
+    held: bool,
+    reason: StrategyReasonDto,
+    confidence: ConfidenceDto,
+    alert: AlertDto,
+    age_s: f64,
+    margin_laps: f64,
+    race_laps: u32,
+    first_stop_lap: u32,
+    last_stop_lap: u32,
+    stops: u32,
+    fuel_add_l: f64,
+    energy_add: f64,
+    saving_per_lap: f64,
+}
+
+/// Pares de variantes en los dos sentidos.
+macro_rules! same_variants {
+    ($($dto:ident = $domain:ident { $($variant:ident),+ })+) => {
+        $(impl From<$dto> for d::live_strategy::$domain {
+            fn from(value: $dto) -> Self {
+                match value { $($dto::$variant => Self::$variant),+ }
+            }
+        }
+        impl From<d::live_strategy::$domain> for $dto {
+            fn from(value: d::live_strategy::$domain) -> Self {
+                match value { $(d::live_strategy::$domain::$variant => Self::$variant),+ }
+            }
+        })+
+    };
+}
+same_variants! {
+    VerdictDto = Verdict { Finish, Stop, None }
+    StrategyReasonDto = Reason { Fuel, Energy, NoWindow, FuelOnly, FewLaps, Neutral, Rain, Confirming, Leader, Pits, Other }
+    ConfidenceDto = Confidence { Probable, Sure, Indicative }
+    AlertDto = Alert { Finish, Short, Soon, Now, None }
+}
+
+macro_rules! same_fields {
+    ($($from:ty => $to:ty),+) => {
+        $(impl From<$from> for $to {
+            fn from(s: $from) -> Self {
+                Self {
+                    verdict: s.verdict.into(),
+                    held: s.held,
+                    reason: s.reason.into(),
+                    confidence: s.confidence.into(),
+                    alert: s.alert.into(),
+                    age_s: s.age_s,
+                    margin_laps: s.margin_laps,
+                    race_laps: s.race_laps,
+                    first_stop_lap: s.first_stop_lap,
+                    last_stop_lap: s.last_stop_lap,
+                    stops: s.stops,
+                    fuel_add_l: s.fuel_add_l,
+                    energy_add: s.energy_add,
+                    saving_per_lap: s.saving_per_lap,
+                }
+            }
+        })+
+    };
+}
+same_fields!(
+    LiveStrategyDto => d::live_strategy::LiveStrategy,
+    d::live_strategy::LiveStrategy => LiveStrategyDto
+);
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct PlayerDto {
     car: u32,
@@ -511,6 +633,41 @@ struct PlayerDto {
     damage_suspension: QualityDto<f64>,
     #[serde(default, skip_serializing_if = "unrequested_tyres")]
     damage_tyre_wear: [QualityDto<f64>; 4],
+    #[serde(
+        default = "QualityDto::unavailable",
+        skip_serializing_if = "QualityDto::absent"
+    )]
+    damage_suspension_wheels: QualityDto<[f64; 4]>,
+    #[serde(
+        default = "QualityDto::unavailable",
+        skip_serializing_if = "QualityDto::absent"
+    )]
+    damage_zones: QualityDto<[u8; 8]>,
+    #[serde(
+        default = "QualityDto::unavailable",
+        skip_serializing_if = "QualityDto::absent"
+    )]
+    damage_part_detached: QualityDto<bool>,
+    #[serde(
+        default = "QualityDto::unavailable",
+        skip_serializing_if = "QualityDto::absent"
+    )]
+    damage_wheels_detached: QualityDto<[bool; 4]>,
+    #[serde(
+        default = "QualityDto::unavailable",
+        skip_serializing_if = "QualityDto::absent"
+    )]
+    damage_repair_s: QualityDto<f64>,
+    #[serde(
+        default = "QualityDto::unavailable",
+        skip_serializing_if = "QualityDto::absent"
+    )]
+    damage_vehicle_file: QualityDto<String>,
+    #[serde(
+        default = "QualityDto::unavailable",
+        skip_serializing_if = "QualityDto::absent"
+    )]
+    live_strategy: QualityDto<LiveStrategyDto>,
 }
 
 // --- dominio → DTO ---------------------------------------------------------
@@ -812,6 +969,15 @@ macro_rules! signal_fields {
                     damage_body: q(&p.damage.body, copied),
                     damage_suspension: q(&p.damage.suspension, copied),
                     damage_tyre_wear: p.damage.tyre_wear.map(|v| q(&v, copied)),
+                    damage_suspension_wheels: q(&p.damage.suspension_wheels, copied),
+                    damage_zones: q(&p.damage.zones, copied),
+                    damage_part_detached: q(&p.damage.part_detached, copied),
+                    damage_wheels_detached: q(&p.damage.wheels_detached, copied),
+                    damage_repair_s: q(&p.damage.repair_s, copied),
+                    damage_vehicle_file: q(&p.damage.vehicle_file, |f| f.as_str().to_owned()),
+                },
+                LiveStrategy => {
+                    live_strategy: q(&p.live_strategy, |s| (*s).into()),
                 },
             }
         }
@@ -974,6 +1140,16 @@ fn uq<T: Clone, U>(quality: &QualityDto<T>, f: impl FnOnce(T) -> U) -> d::Qualit
     }
 }
 
+/// Un nombre que no lo es llega como si no estuviera.
+fn vehicle_file(q: &QualityDto<String>) -> d::Quality<d::VehicleFile> {
+    match uq(q, |nombre| d::VehicleFile::new(&nombre)) {
+        d::Quality::Reliable(Some(f)) => d::Quality::Reliable(f),
+        d::Quality::Estimated(Some(f)) => d::Quality::Estimated(f),
+        d::Quality::Stale(Some(f)) => d::Quality::Stale(f),
+        _ => d::Quality::Unavailable,
+    }
+}
+
 fn uflag(f: &FlagDto) -> d::Flag {
     let kind = match &f.kind {
         FlagKindDto::Green => d::FlagKind::Green,
@@ -1132,6 +1308,7 @@ fn uplayer(p: &PlayerDto) -> d::Player {
         delta_optimal_s: uq(&p.delta_optimal_s, id),
         delta_leader_s: uq(&p.delta_leader_s, id),
         lap_invalid: uq(&p.lap_invalid, id),
+        live_strategy: uq(&p.live_strategy, Into::into),
         delta_best_s: uq(&p.delta_best_s, id),
         pit_limiter_active: uq(&p.pit_limiter_active, id),
         pit_stop_stopped: uq(&p.pit_stop_stopped, id),
@@ -1141,6 +1318,12 @@ fn uplayer(p: &PlayerDto) -> d::Player {
             body: uq(&p.damage_body, id),
             suspension: uq(&p.damage_suspension, id),
             tyre_wear: std::array::from_fn(|i| uq(&p.damage_tyre_wear[i], id)),
+            suspension_wheels: uq(&p.damage_suspension_wheels, id),
+            zones: uq(&p.damage_zones, id),
+            part_detached: uq(&p.damage_part_detached, id),
+            wheels_detached: uq(&p.damage_wheels_detached, id),
+            repair_s: uq(&p.damage_repair_s, id),
+            vehicle_file: vehicle_file(&p.damage_vehicle_file),
         },
     }
 }

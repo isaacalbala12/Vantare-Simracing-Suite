@@ -37,7 +37,7 @@ export function PalettePicker({
     >
       {options.map((option) => (
         <Radio.Root
-          className="v-palette-card"
+          className="v-palette-card v-choice-key"
           key={option.value}
           value={option.value}
           aria-label={option.label}

@@ -8,9 +8,9 @@ export const calendarLaunchText = {
   onlyOpen: "Funciona solo mientras el Hub está abierto.",
   ask: "Este perfil puede necesitar tu decisión: abre Launcher para responder. Si no respondes, esa petición caduca a los 2 min.",
   armed: (profile: string, time: string) =>
-    `${profile} · lanzamiento programado a las ${time}`,
+    `${profile}: lanzamiento programado a las ${time}`,
   automatic: (profile: string) =>
-    `${profile} · lanzamiento automático ${calendarLaunchLeadMs / 60000} min antes de tus salidas con aviso`,
+    `${profile}: lanzamiento automático ${calendarLaunchLeadMs / 60000} min antes de tus salidas con aviso`,
   cancelOnce: "Cancelar lanzamiento puntual",
   cancelAutomatic: "Cancelar lanzamiento automático",
   alertsUnavailable:

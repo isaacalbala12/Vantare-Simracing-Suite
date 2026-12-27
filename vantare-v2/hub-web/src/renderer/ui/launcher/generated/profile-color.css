@@ -1,0 +1,19 @@
+/* El primer color de cada icono (generated/apps.css); la prueba los compara. */
+[data-tint="lmu"] {
+  --app-color: #2f6ad8;
+}
+[data-tint="crewchief"] {
+  --app-color: #e9852a;
+}
+[data-tint="simhub"] {
+  --app-color: #8a4ce0;
+}
+[data-tint="spotify"] {
+  --app-color: #22c35d;
+}
+[data-tint="discord"] {
+  --app-color: #6873f5;
+}
+[data-tint="custom:vantare"] {
+  --app-color: #e3434e;
+}

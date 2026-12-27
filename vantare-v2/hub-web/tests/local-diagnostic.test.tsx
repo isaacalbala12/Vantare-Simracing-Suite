@@ -10,7 +10,15 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import type { Reply } from "../src/contract/generated/contract";
 import { reportBinaryNames } from "../src/contract/generated/report_local";
 import { reportDigest } from "../src/contract/report-digest";
@@ -23,6 +31,10 @@ import { ReportsProvider } from "../src/renderer/screens/testing/ReportsState";
 import { ToastProvider } from "../src/renderer/ui/Layers";
 
 const caches: QueryClient[] = [];
+// Sin esto, el primer montaje paga la carga en frío dentro del 1 s de waitFor.
+beforeAll(async () => {
+  await import("../src/mock/host");
+});
 beforeEach(() => {
   vi.stubGlobal("crypto", webcrypto);
   vi.stubGlobal("matchMedia", () => ({

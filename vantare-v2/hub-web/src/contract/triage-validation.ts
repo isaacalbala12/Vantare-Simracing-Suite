@@ -8,11 +8,6 @@ import { exact, oneOf, record } from "./validation-common";
 
 export function isTriageRequest(value: unknown): boolean {
   if (!record(value) || typeof value.consent !== "boolean") return false;
-  if (value.method === "triage.send")
-    return (
-      exact(value, ["method", "previewId", "consent"]) &&
-      isReportPreviewId(value.previewId)
-    );
   return (
     value.method === "triage.prepare" &&
     exact(value, ["method", "selection", "consent"]) &&
@@ -29,9 +24,15 @@ export function isTriagePreview(value: unknown): boolean {
     record(value) &&
     exact(value, ["id", "payload"]) &&
     isReportPreviewId(value.id) &&
-    typeof value.payload === "string" &&
-    new TextEncoder().encode(value.payload).length <= triagePreviewLimit &&
-    isTriagePayload(value.payload)
+    isTriageLog(value.payload)
+  );
+}
+/** El registro tal como sale: solo o dentro de un informe. */
+export function isTriageLog(value: unknown): boolean {
+  return (
+    typeof value === "string" &&
+    new TextEncoder().encode(value).length <= triagePreviewLimit &&
+    isTriagePayload(value)
   );
 }
 function array(
@@ -233,7 +234,7 @@ function attachment(value: unknown) {
     return false;
   }
 }
-export function isTriagePayload(payload: string) {
+function isTriagePayload(payload: string) {
   try {
     const value: unknown = JSON.parse(payload);
     return (

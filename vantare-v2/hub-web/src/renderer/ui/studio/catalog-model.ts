@@ -39,6 +39,11 @@ export function catalogGroups(
   ] as const;
 }
 
+/** `fuel-strategy` se ve gratis en parte; qué enseña lo decide el overlay. */
+export function partlyPaid(plan: StudioView["plan"], kind: string) {
+  return kind === "fuel-strategy" && plan !== "pro" && plan !== "founders";
+}
+
 export function catalogBlock(
   view: StudioView,
   widget: WidgetInfo,

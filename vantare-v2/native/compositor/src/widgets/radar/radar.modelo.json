@@ -1,0 +1,15 @@
+{ "modelo": "radar/1",
+  "campos": {
+    "en_garaje": "bool",
+    "pausa": "bool",
+    "pausa_texto": "texto",
+    "con_aviso": "bool",
+    "aviso": {"lista": {"id": "texto", "texto": "texto"}},
+    "disponible": "bool",
+    "luz_izquierda": "bool",
+    "luz_derecha": "bool",
+    "coches": {"lista": {"id": "texto", "x": "numero", "y": "numero", "clase": {"enum": ["hyper", "lmp", "gt", "otra"]}, "cerca": "bool"}},
+    "con_frase": "bool",
+    "frase": "texto",
+    "al_lado": "bool"
+  } }

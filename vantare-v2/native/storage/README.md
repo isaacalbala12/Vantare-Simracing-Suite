@@ -52,6 +52,25 @@ de extensiones. Las dependencias transitivas Arrow/TLS son propias del binding;
 el proceso desactiva autoinstall/autoload, acceso externo y usa dos threads,
 256 MB de límite DuckDB (no equivale a RSS máximo del proceso).
 
+### Grupos de 2048 filas
+
+Unas dos veces por hora DuckDB hace un punto de control. Con sus grupos de serie
+(122 880 filas) reescribía todos los bloques: el parón y el archivo crecían con la
+grabación, y el Core mata al helper a los 15 s de silencio. Todo lo que abre para
+escribir (`--create`, `--resume` y sin modo) usa ahora grupos de 2048.
+
+- DuckDB **no guarda ese tamaño en el archivo** y solo lo admite en `ATTACH`: hay
+  que pedirlo en cada apertura. `open_writer` abre una base vacía en memoria,
+  limita `allowed_paths` a la grabación y sus tres nombres de WAL, cierra el acceso
+  externo y solo entonces la engancha. El motor no deja reabrir ese acceso.
+- Hilos, memoria, extensiones, versión del formato y carpeta de temporales
+  (`<ruta>.tmp`) son los mismos que con la apertura directa.
+- `--read-only` y la inspección previa siguen abriendo directamente en lectura.
+- **Continuar una grabación anterior a este cambio:** el grupo grande que ya tenía
+  se queda como está, sin convertir, y lo nuevo va en grupos de 2048.
+- **Un programa anterior** abre, lee y continúa una grabación con grupos pequeños.
+  Si la continúa, puede juntarlos y vuelve el parón largo; los datos no cambian.
+
 Una conexión y un bucle secuencial poseen SQL. DB nueva por grabación, versión
 `vantare.series-db.v2`, tablas `series_meta`, `series_chunks`,
 `session_summaries` y `lap_times`. Abre también v1 sin migrarla ni crear
@@ -84,6 +103,11 @@ Protocolo local UTF-8, array JSON por línea, entrada acotada a 32 KiB+128:
   para el último), seal, gap, muestras, ventana observada y `SignalSummary`
   (min/media/max y los cuatro contadores de calidad) de velocidad/pedales.
   No es duración de vuelta ni ritmo Go. No retiene muestras al resumir.
+- Solo en modo read-only: `["older-laps", before_index, limit]` devuelve
+  `["older-laps", "series-summary.v1", resúmenes]`: las `limit` últimas vueltas
+  (1 a 1300) que empiezan antes de ese bloque, con la misma forma y en orden,
+  leídas de `lap_summary`. Solo si `summaries` ya dio por buena esa tabla en la
+  misma conexión; si no, `["unsupported","laps"]` y el Hub las rehace con `page`.
 - Solo en modo read-only: `["plot-page", after_index, limit]` devuelve
   `["plot-page", "series-plot.v1", chunks]`, sobre la misma consulta paginada
   y codec validado. Cada chunk lleva index/offset/gap, época/sesión/coche/vuelta y muestras con

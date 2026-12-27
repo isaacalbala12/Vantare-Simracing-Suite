@@ -141,7 +141,11 @@ pub(super) fn plan_is_valid(plan: &StrategyAcceptedPlan) -> bool {
         // the renderer takes only these two for a plan that has a timeline
         Some(StrategyCertificate::NotProven) => matches!(
             result.reason,
-            Some(StrategyReason::SearchBudgetExhausted | StrategyReason::FineGridNoFallback)
+            Some(
+                StrategyReason::SearchBudgetExhausted
+                    | StrategyReason::FineGridNoFallback
+                    | StrategyReason::ChosenStopCount
+            )
         ),
         _ => false,
     };

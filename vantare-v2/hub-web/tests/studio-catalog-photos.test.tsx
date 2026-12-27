@@ -189,20 +189,31 @@ it("requests only allowed visible cards plus one, sequentially in DOM reading or
   expect(kinds()).toEqual([cards[0].kind, cards[2].kind, cards[3].kind]);
   await waitFor(() => expect(document.querySelectorAll("img")).toHaveLength(3));
 });
-it("releases photos outside visible+1 and never requests an evicted photo twice per opening", async () => {
+it("keeps every photo already made, in this opening and the next, without asking again", async () => {
   cards = cards.slice(0, 4);
-  mount();
+  const ui = mount();
   await visible(0);
   await count(2);
   await waitFor(() => expect(document.querySelectorAll("img")).toHaveLength(2));
   await visible(2);
   await count(4);
-  await waitFor(() => expect(document.querySelectorAll("img")).toHaveLength(2));
-  expect(
-    document.querySelector(`[data-kind="${cards[0].kind}"] img`),
-  ).toBeNull();
+  await waitFor(() => expect(document.querySelectorAll("img")).toHaveLength(4));
   await visible(0);
   expect(kinds()).toHaveLength(4);
+  ui.rerender(<Harness open={false} />);
+  expect(document.querySelectorAll("img")).toHaveLength(0);
+  ui.rerender(<Harness />);
+  expect(document.querySelectorAll("img")).toHaveLength(4);
+  await visible(0);
+  expect(kinds()).toHaveLength(4);
+  // Losing access drops them, even with the catalog closed.
+  ui.rerender(<Harness open={false} />);
+  for (const live of [true, false])
+    await act(async () => {
+      cache.setQueryData(coreKey, { ...core, live });
+      await new Promise((done) => setTimeout(done));
+    });
+  ui.rerender(<Harness />);
   expect(document.querySelectorAll("img")).toHaveLength(0);
 });
 it.each([
@@ -299,7 +310,7 @@ it("filters release hidden photos and preserve the attempted set", async () => {
   await visible(0);
   expect(kinds()).toHaveLength(4);
 });
-it("discards an in-flight card that left the bounded set", async () => {
+it("keeps the photo in flight of a card that scrolled away", async () => {
   const pending = deferred();
   host.client.request.mockReturnValueOnce(pending.promise);
   mount();
@@ -311,7 +322,7 @@ it("discards an in-flight card that left the bounded set", async () => {
   await count(3);
   expect(
     document.querySelector(`[data-kind="${cards[0].kind}"] img`),
-  ).toBeNull();
+  ).not.toBeNull();
 });
 it("decodes transparent PNGs, never announces or moves focus, and only sends preview.render", async () => {
   mount();

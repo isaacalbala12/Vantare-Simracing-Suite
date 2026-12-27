@@ -27,5 +27,5 @@ it("applies the size ceiling in Electron and restores the requested zoom when en
   paintWindow(window, theme, 125); // Stable size must not create a zoom/resize loop.
   size = [1920, 1080];
   paintWindow(window, theme, 125);
-  expect(setZoomFactor.mock.calls).toEqual([[1.25], [1], [1.25]]);
+  expect(setZoomFactor.mock.calls).toEqual([[1.5], [1], [1.5]]);
 });

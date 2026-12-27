@@ -1,6 +1,6 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([string]$Root,[string]$LegacyPackage,[string]$TestVerifier,[string]$BootProbe,[string]$ReadProbe,[string]$WriteEngine,[string]$RootLauncher,[string]$HubExecutable,[switch]$Record,
+param([string]$Root,[string]$LegacyPackage,[string]$TestVerifier,[string]$BootProbe,[string]$ReadProbe,[string]$WriteEngine,[switch]$Record,
       [ValidateSet('clean','nsis975','nsis975-incomplete974','rc-options','pending','boot','retained','retained-no-marker')]
       [string[]]$Cases=@('clean','nsis975','nsis975-incomplete974','rc-options','pending','boot','retained','retained-no-marker'),
       [ValidateSet('Probe','Install','Update','Repair','Check','Apply','Confirm','Timeout','Rollback','Uninstall','Cleanup')]
@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'matrix/guard.ps1')
 $qaMatrixRoot=Assert-MatrixRoot $Root
 if (Test-Path -LiteralPath $qaMatrixRoot) { throw 'MATRIX_NEEDS_FRESH_ROOT' }
-if (-not $LegacyPackage -or -not $TestVerifier -or -not $BootProbe -or -not $WriteEngine -or -not $RootLauncher -or -not $HubExecutable) { throw 'MATRIX_FIXTURES_REQUIRED' }
+if (-not $LegacyPackage -or -not $TestVerifier -or -not $BootProbe -or -not $WriteEngine) { throw 'MATRIX_FIXTURES_REQUIRED' }
 $script:Packaging=$PSScriptRoot
 $qaImportCallerRoot=$Root
 . (Join-Path $PSScriptRoot 'matrix/support.ps1')
@@ -126,7 +126,10 @@ try {
             $old=$expected.PSObject.Properties[$name]
             if($null -eq $old){throw "MATRIX_OUTCOME_CHANGED $name (logs: $caseRoot)"}
             # Rust refuses rollback without boot-pending; the retired script returned success as a no-op.
-            $expectedExit=if($operation -ceq 'Rollback' -and $case -in @('rc-options','pending')){1}else{$old.Value.exit}
+            # #3049: an equal or newer Setup always gets in over a pending boot (it was exit 4).
+            $expectedExit=if($operation -ceq 'Rollback' -and $case -in @('rc-options','pending')){1}
+                elseif($operation -in @('Install','Repair') -and $case -ceq 'boot'){0}
+                else{$old.Value.exit}
             if ($expectedExit -ne $row.exit -or $old.Value.existing_data_files -ne $row.existing_data_files) { throw "MATRIX_OUTCOME_CHANGED $name (logs: $caseRoot)" }
             if($operation -ceq 'Rollback' -and $case -in @('rc-options','pending')){
                 $beforeState=(Get-Content -LiteralPath (Join-Path $caseRoot 'before-state.json') -Raw|ConvertFrom-Json).sha256
@@ -151,17 +154,6 @@ try {
             "PASS $name exit=$exitCode existing-data=$($row.existing_data_files)"
         }
     }
-    $savedLaunchTemp=$env:TEMP;$savedLaunchTmp=$env:TMP;$savedLaunchLocal=$env:LOCALAPPDATA
-    try{
-        $env:TEMP=$qaMatrixRoot;$env:TMP=$qaMatrixRoot;$env:LOCALAPPDATA=Join-Path $qaMatrixRoot 'LocalAppData'
-        $launcher=Invoke-NativeProcess -Executable "$env:WINDIR/System32/WindowsPowerShell/v1.0/powershell.exe" -Arguments @(
-            '-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $PSScriptRoot 'matrix/launcher-tests.ps1'),
-            '-Root',(Join-Path $qaMatrixRoot 'launcher'),'-TestVerifier',$TestVerifier,
-            '-BootProbe',$BootProbe,'-WriteEngine',$WriteEngine,'-RootLauncher',$RootLauncher,'-HubExecutable',$HubExecutable
-        ) -TimeoutMilliseconds 180000 -LogPath (Join-Path $qaMatrixRoot 'launcher.log')
-    }finally{$env:TEMP=$savedLaunchTemp;$env:TMP=$savedLaunchTmp;$env:LOCALAPPDATA=$savedLaunchLocal}
-    if($launcher.ExitCode -ne 0){throw ('MATRIX_LAUNCHER_FAILED: '+$launcher.Stderr)}
-    $launcher.Stdout
     if($WriteEngine){
         $savedBoundaryTemp=$env:TEMP;$savedBoundaryTmp=$env:TMP;$savedBoundaryLocal=$env:LOCALAPPDATA
         try{

@@ -45,7 +45,7 @@ impl Access {
                 current,
                 state,
                 catalog,
-            } => *current && state.permits_access() && catalog.allows_widget(name),
+            } => *current && state.permits_access() && catalog.allows_full_widget(name),
         }
     }
 }

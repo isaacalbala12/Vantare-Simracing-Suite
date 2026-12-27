@@ -213,6 +213,12 @@ export function create(context: MockContext): MockHandler {
     sceneName === "studio-bloqueado"
   ) {
     view.plan = "free";
+    // Fuel y stint ya se abre gratis: el bloqueado de la escena es el radar.
+    view.instances = view.instances.map((w) =>
+      w.id === "widget-4"
+        ? { ...w, kind: "radar", settings: widgetDefault("radar") }
+        : w,
+    );
     view.catalog = view.catalog.map((w) => ({
       ...w,
       allowed: studioFreeKinds.some((kind) => kind === w.kind),

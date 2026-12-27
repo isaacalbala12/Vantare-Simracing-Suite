@@ -22,7 +22,6 @@ export async function checkStudioCanvas(
     await page
       .getByRole("button", { name: /^(Studio|Overlays Studio)$/ })
       .click();
-    await page.keyboard.press("Control+b");
     assert.equal(await page.locator(".v-sidebar--collapsed").count(), 0);
     await until(
       async () => (await page.locator(".v-focus-row-name small").count()) > 0,
@@ -88,9 +87,6 @@ export async function checkStudioCanvas(
         true,
         "Layout local fits without truncation",
       );
-      const caption = await page
-        .locator(".v-focus-layout-name small")
-        .boundingBox();
       const titleBox = await title.boundingBox();
       const collapse = await page
         .getByRole("button", { name: t.collapseList, exact: true })
@@ -98,16 +94,13 @@ export async function checkStudioCanvas(
       const info = await page
         .getByRole("button", { name: studioText.localHelp, exact: true })
         .boundingBox();
-      assert.ok(caption && titleBox && collapse && info);
+      assert.ok(titleBox && collapse && info);
       assert.ok(
         titleBox.y >=
           Math.max(collapse.y + collapse.height, info.y + info.height) - 1,
         "name has its own full-width row",
       );
-      assert.ok(
-        collapse.x > caption.x && info.x > collapse.x,
-        "controls follow LAYOUT",
-      );
+      assert.ok(info.x > collapse.x, "info follows the collapse control");
       assert.equal(await page.getByText(t.note, { exact: true }).count(), 0);
       if (scene === "studio-canvas") {
         await title.evaluate((node) => {
@@ -224,6 +217,23 @@ export async function checkStudioCanvas(
       );
       await page.getByRole("status").filter({ hasText: t.saved }).waitFor();
       const handle = page.locator('[data-canvas-handle="4"]');
+      // Seis flechas seguidas, seis movimientos: ninguna se pierde por el camino.
+      for (let step = 1; step <= 6; step++) {
+        await page.keyboard.press("ArrowRight");
+        await until(
+          async () => (await count()) === 2 + step,
+          5000,
+          `arrow ${step} is not lost`,
+        );
+        await until(
+          async () => (await move.getAttribute("aria-disabled")) !== "true",
+          5000,
+          "gesture settled",
+        );
+      }
+      await page.evaluate(() =>
+        (Reflect.get(window, "canvasRequests") as unknown[]).splice(2),
+      );
       await handle.focus();
       await page.keyboard.press("ArrowRight");
       await until(
@@ -316,7 +326,7 @@ export async function checkStudioCanvas(
             assert.ok(
               Math.round((plane.width / 1920) * 10000) / 100 >=
                 (sidebar === "closed" ? (width === 1440 ? 60.42 : 52.08) : 40),
-              "fit stays legible",
+              `fit stays legible ${width} ${sidebar} ${(plane.width / 19.2).toFixed(2)} vw=${viewport.width}x${viewport.height}`,
             );
             assert.ok(
               Math.abs(

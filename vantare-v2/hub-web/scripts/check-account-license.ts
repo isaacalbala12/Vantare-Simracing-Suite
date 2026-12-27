@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "playwright-core";
 import { accessText } from "../src/renderer/i18n/access.es.ts";
 import {
-  foundersCopy,
-  accountText as text,
+  accountText,
+  cuentaText as text,
 } from "../src/renderer/i18n/account.es.ts";
+import AxeBuilder from "./axe.ts";
 
 /**
  * Account/license QA scenes of the simulated Hub (mock/modules/account-license.ts):
@@ -32,51 +32,59 @@ export async function checkAccountLicense(
     await page.locator(".v-sidebar").waitFor();
     await page.locator(".v-sidebar-account, .v-account-link").first().click();
     await page
-      .getByRole("heading", { name: "Isaac Albalá", exact: true })
+      .getByRole("heading", { name: "Marco Vidal", exact: true })
       .waitFor();
     await page.evaluate(() => document.fonts.ready);
   };
-  // The menu follows the `core` event: Calendar is hidden while blocked,
-  // locked while unverified and open only for a verified tester.
+  // El menú sigue al evento `core`: Calendario está siempre, pero solo se abre
+  // con el acceso de tester comprobado; si no, dice por qué.
   const calendar = async (
-    expected: "hidden" | "locked" | "open",
+    expected: "closed" | "open",
     scheme: string,
     name: string,
   ) => {
-    const item = page.locator('.v-sidebar [data-nav="calendar"]');
-    const actual =
-      (await item.count()) === 0
-        ? "hidden"
-        : (await item.getAttribute("aria-disabled")) === "true"
-          ? "locked"
-          : "open";
-    assert.equal(actual, expected, `calendar menu ${scheme}/${name}`);
+    await page.locator('.v-sidebar [data-nav="calendar"]').click();
+    const reason = page.getByRole("heading", { name: /^Calendario está/ });
+    if (expected === "closed") await reason.waitFor();
+    else
+      await page
+        .locator(".v-calendar, .v-calendar-page, [role=tab]")
+        .first()
+        .waitFor();
+    assert.equal(
+      await reason.count(),
+      expected === "closed" ? 1 : 0,
+      `calendar menu ${scheme}/${name}`,
+    );
+    await page.locator('.v-sidebar [data-nav="account"]').click();
+    await page
+      .getByRole("heading", { name: "Marco Vidal", exact: true })
+      .waitFor();
   };
-  const pill = (name: string) =>
-    page
-      .getByRole("region", { name: "Isaac Albalá" })
-      .locator(".v-account-pill")
-      .getByText(name, { exact: true });
+  const shows = (value: string) =>
+    page.getByText(value, { exact: true }).first().waitFor();
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
   for (const scheme of ["dark", "light"]) {
     await open(scheme, "cuenta-transicion");
-    await pill(text.unverified).waitFor();
-    await calendar("locked", scheme, "sin-verificar");
+    await shows(text.unverified);
+    await calendar("closed", scheme, "sin-verificar");
     await state(scheme, "1-sin-verificar");
-    await page.getByRole("button", { name: text.check, exact: true }).click();
-    await pill(text.testerAccess).waitFor();
+    await button(text.check).click();
+    await shows(text.testerPlan);
     await calendar("open", scheme, "verificado");
     await state(scheme, "2-verificado");
-    await page.getByRole("button", { name: text.logout, exact: true }).click();
+    await button(accountText.logout).click();
     await page
       .getByRole("button", { name: accessText.email, exact: true })
       .waitFor();
     await state(scheme, "3-sesion-cerrada");
     await open(scheme, "cuenta-bloqueada-caducada");
-    await pill("La credencial ha caducado; comprueba el acceso.").waitFor();
-    await calendar("hidden", scheme, "bloqueada");
+    await shows("Hace falta volver a comprobar tu plan.");
+    await calendar("closed", scheme, "bloqueada");
     await state(scheme, "4-bloqueada");
-    await page.getByRole("button", { name: text.check, exact: true }).click();
-    await pill(text.active).waitFor();
+    await button(text.check).click();
+    await button(text.card).waitFor();
     // B3: the tester's date and warnings; a tester never sees a purchase.
     for (const [scene, warning] of [
       ["cuenta-tester", null],
@@ -84,15 +92,13 @@ export async function checkAccountLicense(
       ["cuenta-tester-gracia", "Estás en carrera"],
     ] as const) {
       await open(scheme, scene);
-      await pill(text.testerAccess).waitFor();
-      await page.getByText(text.validUntil, { exact: true }).waitFor();
-      for (const name of [text.monthly, text.annual, foundersCopy.ES.button])
-        assert.equal(
-          await page.getByRole("button", { name, exact: true }).count(),
-          0,
-          `purchase for a tester ${scheme}/${scene}`,
-        );
       if (warning) await page.getByText(warning).waitFor();
+      else await shows(text.testerPlan);
+      assert.equal(
+        await page.getByRole("radio").count(),
+        0,
+        `purchase for a tester ${scheme}/${scene}`,
+      );
       await state(scheme, `5-${scene}`);
     }
   }

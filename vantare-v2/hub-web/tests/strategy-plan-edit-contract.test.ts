@@ -126,7 +126,7 @@ it("rejects an inconsistent edit", () => {
   const error = sample("error");
   error.value.plan.edit = sample("edited").value.plan.edit;
   expect(isReply(error)).toBe(false);
-  // 17 stints at most
+  // 17 tramos at most
   const many = sample("edited");
   many.value.plan.edit.stints = Array.from({ length: 18 }, (_, index) => ({
     fromLap: index + 1,

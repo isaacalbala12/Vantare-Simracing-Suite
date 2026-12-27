@@ -27,17 +27,12 @@ export function KitArt({
   summary?: boolean;
 }) {
   const widgets = onboardingWidgets.filter(({ kind }) => kit.includes(kind));
-  const label = t.widgetsSummary(
-    widgets.length,
-    widgets.filter((widget) => !widget.free).length,
-  );
   return (
     <div className="v-ob-kit">
       <div className="v-ob-kit-head">
         <h2 className="v-ob-kit-title">
           {summary ? t.yourOverlay : t.yourWidgets}
         </h2>
-        <span className="v-ob-kit-total">{label.toUpperCase()}</span>
       </div>
       <div className="v-ob-kit-screen">
         {widgets.map(({ kind, label }) => {

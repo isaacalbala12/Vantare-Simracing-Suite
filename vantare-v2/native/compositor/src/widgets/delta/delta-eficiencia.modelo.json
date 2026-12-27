@@ -1,0 +1,14 @@
+{
+  "modelo": "delta-eficiencia/1",
+  "campos": {
+    "en_garaje": "bool", "pausa": "bool", "pausa_texto": "texto",
+    "nota": "bool", "nota_1": "texto", "nota_2": "texto",
+    "estado": "texto", "numero": "texto", "flecha": "texto",
+    "tono": { "enum": ["neutro", "gana", "pierde"] },
+    "cruce": "bool", "cruce_tono": { "enum": ["neutro", "gana", "pierde"] },
+    "aviso_mejor": "bool", "aviso_ultima": "bool", "mejor": "texto", "ultima": "texto",
+    "pastilla_x": "numero",
+    "fondo_ancho": "numero",
+    "barra_x": "numero", "barra_ancho": "numero"
+  }
+}

@@ -79,3 +79,17 @@ export function strategyClearStopServices(act: Act, plan: StrategyPlanView) {
     ? undefined
     : act({ method: "strategy.clearStopServices", computeId: plan.computeId });
 }
+
+export function strategyCompare(act: Act, plan: StrategyPlanView) {
+  return plan.computeId === null
+    ? undefined
+    : act({ method: "strategy.compare", computeId: plan.computeId });
+}
+
+export function strategyUseComparison(
+  act: Act,
+  computeId: number,
+  stops: number,
+) {
+  return act({ method: "strategy.useComparison", computeId, stops });
+}

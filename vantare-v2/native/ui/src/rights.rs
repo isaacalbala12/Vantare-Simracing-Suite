@@ -11,7 +11,7 @@ pub(crate) fn allowed(kind: Kind, policy: &Policy) -> bool {
 fn allowed_at(kind: Kind, policy: &Policy, now_ms: u64) -> bool {
     policy.current_at(now_ms)
         && policy.state.permits_access()
-        && policy.catalog.allows_widget(kind.name())
+        && policy.catalog.allows_full_widget(kind.name())
 }
 pub(crate) fn denied(kind: Kind, cx: &App) -> bool {
     // Workshop/paridad no instalan este global: son previsualizaciones locales.
@@ -138,7 +138,7 @@ mod tests {
         ] {
             let actual: BTreeSet<_> = Kind::ALL
                 .iter()
-                .filter(|kind| catalog.allows_widget(kind.name()))
+                .filter(|kind| catalog.allows_full_widget(kind.name()))
                 .map(|kind| kind.name())
                 .collect();
             assert_eq!(actual, expected.into_iter().collect(), "{catalog:?}");

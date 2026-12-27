@@ -1,10 +1,11 @@
 import { useSyncExternalStore } from "react";
-import { windowZoomLimit } from "../../window-zoom";
+import { autoScale, windowZoomLimit } from "../../window-zoom";
 import { viewportSize } from "../bridge/viewport";
 
 export const currentZoomLimit = () => {
   const { width, height } = viewportSize();
-  return windowZoomLimit(width, height);
+  // En lo que elige la persona: la parte automática ya va descontada.
+  return windowZoomLimit(width, height) / autoScale(width, height);
 };
 function subscribe(refresh: () => void) {
   window.addEventListener("resize", refresh);

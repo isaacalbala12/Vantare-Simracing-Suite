@@ -183,7 +183,10 @@ function isScreenshots(value: unknown): boolean {
     )
   );
 }
-export function isReportPreview(value: unknown): boolean {
+export function isReportPreview(
+  value: unknown,
+  isLog: (value: unknown) => boolean,
+): boolean {
   return (
     record(value) &&
     exact(value, [
@@ -195,7 +198,11 @@ export function isReportPreview(value: unknown): boolean {
       "channel",
       "retry",
       "screenshots",
+      "kind",
+      "log",
     ]) &&
+    ["", "bug", "idea"].some((kind) => kind === value.kind) &&
+    (value.log === null || isLog(value.log)) &&
     [
       value.id,
       value.digest,

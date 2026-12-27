@@ -7,6 +7,7 @@ import type {
 } from "../../../contract/generated/studio";
 import { studioWidgetOptions } from "../../../contract/generated/studio";
 import { studioText as studio } from "../../i18n/studio";
+import { studioCatalogText as catalog } from "../../i18n/studio-catalog";
 import { studioContentText as text } from "../../i18n/studio-content.es";
 import { useAppearance } from "../../screens/studio/appearance";
 import {
@@ -28,6 +29,7 @@ import {
 import { ContentNumber, Group } from "./ContentControls";
 import { SessionAlertFields } from "./SessionAlertFields";
 import "./studio-content.css";
+import { SlidingMark } from "../SlidingMark";
 
 type Model = ReturnType<typeof useAppearance>;
 const defaultNameMaxChars = 16; // GPUI sessions.rs uses this fallback for a missing limit.
@@ -48,6 +50,10 @@ export function ContentStep({ item }: { item: OverlayInstance }) {
         <AdditionalWidgetFields settings={settings} model={model} />
       </div>
     );
+  const paidModel = {
+    ...model,
+    disabled: model.disabled || model.paidLocked,
+  };
   const toggle = (
     label: string,
     checked: boolean,
@@ -118,12 +124,13 @@ export function ContentStep({ item }: { item: OverlayInstance }) {
       ) : settings.kind === "fuel-strategy" &&
         settings.designSystem === "eficiencia" ? (
         <Group title={studio.content}>
+          {model.paidLocked && <p>{catalog.freePart}</p>}
           <ContentNumber
             label={text.historyRows}
             value={settings.historyRows}
             min={studioWidgetOptions.fuel.historyMin}
             max={studioWidgetOptions.fuel.historyMax}
-            model={model}
+            model={paidModel}
             onCommit={(historyRows) =>
               void model.patch(
                 { kind: "fuel-strategy", historyRows },
@@ -131,14 +138,18 @@ export function ContentStep({ item }: { item: OverlayInstance }) {
               )
             }
           />
-          {toggle(
-            text.projection,
-            settings.showProjection,
-            (showProjection) => ({
-              kind: "fuel-strategy",
-              showProjection,
-            }),
-          )}
+          <Switch
+            label={text.projection}
+            checked={settings.showProjection}
+            disabled={paidModel.disabled}
+            pending={model.pending}
+            onCheckedChange={(showProjection) =>
+              void model.patch(
+                { kind: "fuel-strategy", showProjection },
+                text.projection,
+              )
+            }
+          />
         </Group>
       ) : (
         <Group title={text.empty}>
@@ -183,7 +194,7 @@ function TableContent({
         >
           <h3>{text.sessions}</h3>
           <Tabs.List
-            className="v-studio-content-sessions"
+            className="v-studio-content-sessions v-track"
             aria-label={text.sessions}
             activateOnFocus
           >
@@ -192,6 +203,7 @@ function TableContent({
                 {sessionNames[session]}
               </Tabs.Tab>
             ))}
+            <SlidingMark />
           </Tabs.List>
           {(Object.keys(sessionNames) as ColumnSession[]).map((session) => (
             <Tabs.Panel key={session} value={session}>
@@ -331,7 +343,7 @@ function ColumnSettings({
                 }
               />
               {requiredColumn(settings, entry.metricId) && (
-                <small>{text.required}</small>
+                <small className="v-sr-only">{text.required}</small>
               )}
             </div>
           ))}

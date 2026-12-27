@@ -11,7 +11,50 @@ use std::{
     fmt, fs,
     io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
+
+/// Lo que se espera a un archivo que otro (un antivirus, un borrado pendiente)
+/// tiene cogido un momento, antes de dar el fallo por bueno.
+const PATIENCE: Duration = Duration::from_millis(2500);
+
+/// Repite `op` mientras `passing` diga que su error puede pasar solo.
+pub(super) fn insist<T, E>(
+    passing: impl Fn(&E) -> bool,
+    mut op: impl FnMut() -> Result<T, E>,
+) -> Result<T, E> {
+    let deadline = Instant::now() + PATIENCE;
+    let mut pause = Duration::from_millis(25);
+    loop {
+        match op() {
+            Err(error) if passing(&error) && Instant::now() < deadline => {
+                std::thread::sleep(pause);
+                pause = (pause * 2).min(Duration::from_millis(200));
+            }
+            result => return result,
+        }
+    }
+}
+
+/// Un error de archivo con la ruta en la que ocurrió; conserva su clase.
+#[derive(Debug)]
+struct Located(PathBuf, io::Error);
+impl fmt::Display for Located {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.0.display(), self.1)
+    }
+}
+impl std::error::Error for Located {}
+
+/// `ERROR_ACCESS_DENIED`, `ERROR_SHARING_VIOLATION`, `ERROR_LOCK_VIOLATION` y
+/// `ERROR_DIR_NOT_EMPTY` (un borrado por terminar dentro) pueden pasar solos; cualquier otro error no se reintenta.
+pub(super) fn patient<T>(path: &Path, op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    insist(
+        |error: &io::Error| matches!(error.raw_os_error(), Some(5 | 32 | 33 | 145)),
+        op,
+    )
+    .map_err(|error| io::Error::new(error.kind(), Located(path.to_path_buf(), error)))
+}
 
 #[derive(Debug)]
 pub enum ReadError {
@@ -71,6 +114,23 @@ impl fmt::Display for ReadError {
     }
 }
 impl std::error::Error for ReadError {}
+/// `ERROR_SHARING_VIOLATION` y `ERROR_LOCK_VIOLATION`: otro tiene el archivo.
+pub(super) fn busy_io(error: &io::Error) -> bool {
+    let code = error.raw_os_error().or_else(|| {
+        let located = error.get_ref()?.downcast_ref::<Located>()?;
+        located.1.raw_os_error()
+    });
+    matches!(code, Some(32 | 33))
+}
+impl ReadError {
+    /// Otro tiene el archivo abierto (32, 33): no dice nada de su contenido,
+    /// así que no autoriza nada irreversible. Un acceso denegado que persiste
+    /// no cuenta: con el arranque pendiente el Setup no deja reparar, y
+    /// tratarlo como ocupado dejaría la instalación sin salida.
+    pub fn is_busy(&self) -> bool {
+        matches!(self, Self::Io(error) if busy_io(error))
+    }
+}
 impl From<io::Error> for ReadError {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
@@ -183,9 +243,14 @@ impl Manifest {
     ) -> Result<Self, ReadError> {
         let directory = root.join("generations").join(&reference.generation);
         let manifest = Self::authenticated(&directory, reference, expected)?;
-        reject_links(&directory.join("data"))
-            .map_err(|_| ReadError::Invalid("Ruta de datos no válida"))?;
-        require(directory.join("data").is_dir(), Rejection::Binding)?;
+        let data = directory.join("data");
+        reject_links(&data).map_err(|_| ReadError::Invalid("Ruta de datos no válida"))?;
+        let is_folder = match patient(&data, || fs::metadata(&data)) {
+            Ok(metadata) => metadata.is_dir(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+            Err(error) => return Err(error.into()),
+        };
+        require(is_folder, Rejection::Binding)?;
         Ok(manifest)
     }
     pub(super) fn authenticated(
@@ -201,6 +266,28 @@ impl Manifest {
         )?;
         require(manifest.channel == expected, Rejection::Manifest)?;
         Ok(manifest)
+    }
+    /// Los ejecutables sin los que Vantare no abre siguen en su sitio: un
+    /// antivirus se los lleva sin avisar.
+    pub(super) fn essentials(&self, directory: &Path) -> Result<(), ReadError> {
+        const NAMES: [&str; 6] = [
+            "bin/vantare.exe",
+            "bin/vantare-core.exe",
+            "bin/vantare-services.exe",
+            "bin/vantare-hub.exe",
+            "bin/vantare-motor.exe",
+            "hub-ui/vantare-hub-ui.exe",
+        ];
+        for file in &self.files {
+            if NAMES
+                .iter()
+                .any(|name| file.path.eq_ignore_ascii_case(name))
+            {
+                let target = directory.join(&file.path);
+                patient(&target, || fs::metadata(&target))?;
+            }
+        }
+        Ok(())
     }
     pub(super) fn installed(&self, directory: &Path, verify_files: bool) -> Result<(), ReadError> {
         let members: HashSet<_> = self
@@ -227,7 +314,8 @@ impl Manifest {
             for file in &self.files {
                 let target = directory.join(&file.path);
                 require(
-                    fs::metadata(&target)?.len() == file.size && hash_file(&target)? == file.sha256,
+                    patient(&target, || fs::metadata(&target))?.len() == file.size
+                        && hash_file(&target)? == file.sha256,
                     "Integridad incorrecta",
                 )?;
                 if Path::new(&file.path)
@@ -240,8 +328,9 @@ impl Manifest {
                         .file_name()
                         .and_then(|name| name.to_str())
                         .ok_or(ReadError::Invalid("Nombre inválido"))?;
+                    let sidecar = directory.join(format!("{}.sha256", file.path));
                     require(
-                        fs::read_to_string(directory.join(format!("{}.sha256", file.path)))?
+                        patient(&sidecar, || fs::read_to_string(&sidecar))?
                             == format!("{}  {name}\n", file.sha256),
                         "Sidecar incorrecto",
                     )?;
@@ -306,6 +395,11 @@ pub struct Installation {
     pub data_path: PathBuf,
     pub previous_warning: Option<&'static str>,
     pub previous_manifest: Option<Manifest>,
+    /// Por qué no hay `previous_manifest` habiendo una referencia anterior.
+    pub previous_error: Option<ReadError>,
+    /// Por qué no hay `manifest` en una lectura tolerante.
+    pub active_error: Option<ReadError>,
+    recorded_version: Option<String>,
     pub(super) original_state: Option<Value>,
     pub(super) retained: Option<Retained>,
 }
@@ -338,10 +432,16 @@ fn require(valid: bool, reason: impl Into<ReadError>) -> Result<(), ReadError> {
 }
 fn bytes(path: &Path) -> Result<Vec<u8>, ReadError> {
     reject_links(path).map_err(|_| ReadError::Invalid("Ruta de instalación no válida"))?;
-    let file = fs::File::open(path)?;
-    require(file.metadata()?.is_file(), "Se requiere un archivo regular")?;
-    let mut raw = Vec::new();
-    file.take(65537).read_to_end(&mut raw)?;
+    let read = patient(path, || {
+        let file = fs::File::open(path)?;
+        if !file.metadata()?.is_file() {
+            return Ok(None);
+        }
+        let mut raw = Vec::new();
+        file.take(65537).read_to_end(&mut raw)?;
+        Ok(Some(raw))
+    })?;
+    let raw = read.ok_or(ReadError::Invalid("Se requiere un archivo regular"))?;
     require(raw.len() <= 65536, "Documento demasiado grande")?;
     Ok(raw)
 }
@@ -384,13 +484,15 @@ pub(super) fn read_state(root: &Path) -> Result<Option<StateDocument>, ReadError
 
 pub fn hash_file(path: &Path) -> Result<String, ReadError> {
     reject_links(path).map_err(|_| ReadError::Invalid("Ruta de instalación no válida"))?;
-    let mut hash = Sha256::new();
-    io::copy(&mut fs::File::open(path)?, &mut hash)?;
-    Ok(format!("{:x}", hash.finalize()))
+    Ok(patient(path, || {
+        let mut hash = Sha256::new();
+        io::copy(&mut fs::File::open(path)?, &mut hash)?;
+        Ok(format!("{:x}", hash.finalize()))
+    })?)
 }
 
 pub(super) fn verify_pe(path: &Path) -> Result<(), ReadError> {
-    let mut file = fs::File::open(path)?;
+    let mut file = patient(path, || fs::File::open(path))?;
     let length = file.metadata()?.len();
     require(length >= 64, "Binario sin cabecera MZ")?;
     let mut header = [0; 64];
@@ -427,7 +529,7 @@ fn walk_leaving(
     let mut files = Vec::new();
     while let Some(directory) = pending.pop() {
         let top = directory == root;
-        for entry in fs::read_dir(directory)? {
+        for entry in patient(&directory, || fs::read_dir(&directory))? {
             let entry = entry?;
             let path = entry.path();
             if own.is_some_and(|name| top && entry.file_name().eq_ignore_ascii_case(name)) {
@@ -459,7 +561,9 @@ impl Installation {
     pub fn read(root: &Path) -> Result<Self, ReadError> {
         Self::read_inner(root, true)
     }
-    pub fn read_for_rollback(root: &Path) -> Result<Self, ReadError> {
+    /// Para volver atrás y para el Setup: una versión activa dañada no impide
+    /// leer el resto; su fallo queda en `active_error`.
+    pub fn read_tolerant(root: &Path) -> Result<Self, ReadError> {
         Self::read_inner(root, false)
     }
     fn read_inner(root: &Path, inspect_active: bool) -> Result<Self, ReadError> {
@@ -483,7 +587,14 @@ impl Installation {
             .join("generations")
             .join(&state.active.generation)
             .join("data");
-        view.manifest = Some(Manifest::bound(root, &state.active, &state.channel)?);
+        match Manifest::bound(root, &state.active, &state.channel) {
+            Ok(manifest) => view.manifest = Some(manifest),
+            Err(error) if inspect_active => return Err(error),
+            Err(error) => {
+                view.recorded_version = recorded_version(root, &state.active);
+                view.active_error = Some(error);
+            }
+        }
         view.previous_warning = document.warning;
         if let Some(previous) = &state.previous {
             if previous.generation == state.active.generation {
@@ -492,7 +603,7 @@ impl Installation {
                 let cached = Manifest::bound(root, previous, &state.channel);
                 match cached {
                     Ok(manifest) => view.previous_manifest = Some(manifest),
-                    Err(error) => view.previous_warning = Some(previous_failure(&error)),
+                    Err(error) => view.reject_previous(error),
                 }
             }
         }
@@ -503,6 +614,15 @@ impl Installation {
         }
         Ok(view)
     }
+    /// Lo que dice `install.json`, sin mirar más.
+    #[cfg(all(windows, feature = "write-engine"))]
+    pub(super) fn known(root: &Path, doc: &super::ledger::Doc) -> Self {
+        Self {
+            data_path: root.join(doc.data.as_deref().unwrap_or("generations")),
+            recorded_version: doc.active_version().map(String::from),
+            ..Self::default()
+        }
+    }
     /// Reuses decoded/bound manifests. A repair may inspect the active failure
     /// while retaining a verified previous; neither generation is re-read.
     pub fn verify(&mut self, root: &Path) -> Result<(), ReadError> {
@@ -512,24 +632,31 @@ impl Installation {
         let Some(state) = &self.state else {
             return Ok(());
         };
-        let active = self
-            .manifest
-            .as_ref()
-            .ok_or(ReadError::Invalid("Falta manifiesto activo"))?
-            .installed(
+        let active = match &self.manifest {
+            Some(manifest) => manifest.installed(
                 &root.join("generations").join(&state.active.generation),
                 verify_files,
-            );
+            ),
+            None => Err(ReadError::Invalid("Falta manifiesto activo")),
+        };
         if let (Some(reference), Some(manifest)) = (&state.previous, &self.previous_manifest)
             && let Err(error) = manifest.installed(
                 &root.join("generations").join(&reference.generation),
                 verify_files,
             )
         {
-            self.previous_warning = Some(previous_failure(&error));
-            self.previous_manifest = None;
+            self.reject_previous(error);
         }
         active
+    }
+    fn reject_previous(&mut self, error: ReadError) {
+        self.previous_warning = Some(if matches!(error, ReadError::Io(_)) {
+            "previous-unreadable"
+        } else {
+            "previous-corrupt"
+        });
+        self.previous_manifest = None;
+        self.previous_error = Some(error);
     }
     pub fn usable_previous(&self) -> Option<&Generation> {
         self.previous_manifest.as_ref()?;
@@ -539,14 +666,31 @@ impl Installation {
         self.manifest
             .as_ref()
             .map(|manifest| manifest.version.as_str())
+            .or(self.recorded_version.as_deref())
     }
 }
-fn previous_failure(error: &ReadError) -> &'static str {
-    if matches!(error, ReadError::Io(_)) {
-        "previous-unreadable"
-    } else {
-        "previous-corrupt"
-    }
+/// Sin manifiesto activo legible, solo vale lo que habla de ESA generación: el
+/// marcador que la nombra y el recurso de su propio `vantare.exe`.
+pub(super) fn recorded_version(root: &Path, active: &Generation) -> Option<String> {
+    let marker = bytes(&root.join("boot-pending.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_slice::<Value>(utf8(&raw)).ok())
+        .filter(|marker| {
+            marker["stagedGeneration"] == active.generation.as_str()
+                && marker["manifestSha256"].as_str() == active.manifest_sha256.as_deref()
+        })
+        .and_then(|marker| marker["version"].as_str().map(str::to_owned));
+    let recorded = marker;
+    #[cfg(all(windows, feature = "write-engine"))]
+    let recorded = recorded.or_else(|| {
+        super::windows::file_version(
+            &root
+                .join("generations")
+                .join(&active.generation)
+                .join("bin/vantare.exe"),
+        )
+    });
+    recorded.filter(|recorded| version(recorded).is_ok())
 }
 
 #[cfg(test)]

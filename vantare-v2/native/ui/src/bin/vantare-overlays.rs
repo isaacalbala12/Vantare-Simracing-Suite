@@ -163,6 +163,7 @@ fn main() -> ExitCode {
                 handle,
                 start_hidden,
                 shutdown,
+                Some(name),
             )?;
             Ok(())
         })();

@@ -5,14 +5,12 @@ import type { AnalysisSnapshot } from "../src/renderer/app/AnalysisController";
 import { analysisText as t } from "../src/renderer/i18n/analysis.es";
 import { comparisonText } from "../src/renderer/i18n/comparison.es";
 import { Comparison } from "../src/renderer/ui/analysis/Comparison";
-import { ComparisonRail } from "../src/renderer/ui/analysis/ComparisonRail";
 import { AnalysisLaps } from "../src/renderer/ui/analysis/RecordingDetail";
 import { TooltipProvider } from "../src/renderer/ui/Layers";
 import { lap, session, stateOf, timed } from "./analysis-sector-fixtures";
 
 afterEach(cleanup);
 const props = {
-  updates: () => {},
   clock: () => 1_700_005_000_000,
   timeZone: "UTC",
 };
@@ -47,7 +45,7 @@ it("adds S1, S2 and S3 after the time and boxes the best of each one with a hidd
     "S3",
     "Δ mejor",
   ]);
-  expect(headings()).toHaveLength(12);
+  expect(headings()).toHaveLength(11);
   expect(screen.getByText("41.096")).toBeTruthy();
   expect(screen.getByText("1:02.091")).toBeTruthy();
   const boxed = [...container.querySelectorAll(".v-an-laps .v-an-sector-best")];
@@ -85,14 +83,14 @@ it("shows a dash with 'sin dato' only where a lap has no sectors, and explains t
   ).toHaveLength(3);
 });
 
-it("keeps one table with 12 and 8 cell session rows when sectors appear", () => {
+it("keeps one table with 11 and 7 cell session rows when sectors appear", () => {
   const sessions = [session("Spa"), session("Spa")];
   const laps = [
     timed(0, null, 0),
     ...withSectors.slice(1).map((l) => ({ ...l, session: 1 })),
   ];
   const { container } = renderLaps(stateOf(laps, sessions));
-  expect(groupSpans(container)).toEqual([12, 8, 12, 8]);
+  expect(groupSpans(container)).toEqual([11, 7, 11, 7]);
   expect(container.querySelector(".v-an-laps--sectors")).toBeTruthy();
 });
 
@@ -103,25 +101,25 @@ it("hides the sector columns and says so when no lap has sectors (v1)", () => {
   }));
   const { container } = renderLaps(stateOf(v1));
   expect(headings()).not.toContain("S1");
-  expect(headings()).toHaveLength(9);
+  expect(headings()).toHaveLength(8);
   expect(screen.getByText(t.recordingWithoutSectors)).toBeTruthy();
   expect(screen.queryByText(t.sectorLegend(false))).toBeNull();
   expect(screen.queryByText(t.noSectorsGiven)).toBeNull();
   expect(container.querySelector(".v-an-laps--sectors")).toBeNull();
 });
 
-it("keeps the old 9 and 6 cell session rows when no lap has sectors", () => {
+it("keeps the old 8 and 5 cell session rows when no lap has sectors", () => {
   const laps = [timed(0, null, 0), timed(1, null, 1)];
   const { container } = renderLaps(
     stateOf(laps, [session("Spa"), session("Spa")]),
   );
-  expect(groupSpans(container)).toEqual([9, 6, 9, 6]);
+  expect(groupSpans(container)).toEqual([8, 5, 8, 5]);
 });
 
 const compare = (state: AnalysisSnapshot) =>
   render(
     <TooltipProvider>
-      <Comparison state={state} {...props} />
+      <Comparison state={state} updates={() => {}} {...props} />
     </TooltipProvider>,
   );
 it("lists A, B and the signed difference per sector, with words as well as colour", () => {
@@ -134,14 +132,14 @@ it("lists A, B and the signed difference per sector, with words as well as colou
   const table = screen.getByRole("table", { name: /sector/i });
   const rows = within(table).getAllByRole("row").slice(1);
   expect(rows.map((row) => row.textContent)).toEqual([
-    "S141.38841.204+0.184 sA pierde",
-    "S21:02.0911:02.188−0.097 sA gana",
-    "S334.54134.492+0.049 sA pierde",
+    "S141.38841.204+0,184 sA pierde",
+    "S21:02.0911:02.188−0,097 sA gana",
+    "S334.54134.492+0,049 sA pierde",
   ]);
-  expect(within(rows[0]).getByText("+0.184 s").className).toContain(
+  expect(within(rows[0]).getByText("+0,184 s").className).toContain(
     "v-an-compare-loss",
   );
-  expect(within(rows[1]).getByText("−0.097 s").className).toContain(
+  expect(within(rows[1]).getByText("−0,097 s").className).toContain(
     "v-an-compare-gain",
   );
 });
@@ -189,34 +187,28 @@ it("says so in one line, without a table, when the recording has no sectors", ()
   expect(screen.queryByRole("table", { name: /sector/i })).toBeNull();
   expect(screen.getByText(comparisonText.recordingWithoutSectors)).toBeTruthy();
 });
-it("uses the official times for the summary difference when A and B both have them", () => {
+const head = () => document.querySelector(".h-head p")?.textContent ?? "";
+it("uses the official times for the headline difference when A and B both have them", () => {
   const laps = [
     timed(0, [41_204, 62_188, 34_492]),
     timed(1, [41_388, 62_091, 34_541]),
   ];
-  render(
-    <ComparisonRail state={stateOf(laps, [session("Spa")], { a: 1, b: 0 })} />,
-  );
-  expect(screen.getByText("+0.136 s")).toBeTruthy();
-  expect(screen.getByText(comparisonText.slower)).toBeTruthy();
-  expect(screen.getByText(comparisonText.sectorsHelp)).toBeTruthy();
+  compare(stateOf(laps, [session("Spa")], { a: 1, b: 0 }));
+  expect(head()).toContain(comparisonText.slowerBy("0,136 s"));
 });
 it.each([
   ["A", { a: 1, b: 0 }],
   ["B", { a: 0, b: 1 }],
 ] as const)(
-  "keeps the approximate summary difference when only %s has an approximate time",
+  "says no total difference when only %s has an approximate time and there is no trace",
   (_, pair) => {
     const laps = [
       timed(0, [41_204, 62_188, 34_492]),
       lap(1, { lapTimeMs: null }),
     ];
-    render(<ComparisonRail state={stateOf(laps, [session("Spa")], pair)} />);
+    compare(stateOf(laps, [session("Spa")], pair));
     // Sin traza y sin dos tiempos oficiales no hay diferencia que enseñar.
-    expect(
-      screen.getByText(comparisonText.difference).nextElementSibling
-        ?.textContent,
-    ).toBe("—");
-    expect(screen.getAllByText(comparisonText.noDelta)).toHaveLength(2);
+    expect(head()).not.toMatch(/más (lenta|rápida)/);
+    expect(head()).toContain("Tiempos aproximados");
   },
 );

@@ -44,6 +44,9 @@ Deno.test("Clerk default cleaner drains fake RPC queues before ACK and retries o
     Deno.env.get = (name) => {
       if (name === "SUPABASE_URL") return "https://storage.fixture.invalid";
       if (name === "SUPABASE_SERVICE_ROLE_KEY") return "synthetic-service-key";
+      if (name === "POLAR_ENVIRONMENT") return "production";
+      if (name === "POLAR_ACCESS_TOKEN") return "synthetic-polar-token";
+      if (name === "POLAR_API_BASE_URL") return undefined;
       throw new Error("unexpected environment lookup: " + name);
     };
     for (const fail of [false, true]) {
@@ -52,6 +55,11 @@ Deno.test("Clerk default cleaner drains fake RPC queues before ACK and retries o
       globalThis.fetch = async (input, init) => {
         const req = new Request(input, init);
         const url = new URL(req.url);
+        if (url.origin === "https://api.polar.sh") {
+          assertEquals(req.method, "GET");
+          calls.push("polar_state");
+          return Response.json({}, { status: 404 });
+        }
         assertEquals(url.origin, "https://storage.fixture.invalid");
         const name = url.pathname.split("/").at(-1)!;
         calls.push(name);
@@ -73,6 +81,15 @@ Deno.test("Clerk default cleaner drains fake RPC queues before ACK and retries o
             pending ? [{ bucket_id: "evidence", name: "completed" }] : [],
           );
         }
+        if (name === "native_account_deletion") {
+          assertEquals(args.p_mark, true);
+          return Response.json({
+            account_id: "30490000-0000-4000-8000-000000000001",
+            deleted_at: "2026-12-26T00:00:00Z",
+            subscriptions: [],
+            checkouts: [],
+          });
+        }
         if (name === "clerk_deletion_completed") {
           assertEquals(args.p_names, ["completed"]);
           pending = false;
@@ -93,6 +110,8 @@ Deno.test("Clerk default cleaner drains fake RPC queues before ACK and retries o
       assertEquals(response.status, fail ? 503 : 200);
       assertEquals(calls, [
         "apply_clerk_user_event",
+        "native_account_deletion",
+        "polar_state",
         "clerk_deletion_uploads",
         "clerk_deletion_objects",
         "evidence",

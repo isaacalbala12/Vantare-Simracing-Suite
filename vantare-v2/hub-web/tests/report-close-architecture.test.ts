@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
+import { liveSaveMethods } from "../src/renderer/bridge/client";
 import {
   reportCloseMethods,
   reportCloseTimeoutMs,
@@ -18,8 +19,10 @@ it("keeps the close-time request list closed to the report draft save", () => {
     source.indexOf("private beginClose("),
     source.indexOf("private finishClose("),
   );
-  expect(source.match(/this\.issue\(/gu)).toHaveLength(2);
-  expect(phase.match(/this\.issue\(/gu)).toHaveLength(1);
+  // Al salir a pista, además, el borrador del informe aunque no tocara aún (#3049).
+  expect(liveSaveMethods).toEqual(["draft.save"]);
+  expect(source.match(/this\.issue\(/gu)).toHaveLength(3);
+  expect(phase.match(/this\.issue\(/gu)).toHaveLength(2);
   expect(phase).toContain(
     "{ method: reportCloseMethods[0], fields, expectedRevision }",
   );

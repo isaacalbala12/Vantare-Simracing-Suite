@@ -12,15 +12,13 @@ export const notificationHonestyScenes: Record<string, VisualScene> = {
       await page
         .getByRole("heading", { name: "General", exact: true })
         .waitFor();
-      for (const label of ["Avisos de actualización", "Avisos del Launcher"]) {
+      for (const label of [
+        "Cuando haya una versión nueva",
+        "Cuando el Lanzador acabe o falle",
+      ]) {
         const control = page.getByRole("switch", { name: label, exact: true });
-        if (
-          !(await control.isEnabled()) ||
-          !(await control.getAttribute("aria-description"))
-        )
-          throw new Error(
-            `Internal notification preference unavailable or unexplained: ${label}`,
-          );
+        if (!(await control.isEnabled()))
+          throw new Error(`Notification preference unavailable: ${label}`);
       }
     },
   },

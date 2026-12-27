@@ -1,0 +1,15 @@
+export const obsText = {
+  title: "OBS",
+  publish: "Publicar en OBS",
+  menuHelp: "Que tus overlays salgan en tu directo",
+  stepAdd: "En OBS, añade una fuente «Captura de ventana».",
+  stepChoose: "Elige «Vantare OBS» y quita «Capturar cursor».",
+  black: "Si se ve negro, elige el método «Windows 10 (1903 o superior)».",
+  state: "Estado",
+  off: "Apagado",
+  starting: "Arrancando…",
+  on: "Encendido",
+  failed: "No arranca",
+  noEngine: "El motor de overlays está apagado: OBS no puede verlos.",
+  close: "Cerrar",
+};

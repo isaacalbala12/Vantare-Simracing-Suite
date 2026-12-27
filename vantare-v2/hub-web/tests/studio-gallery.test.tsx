@@ -27,6 +27,7 @@ import { UiProvider, useUi } from "../src/renderer/app/UiState";
 import { Client, HostFailure } from "../src/renderer/bridge/client";
 import { studioText as t } from "../src/renderer/i18n/studio";
 import { studioCatalogText as catalogText } from "../src/renderer/i18n/studio-catalog";
+import { placeText } from "../src/renderer/i18n/studio-place";
 import { StudioProvider } from "../src/renderer/screens/studio/state";
 import { TooltipProvider } from "../src/renderer/ui/Layers";
 import { catalogCardName } from "../src/renderer/ui/studio/catalogName";
@@ -115,7 +116,8 @@ describe("Studio Foco interactions", () => {
       name: /^Colocar en pantalla/,
     });
     expect(action.getAttribute("aria-disabled")).toBe("true");
-    expect(within(action).getByText(t.editHelp)).toBeTruthy();
+    // Sin la aplicación (navegador) no puede abrirse.
+    expect(within(action).getByText(placeText.appOnly)).toBeTruthy();
     fireEvent.click(action);
     expect(
       requests.mock.calls.every(([request]) => request.method === "studio.get"),

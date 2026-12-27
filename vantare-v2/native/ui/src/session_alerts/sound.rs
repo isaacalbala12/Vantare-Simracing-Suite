@@ -13,9 +13,44 @@ pub(super) struct Sound {
 unsafe extern "system" {
     fn PlaySoundA(sound: *const u8, module: isize, flags: u32) -> i32;
 }
+/// Con otro programa pintando avisos, cada uno suena una sola vez.
+#[cfg(windows)]
+static COMPARTIDO: std::sync::OnceLock<vantare_ipc::relevo::sonido::Sonidos> =
+    std::sync::OnceLock::new();
+
+/// Abre la tabla común de avisos tocados; sin ella suena todo, como siempre.
+#[cfg(windows)]
+pub(crate) fn compartir(tuberia: &str) {
+    match vantare_ipc::relevo::sonido::Sonidos::abrir(tuberia) {
+        Ok(tabla) => {
+            let _ya_abierta = COMPARTIDO.set(tabla);
+        }
+        Err(error) => eprintln!("avisos: sin tabla de sonidos compartida: {error}"),
+    }
+}
+
+/// Si toca sonar: nadie más ha tocado ya este aviso.
+fn toca(clave: &str) -> bool {
+    #[cfg(windows)]
+    {
+        COMPARTIDO.get().is_none_or(|tabla| tabla.toca(clave))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = clave;
+        true
+    }
+}
+
 impl Sound {
+    /// `clave` identifica el aviso entre programas.
+    pub(super) fn play(&mut self, clave: &str, tone: Tone, volume: u8) {
+        if toca(clave) {
+            self.start(tone, volume);
+        }
+    }
     #[allow(clippy::unused_self)] // El backend Windows conserva el búfer hasta stop/Drop.
-    pub(super) fn play(&mut self, tone: Tone, volume: u8) {
+    fn start(&mut self, tone: Tone, volume: u8) {
         #[cfg(windows)]
         {
             Self::stop();

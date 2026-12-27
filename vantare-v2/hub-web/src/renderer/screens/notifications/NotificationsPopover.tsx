@@ -20,7 +20,7 @@ export function NotificationsPopover() {
   const setOpen = useUi((state) => state.notices);
   return (
     <NotificationPopover
-      label={text.title}
+      label={text.bell}
       open={open}
       onOpenChange={setOpen}
       unread={unread}

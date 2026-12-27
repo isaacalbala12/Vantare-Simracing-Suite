@@ -1,13 +1,13 @@
 ﻿#requires -Version 5.1
-[CmdletBinding()]
+[CmdletBinding(PositionalBinding=$false)]
 param(
-    [Parameter(Mandatory)][string]$Version,
-    [Parameter(Mandatory)][string]$OutputDirectory,
-    [ValidateSet('Debug','Release')][string]$BuildProfile = 'Release',
+    [Parameter(Position=0,Mandatory)][string]$Version,
+    [Parameter(Position=1,Mandatory)][string]$OutputDirectory,
+    [Parameter(Position=2)][ValidateSet('Debug','Release')][string]$BuildProfile = 'Release',
     [switch]$TestInstaller,
-    [string]$ConfigFile,
-    [Parameter(Mandatory)][ValidateSet('nightly','testers','master','beta',IgnoreCase=$false)][string]$Channel,
-    [Parameter(ValueFromRemainingArguments)][string[]]$Defines = @()
+    [Parameter(Position=3)][string]$ConfigFile,
+    [Parameter(Position=4,Mandatory)][ValidateSet('nightly','testers','master','beta',IgnoreCase=$false)][string]$Channel,
+    [Parameter(Position=5,ValueFromRemainingArguments)][string[]]$Defines = @()
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -54,6 +54,10 @@ if(-not $InBuildSlot){
 if(-not $env:VANTARE_CARGO_QUEUE_OWNER -or -not $env:CARGO_TARGET_DIR){throw 'Setup exige el slot de compilación'}
 $null=Test-BuildPackage $archive $Version $Channel
 Assert-NativeDistributionArchive $archive -Registry $env:VANTARE_LICENSE_PUBLIC_KEYS
+$zip=[IO.Compression.ZipFile]::OpenRead($archive)
+try{
+    if($null -eq $zip.GetEntry('bin/vantare-motor.exe')){throw 'Falta vantare-motor.exe en el paquete.'}
+}finally{$zip.Dispose()}
 foreach($pair in @(@('VANTARE_NATIVE_DATA_ROOT','native'),@('LOCALAPPDATA','local'),@('APPDATA','roaming'))){
     $data=Join-Path $output ('.build-data/'+$pair[1])
     [IO.Directory]::CreateDirectory($data)|Out-Null

@@ -1,3 +1,4 @@
+import photoFixture from "../../../fixtures/cuenta-foto.json";
 import pilotFixture from "../../../fixtures/pilot-base.json";
 import visualPilot from "../../../fixtures/pilot-visual.json";
 import type { HostToUi, UiToHost } from "../../contract/generated/contract";
@@ -10,6 +11,23 @@ export function create(context: MockContext): MockHandler {
     pilotFixture,
   ) as import("../../contract/generated/contract").PilotView;
   if (context.visual) pilot.fields = structuredClone(visualPilot);
+  // Las escenas de Cuenta que repiten la maqueta.
+  const mockup =
+    /^cuenta-(tester|gratis|pro|founders|tester-caduca|limite-dispositivos|equipo-espera|sin-foto|largo|piloto-vacio|servidor-sin|nube-falla|a-medias|borrado-cortado)$/.test(
+      sceneName,
+    ) && context.visual;
+  if (mockup) {
+    const empty = sceneName === "cuenta-piloto-vacio";
+    pilot.fields = {
+      publicName: sceneName === "cuenta-largo" ? "" : "Marco Vidal",
+      description: empty ? "" : "Resistencia, sobre todo de noche.",
+      country: empty ? null : "ES",
+      simulators: empty ? [] : ["lmu", "iracing"],
+      favoriteCar: empty ? "" : "Un LMGT3",
+      favoriteTeam: "",
+      photo: sceneName === "cuenta-sin-foto" ? null : photoFixture.photo,
+    };
+  }
   let pilotConflicted = false;
   if (sceneName.startsWith("cuenta-") && sceneName !== "cuenta-desconectada")
     core.services = "connected";

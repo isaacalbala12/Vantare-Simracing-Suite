@@ -135,6 +135,7 @@ mod tests {
                 Reliable(0.87),
                 Reliable(0.93),
             ],
+            ..Damage::default()
         }
     }
 

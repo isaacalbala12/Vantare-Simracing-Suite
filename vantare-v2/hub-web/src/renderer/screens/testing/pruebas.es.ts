@@ -38,6 +38,7 @@ export const pruebasText = {
   staysHere: "Lo que has escrito no se envía: se queda en este PC.",
   whereEmpty: "Sin elegir",
   log: "Registro",
+  withLog: "Sí",
   noLog: "No",
   version: "Versión",
   osVersion: "Windows",

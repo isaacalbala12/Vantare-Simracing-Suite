@@ -567,7 +567,7 @@ func TestDocumentosDanados(t *testing.T) {
 				must(t, err)
 				reports := new(report.Reports)
 				q := session.Request(h, cfg, a, 1000)
-				preview, err := reports.Prepare(q, *d, report.Environment{Channel: "nightly", AppVersion: "0.0.0", OSVersion: "Windows"}, nil)
+				preview, err := reports.Prepare(q, *d, report.Environment{Channel: "nightly", AppVersion: "0.0.0", OSVersion: "Windows"}, nil, nil)
 				must(t, err)
 				server.Script(Reply{503, "{}"})
 				if _, _, err := reports.Send(q, preview.ID, store); err == nil {

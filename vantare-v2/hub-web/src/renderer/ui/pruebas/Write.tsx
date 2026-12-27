@@ -534,7 +534,7 @@ function Going({
           }
         />
         {children}
-        <Fact name={text.log} value={log ? text.attachHelp : text.noLog} />
+        <Fact name={text.log} value={log ? text.withLog : text.noLog} />
       </dl>
       <p className="h-pruebas-note">{text.staysHere}</p>
     </>

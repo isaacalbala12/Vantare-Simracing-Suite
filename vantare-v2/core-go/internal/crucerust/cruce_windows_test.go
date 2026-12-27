@@ -458,7 +458,7 @@ func TestBorradorCapturasEIntento(t *testing.T) {
 		goReports(func(reports *report.Reports, q *bridge.Request, store *license.Store) {
 			d, err := report.LoadDraft(store)
 			must(t, err)
-			preview, err := reports.Prepare(q, *d, environment, nil)
+			preview, err := reports.Prepare(q, *d, environment, nil, nil)
 			if err != nil {
 				outcome = "prepare:" + name(err)
 				return

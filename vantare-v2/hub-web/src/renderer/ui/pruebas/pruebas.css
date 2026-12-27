@@ -167,9 +167,7 @@
   overflow-wrap: anywhere;
 }
 .h-pruebas-log {
-  max-height: 180px;
   margin: 0;
-  overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: 12px;

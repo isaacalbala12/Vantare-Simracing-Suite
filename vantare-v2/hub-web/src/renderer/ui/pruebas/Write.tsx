@@ -389,7 +389,7 @@ export function Write() {
           <strong>{text.noSending}</strong> {text.noSendingHelp}
         </p>
       )}
-      {sending && !available && (
+      {!available && (
         <p className="h-pruebas-note">{text.offline}</p>
       )}
       <div className="h-pruebas-actions">
@@ -506,7 +506,9 @@ export function Write() {
           {log && triage.preview && (
             <pre className="h-pruebas-log">{triage.preview.payload}</pre>
           )}
-          {log && !triage.preview && !sending && <p>{text.preparing}</p>}
+          {log && !triage.preview && !sending && available && (
+            <p>{text.preparing}</p>
+          )}
           {sending && preview && (
             <>
               <Checkbox

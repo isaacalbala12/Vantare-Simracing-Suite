@@ -12,11 +12,11 @@ import { REQUIRED_PROOFS } from "../_shared/unclaimed-purchase-proofs.ts";
 import {
   assignClaim,
   type ClaimDeps,
-  createPolarReader,
   listUnclaimedPurchases,
   noticeReference,
   reviewClaim,
 } from "../billing-reconcile/assign-unclaimed.ts";
+import { createPolarReader } from "../billing-reconcile/polar-reader.ts";
 
 const VALUES = [
   "--environment",

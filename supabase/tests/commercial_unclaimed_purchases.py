@@ -8,7 +8,7 @@ import subprocess
 import time
 import uuid
 
-STEM = '20261227010000_compras_sin_cuenta'
+STEMS = ('20261227010000_compras_sin_cuenta', '20261227030000_devolver_compra_sin_cuenta')
 ISSUER = 'https://unclaimed-purchases.clerk.invalid'
 # Todo lo que existe, con su definición y sus permisos.
 CATALOG = """select jsonb_object_agg(k,v)::text from (
@@ -102,7 +102,8 @@ insert into public.account_identities(issuer,subject,account_id,user_event_at)
         f" values('{ISSUER}',array['https://app.invalid'],true) on conflict do nothing")
 
     # --- Permisos: cerrado a clientes, y al servidor salvo por las funciones ---
-    for table in ('billing_unclaimed_purchases', 'billing_unclaimed_assignments'):
+    for table in ('billing_unclaimed_purchases', 'billing_unclaimed_assignments',
+                  'billing_unclaimed_refunds', 'billing_unclaimed_refund_policy'):
         for role in ('anon', 'authenticated', 'service_role'):
             same(sql(f"""select bool_or(has_table_privilege('{role}','private.{table}',p))
  from unnest(array['select','insert','update','delete','truncate','references','trigger']) p"""), 'f',
@@ -110,7 +111,10 @@ insert into public.account_identities(issuer,subject,account_id,user_event_at)
         same(sql(f"select relrowsecurity from pg_class where oid='private.{table}'::regclass"), 't', f'{table} con RLS')
     functions = ("billing_note_unclaimed_purchase(text,text,text,text,text,text,text,bigint,text,boolean,timestamptz)",
                  "billing_list_unclaimed_purchases(text,text)",
-                 "billing_assign_unclaimed_purchase(text,text,uuid,text,text,text[])")
+                 "billing_assign_unclaimed_purchase(text,text,uuid,text,text,text[])",
+                 "billing_claim_unclaimed_refund(text,uuid)",
+                 "billing_confirm_unclaimed_refund(text,text,uuid)",
+                 "billing_finish_unclaimed_refund(text,text,uuid,text,text)")
     for function in functions:
         for role, expected in (('anon', 'f'), ('authenticated', 'f'), ('service_role', 't')):
             same(sql(f"select has_function_privilege('{role}','public.{function}','execute')"), expected,
@@ -120,6 +124,8 @@ insert into public.account_identities(issuer,subject,account_id,user_event_at)
         for attempt in ('select * from private.billing_unclaimed_purchases',
                         'select * from private.billing_unclaimed_assignments',
                         "select public.billing_list_unclaimed_purchases('sandbox')",
+                        'update private.billing_unclaimed_refund_policy set enabled=true',
+                        "select public.billing_claim_unclaimed_refund('sandbox',gen_random_uuid())",
                         assign_sql('x', str(uuid.uuid4()))):
             result = subprocess.run([str(bin_path / 'psql'), *quiet, '-c', f'set role {role}', '-c', attempt],
                                     env=env, capture_output=True, text=True, encoding='utf-8', errors='replace')
@@ -270,6 +276,56 @@ update public.billing_checkout_attempts set recovery_checkout_id='{opened}' wher
     same(race(assign_sql(value, gone), delete_sql(gone), 'borrado después'), ('assigned', 'applied'),
          'asignación y borrado justo después: el borrado espera')
     same(assign(value, account()), 'assigned_to_other_account', 'la compra de una cuenta borrada no pasa a otra')
+
+    # --- Devolución automática: a quién le toca y quién puede seguir ---
+    def policy(enabled, cutoff):
+        sql(f"update private.billing_unclaimed_refund_policy set enabled={enabled},cutoff_at={cutoff} where environment='sandbox'")
+
+    def claim_sql(token):
+        return f"select public.billing_claim_unclaimed_refund('sandbox','{token}')->>'purchase_id'"
+
+    def confirm(value, token):
+        return sql(f"select public.billing_confirm_unclaimed_refund('sandbox','{value}','{token}')")
+
+    def finish(value, token, outcome, code='null'):
+        return sql(f"select public.billing_finish_unclaimed_refund('sandbox','{value}','{token}','{outcome}',{code})")
+
+    def refund_state(value):
+        return sql(f"select state from private.billing_unclaimed_refunds where purchase_id='{value}'")
+
+    def bind(checkout):
+        sql("insert into public.billing_checkout_bindings(environment,provider_checkout_id,user_id,attempt_id,checkout_key,catalog_version)"
+            f" values('sandbox','{checkout}','{account()}',gen_random_uuid(),'pro_monthly','fixture')")
+
+    sql('delete from private.billing_unclaimed_purchases')
+    value, ids = purchase()
+    one, two = str(uuid.uuid4()), str(uuid.uuid4())
+    for enabled, cutoff, name in (('false', 'now()', 'apagada'), ('true', 'null', 'sin fecha de corte')):
+        policy(enabled, cutoff)
+        same((sql(claim_sql(one)), sql('select count(*) from private.billing_unclaimed_refunds')), ('', '0'),
+             f'devolución {name}: no toca nada')
+    policy('true', 'now()')
+    same(race(claim_sql(one), claim_sql(two), 'dos vueltas'), (value, ''), 'dos vueltas a la vez: solo una se la lleva')
+    same((confirm(value, two), finish(value, two, 'refunded')), ('f', 'f'), 'quien no tiene el turno no devuelve ni cierra')
+    same(confirm(value, one), 't', 'quien lo tiene sigue')
+    policy('false', 'now()')
+    same(confirm(value, one), 'f', 'apagar la para aunque ya la tuviera')
+    policy('true', 'now()')
+    sql(f"update private.billing_unclaimed_refunds set lease_until=now() where purchase_id='{value}'")
+    same((confirm(value, one), finish(value, one, 'refunded')), ('f', 'f'), 'un turno caducado no vale')
+    same(sql(claim_sql(two)), value, 'y otra vuelta la recoge')
+    bind(ids['checkout'])
+    same(confirm(value, two), 't', 'con dinero ya en marcha se termina, aunque se ligue después')
+    same((finish(value, two, 'refunded'), refund_state(value), sql(claim_sql(one))), ('t', 'refunded', ''), 'devuelta: no vuelve a salir')
+    value, ids = purchase()
+    sql(claim_sql(one))
+    bind(ids['checkout'])
+    same((confirm(value, one), refund_state(value)), ('f', 'linked'), 'ligada tras cogerla: no se devuelve')
+    value, _ = purchase()
+    sql(claim_sql(one))
+    same((finish(value, one, 'owner', "'compra_sin_cuenta_en_disputa'"), sql(claim_sql(two))), ('t', ''),
+         'la que mira el dueño no vuelve a salir')
+    policy('false', 'null')
 
     (out / 'unclaimed-purchases.log').write_text('\n'.join(log) + '\n', encoding='utf-8')
     print(f'compras sin cuenta: {len(log)} comprobaciones PASS', flush=True)

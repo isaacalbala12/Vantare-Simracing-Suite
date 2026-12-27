@@ -7,7 +7,8 @@ import {
 import { loadPolarProductMap } from "../_shared/mapping.ts";
 import { VALID_POLAR_PRODUCT_MAP_JSON } from "../_shared/test-fixtures.ts";
 import { main, parseArguments } from "../scripts/assign-unclaimed-purchase.ts";
-import { type ClaimDeps, createPolarReader } from "./assign-unclaimed.ts";
+import type { ClaimDeps } from "./assign-unclaimed.ts";
+import { createPolarReader } from "./polar-reader.ts";
 
 // El recorrido entero, contra PostgreSQL: supabase/tests/unclaimed-purchases-e2e.ts
 Deno.test("#1506 el lector de Polar solo hace GET al entorno del catálogo y recorre las páginas", async () => {

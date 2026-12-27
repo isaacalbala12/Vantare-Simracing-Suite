@@ -10,6 +10,7 @@ pub(super) fn dispatch(
     match request {
         Request::EngineerGet {}
         | Request::EngineerSave { .. }
+        | Request::EngineerRestart {}
         | Request::EngineerPreview { .. }
         | Request::EngineerHistoryList {}
         | Request::EngineerHistoryGet { .. } => frame::write(

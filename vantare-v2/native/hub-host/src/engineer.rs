@@ -87,14 +87,19 @@ pub struct EngineerPhrase {
 #[cfg_attr(any(test, feature = "bindings"), derive(TS))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+// Cada uno es un hecho distinto de la pantalla.
+#[allow(clippy::struct_excessive_bools)]
 pub struct EngineerView {
     /// Lo que se leyó; al guardar se devuelve tal cual.
     pub revision: String,
     /// El archivo está roto: se enseñan los de fábrica y guardar lo sustituye.
     pub unreadable: bool,
     pub settings: EngineerPrefs,
-    /// El Ingeniero ha dado señales hace poco. Sin él no se sabe lo demás.
+    /// El Ingeniero ha dado señales hace poco.
     pub running: bool,
+    /// Encendido, con derecho y aún sin señales. Encendido y ni esto ni
+    /// `running`: no arranca.
+    pub starting: bool,
     pub muted: bool,
     pub key_state: EngineerKeyState,
     /// Idiomas sin su voz completa en este PC.

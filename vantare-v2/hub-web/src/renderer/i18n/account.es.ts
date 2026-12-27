@@ -110,6 +110,9 @@ const money = (cents: number, currency: string) =>
     maximumFractionDigits: cents % 100 ? 2 : 0,
   }).format(cents / 100);
 
+const proGets =
+  "Todos los widgets, y Estrategia, Análisis e Ingeniero cuando salgan de pruebas";
+
 /** La pantalla de Cuenta. */
 export const cuentaText = {
   enter: "Entra en tu cuenta",
@@ -171,7 +174,7 @@ export const cuentaText = {
   verified: "Tu acceso está comprobado",
   unverified: "Tu acceso no está comprobado",
   check: "Comprobar acceso",
-  freePlan: "Cuatro widgets, el Lanzador y el calendario",
+  freePlan: "Cuatro widgets, «Llego o no llego», el Lanzador y el Calendario",
   freeHelp: "Sin límite de tiempo.",
   waiting: "Termina de pagar en tu navegador",
   stopWaiting: "Dejar de esperar",
@@ -181,14 +184,14 @@ export const cuentaText = {
       name: "Pro, cada mes",
       price: "5,99 €",
       per: "al mes",
-      gets: "Todos los widgets",
+      gets: proGets,
       buy: "Comprar Pro mensual",
     },
     proAnnual: {
       name: "Pro, cada año",
       price: "59,99 €",
       per: "al año",
-      gets: "Todos los widgets",
+      gets: proGets,
       buy: "Comprar Pro anual",
     },
     founders: {

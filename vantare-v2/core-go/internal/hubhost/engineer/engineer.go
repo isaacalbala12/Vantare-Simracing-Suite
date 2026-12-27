@@ -28,6 +28,9 @@ const (
 	// answerWait supera lo que el Ingeniero admite como vigente (5 s).
 	answerWait = 6 * time.Second
 	pollEvery  = time.Second
+	// startWait: encendido y con derecho, lo que se espera su primera señal, con
+	// los tres reinicios del supervisor dentro. Después, no arranca.
+	startWait = 15 * time.Second
 )
 
 var results = map[ipc.PreviewResult]string{
@@ -53,18 +56,21 @@ type Module struct {
 	cache      map[string]cached
 	pending    *preview
 	polled     time.Time
-	sent       []byte // última vista emitida
+	sent       []byte    // última vista emitida
+	since      time.Time // desde cuándo se espera que arranque; cero, no se espera
+	packs      core.Packs
 }
 
 // New sirve los ajustes de path y avisa de las teclas de los perfiles de
 // launcherPath.
 func New(files module.Files, path, launcherPath string) *Module {
 	return &Module{files: files, path: path, launcher: launcherPath,
-		statusPath: filepath.Join(filepath.Dir(path), "engineer-status.json"), probe: core.ProbeKey, stat: os.Lstat}
+		statusPath: filepath.Join(filepath.Dir(path), "engineer-status.json"), probe: core.ProbeKey, stat: os.Lstat,
+		packs: core.NewPacks(core.DefaultCacheRoot())}
 }
 
 func (*Module) Methods() []string {
-	return []string{"engineer.get", "engineer.save", "engineer.preview", "engineer.history.list", "engineer.history.get"}
+	return []string{"engineer.get", "engineer.save", "engineer.restart", "engineer.preview", "engineer.history.list", "engineer.history.get"}
 }
 func (*Module) Topics() []string { return []string{topic} }
 
@@ -89,7 +95,7 @@ func (m *Module) Request(h module.Host, id uint32, method string, params json.Ra
 		if err := module.Decode(params, &struct{}{}, "method"); err != nil {
 			return nil, err
 		}
-		return module.ValueOf(m.view(h.Now())), nil
+		return module.ValueOf(m.view(h)), nil
 	case "engineer.save":
 		var p struct {
 			Settings     Prefs  `json:"settings"`
@@ -98,7 +104,12 @@ func (m *Module) Request(h module.Host, id uint32, method string, params json.Ra
 		if err := module.Decode(params, &p, "method"); err != nil {
 			return nil, err
 		}
-		return m.save(h.Now(), p.Settings, p.BaseRevision)
+		return m.save(h, p.Settings, p.BaseRevision)
+	case "engineer.restart":
+		if err := module.Decode(params, &struct{}{}, "method"); err != nil {
+			return nil, err
+		}
+		return m.restart(h)
 	case "engineer.preview":
 		var p struct {
 			Intent string `json:"intent"`
@@ -134,10 +145,10 @@ func (m *Module) Request(h module.Host, id uint32, method string, params json.Ra
 }
 
 // save escribe engineer-2.json solo si los ajustes siguen como se leyeron.
-func (m *Module) save(now time.Time, prefs Prefs, base string) (any, error) {
+func (m *Module) save(h module.Host, prefs Prefs, base string) (any, error) {
 	d := m.read()
 	changed := func() error {
-		return &module.Error{Kind: "engineerConflict", Data: conflict{m.view(now)}}
+		return &module.Error{Kind: "engineerConflict", Data: conflict{m.view(h)}}
 	}
 	if d.revision != base {
 		return nil, changed()
@@ -147,8 +158,33 @@ func (m *Module) save(now time.Time, prefs Prefs, base string) (any, error) {
 		return nil, module.ErrRejected
 	}
 	if rejected := m.checkKey(d.settings.MuteKey, next.MuteKey); rejected != nil {
-		return saveReply{m.view(now), rejected}, nil
+		return saveReply{m.view(h), rejected}, nil
 	}
+	if err := m.write(d, next); err != nil {
+		if errors.Is(err, module.ErrFileConflict) {
+			return nil, changed()
+		}
+		return nil, module.FileError(err)
+	}
+	return saveReply{Value: m.view(h)}, nil
+}
+
+// restart sube el contador que mira el supervisor: lo vuelve a intentar de cero.
+func (m *Module) restart(h module.Host) (any, error) {
+	d := m.read()
+	if d.unreadable || !d.settings.Enabled {
+		return nil, module.ErrRejected
+	}
+	d.settings.Restart++
+	if err := m.write(d, d.settings); err != nil {
+		return nil, module.FileError(err)
+	}
+	m.since = time.Time{}
+	return module.ValueOf(m.view(h)), nil
+}
+
+// write sustituye engineer-2.json si sigue como se leyó en d.
+func (m *Module) write(d document, next ipc.EngineerSettings2) error {
 	path := ipc.EngineerSettings2Path(m.path)
 	options := module.SaveOptions{Limit: controlLimit}
 	// Roto: se deja una copia antes de sustituirlo.
@@ -159,24 +195,18 @@ func (m *Module) save(now time.Time, prefs Prefs, base string) (any, error) {
 			err = m.files.Save(copyPath, d.v2, previous, options)
 		}
 		if err != nil {
-			return nil, module.FileError(err)
+			return err
 		}
 	}
 	data, err := jsonx.Marshal(next)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	var indented bytes.Buffer
 	if err := json.Indent(&indented, data, "", "  "); err != nil {
-		return nil, err
+		return err
 	}
-	switch err := m.files.Save(path, indented.Bytes(), d.v2, options); {
-	case errors.Is(err, module.ErrFileConflict):
-		return nil, changed()
-	case err != nil:
-		return nil, module.FileError(err)
-	}
-	return saveReply{Value: m.view(now)}, nil
+	return m.files.Save(path, indented.Bytes(), d.v2, options)
 }
 
 // checkKey comprueba una tecla recién elegida contra los perfiles del Lanzador y
@@ -251,7 +281,7 @@ func (m *Module) answer(h module.Host, result string) error {
 }
 
 func (m *Module) emit(h module.Host, force bool) error {
-	view := m.view(h.Now())
+	view := m.view(h)
 	data, err := jsonx.Marshal(view)
 	if err != nil {
 		return err

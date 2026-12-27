@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	core "vantare/core/internal/engineer"
 	"vantare/core/internal/hubhost/corpustest"
 	"vantare/core/internal/hubhost/filestest"
 	"vantare/core/internal/hubhost/module"
@@ -60,11 +61,15 @@ type host struct {
 	module.Host
 	now        time.Time
 	subscribed bool
+	denied     bool
 	events     []View
 	replies    []string
 }
 
-func (h *host) Now() time.Time         { return h.now }
+func (h *host) Now() time.Time { return h.now }
+func (h *host) Status() module.CoreStatus {
+	return module.CoreStatus{Access: module.AccessView{Engineer: !h.denied}}
+}
 func (h *host) Subscribed(string) bool { return h.subscribed }
 func (h *host) Emit(_ string, payload any) error {
 	h.events = append(h.events, payload.(module.Value[View]).Value)
@@ -88,6 +93,7 @@ func setup(t *testing.T) *fixture {
 	dir := t.TempDir()
 	f := &fixture{t: t, dir: dir, h: &host{now: time.Now()},
 		m: New(&filestest.Files{}, filepath.Join(dir, "engineer.json"), filepath.Join(dir, "launcher.json"))}
+	f.m.packs = core.NewPacks(filepath.Join(dir, "voces"))
 	f.m.probe = func(k launcher.Hotkey) error { f.probed = append(f.probed, k); return f.taken }
 	return f
 }
@@ -143,14 +149,14 @@ func TestSettingsStartFromTheOldDocumentAndNeverTouchIt(t *testing.T) {
 	f := setup(t)
 	f.write("engineer.json", oldV1)
 	v := f.get()
-	if v.Unreadable || v.Settings != (Prefs{Enabled: true, Locale: "en", Volume: 0, Spotter: true, Fuel: true, Pitstops: true}) {
+	if v.Unreadable || v.Settings != (Prefs{Locale: "en", Volume: 0, Spotter: true, Fuel: true, Pitstops: true}) {
 		t.Fatalf("%+v", v)
 	}
 	if v.Phrases[0] != (Phrase{"spotter", "spotter.car_left", "Car left"}) || len(v.Phrases) != 5 {
 		t.Fatal("las frases salen del núcleo, en su idioma", v.Phrases)
 	}
 	next := v.Settings
-	next.Volume = 40
+	next.Volume, next.Enabled = 40, true
 	if _, err := f.save(next, v.Revision); err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +165,7 @@ func TestSettingsStartFromTheOldDocumentAndNeverTouchIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Lo que la pantalla no enseña (estrategia) se conserva.
-	if written.Volume != 40 || !written.Strategy || written.Families.Flags || f.read("engineer.json") != oldV1 {
+	if written.Volume != 40 || !written.Enabled || !written.Strategy || written.Families.Flags || f.read("engineer.json") != oldV1 {
 		t.Fatalf("%+v", written)
 	}
 }
@@ -257,8 +263,49 @@ func TestStateComesOnlyFromALiveEngineer(t *testing.T) {
 		t.Fatalf("%+v", v)
 	}
 	f.h.now = f.h.now.Add(heartbeatLimit)
-	if v = f.get(); v.Running || v.Muted || len(v.MissingVoices) != 0 {
-		t.Fatalf("un latido viejo no cuenta: %+v", v)
+	if v = f.get(); v.Running || v.Muted || len(v.MissingVoices) != 4 {
+		t.Fatalf("un latido viejo no cuenta y sin clips no hay voz: %+v", v)
+	}
+}
+
+func TestSwitchedOnItStartsAndThenDoesNot(t *testing.T) {
+	f := setup(t)
+	if v := f.get(); v.Settings.Enabled || v.Starting {
+		t.Fatalf("de fábrica, apagado: %+v", v)
+	}
+	if _, err := f.call("engineer.restart", `{"method":"engineer.restart"}`); !errors.Is(err, module.ErrRejected) {
+		t.Fatal("apagado no se rearranca", err)
+	}
+	v := f.get()
+	v.Settings.Enabled, v.Settings.Volume = true, 30
+	if _, err := f.save(v.Settings, v.Revision); err != nil {
+		t.Fatal(err)
+	}
+	starting := func(want bool, why string) {
+		t.Helper()
+		if v := f.get(); v.Starting != want || v.Running {
+			t.Fatalf("%s: %+v", why, v)
+		}
+	}
+	starting(true, "recién encendido")
+	f.h.now = f.h.now.Add(startWait)
+	starting(false, "no arranca")
+	reply, err := f.call("engineer.restart", `{"method":"engineer.restart"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := reply.(module.Value[View]).Value; !v.Starting || v.Settings.Volume != 30 ||
+		!strings.Contains(f.read("engineer-2.json"), `"restart": 1`) {
+		t.Fatalf("%+v %s", v, f.read("engineer-2.json"))
+	}
+	// Sin derecho nadie lo arranca: el plazo cuenta desde que vuelve.
+	f.h.denied = true
+	starting(false, "sin derecho")
+	f.h.now, f.h.denied = f.h.now.Add(startWait), false
+	starting(true, "derecho recuperado")
+	f.alive("")
+	if v := f.get(); !v.Running || v.Starting {
+		t.Fatalf("%+v", v)
 	}
 }
 

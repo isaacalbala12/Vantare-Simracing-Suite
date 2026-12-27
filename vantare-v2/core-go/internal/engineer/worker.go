@@ -17,7 +17,7 @@ const (
 	staleAfter   = 500 * time.Millisecond
 )
 
-// DefaultSettings son los ajustes sin documento.
+// DefaultSettings son los ajustes sin documento: apagado.
 func DefaultSettings() ipc.EngineerSettings2 {
 	v1 := ipc.DefaultEngineerSettings()
 	v1.Voice = true

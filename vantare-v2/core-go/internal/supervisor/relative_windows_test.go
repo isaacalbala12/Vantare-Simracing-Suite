@@ -20,7 +20,7 @@ const (
 	relativeMode = "VANTARE_TEST_RELATIVE"
 )
 
-var optionalExes = map[string]string{relativeExe: "relative", motorExe: "motor"}
+var optionalExes = map[string]string{relativeExe: "relative", motorExe: "motor", engineerExe: "engineer"}
 
 // optionals: cada opcional, el entorno que lo enciende y su nombre en el registro.
 var optionals = []struct{ exe, name, env, service string }{
@@ -198,7 +198,7 @@ func TestTheRelativeOptionOnlyAddsItsProcess(t *testing.T) {
 		}
 		names := []string{"núcleo", "overlays"}
 		if installation != "" {
-			names = append(names, "Hub")
+			names = append(names, "Engineer", "Hub")
 		}
 		for i, s := range today {
 			if len(today) != len(names) || s.Name != names[i] || s.Policy.SessionBudget {

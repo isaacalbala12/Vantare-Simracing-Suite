@@ -46,6 +46,7 @@ function view(value: unknown): boolean {
       "unreadable",
       "settings",
       "running",
+      "starting",
       "muted",
       "keyState",
       "missingVoices",
@@ -55,6 +56,7 @@ function view(value: unknown): boolean {
     bool(value.unreadable) &&
     prefs(value.settings) &&
     bool(value.running) &&
+    bool(value.starting) &&
     bool(value.muted) &&
     oneOf(value.keyState, engineerKeyStates) &&
     Array.isArray(value.missingVoices) &&

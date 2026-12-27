@@ -64,19 +64,22 @@ export function create(context: MockContext): MockHandler {
   view.revision = "1";
   // Con el Hub abierto no hay juego en marcha: la tecla espera.
   view.keyState = "waiting";
-  if (scene === "apagado") view.settings.enabled = false;
+  if (scene.startsWith("apagado")) view.settings.enabled = false;
   if (scene === "callado") view.muted = true;
   if (scene === "sinvoz") {
     view.settings.locale = "it";
     view.missingVoices = ["it"];
   }
-  if (scene === "parado" || scene === "apagado") {
+  // Lo de hoy en un PC recién instalado: ningún idioma tiene voz.
+  if (scene === "soloescrito" || scene === "apagado")
+    view.missingVoices = ["es", "en", "it", "pt-BR"];
+  if (["parado", "apagado", "apagadovoz", "arrancando"].includes(scene)) {
     view = {
       ...view,
       running: false,
       muted: false,
+      starting: scene === "arrancando",
       keyState: "none",
-      missingVoices: [],
     };
   }
   if (scene === "teclaocupada") view.keyState = "inUse";
@@ -119,7 +122,13 @@ export function create(context: MockContext): MockHandler {
         // En la maqueta de datos, F9 ya es de un perfil del Lanzador.
         const taken = settings.muteKey === "f9";
         if (taken) settings.muteKey = view.settings.muteKey;
-        view = { ...view, settings, revision: String(++revision) };
+        view = {
+          ...view,
+          settings,
+          running: settings.enabled && scene !== "parado",
+          starting: false,
+          revision: String(++revision),
+        };
         return {
           kind: "response",
           id,
@@ -130,6 +139,13 @@ export function create(context: MockContext): MockHandler {
           },
         };
       }
+      case "engineer.restart":
+        view = { ...view, starting: true };
+        return {
+          kind: "response",
+          id,
+          result: { method: "engineer.restart", value: view },
+        };
       case "engineer.preview":
         return {
           kind: "response",

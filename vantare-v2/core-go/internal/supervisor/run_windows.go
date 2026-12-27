@@ -299,6 +299,18 @@ func (w Wiring) setup(config Config) (services []Service, workers []Worker, allo
 			workers = append(workers, host)
 		}
 	}
+	data, dataErr := dataRoot()
+	var engineerWanted func() bool // nil fuera del producto instalado: manda --engineer
+	if config.Installation != "" && dataErr == nil {
+		native := filepath.Join(data, "Vantare", "native")
+		settings := filepath.Join(native, "engineer.json")
+		engineerWanted = engineerSwitch(ipc.EngineerSettings2Path(settings))
+		if config.Engineer == nil {
+			config.Engineer = &Program{filepath.Join(filepath.Dir(config.Core.Path), "vantare-engineer.exe"), []string{"--pipe",
+				"--cursor", filepath.Join(native, "engineer-cursor.json"), "--settings", settings,
+				"--pipe-name", photo, "--core-image", config.Core.Path}}
+		}
+	}
 	if config.Engineer != nil && w.EngineerAllowed != nil {
 		allowed, err = w.EngineerAllowed(photo, config.Core.Path)
 		if err != nil {
@@ -306,7 +318,6 @@ func (w Wiring) setup(config Config) (services []Service, workers []Worker, allo
 			allowed, err = nil, nil
 		}
 	}
-	data, dataErr := dataRoot()
 	motor := config.Motor != "" && config.Motor != "ninguno"
 	var hubArgs, hubEnv []string
 	if !motor {
@@ -341,7 +352,7 @@ func (w Wiring) setup(config Config) (services []Service, workers []Worker, allo
 		services = append(services, Service{Name: "diagnóstico", Program: Program{filepath.Join(filepath.Dir(image), "vantare-services.exe"), []string{"--diagnostics"}}, Policy: ObserverPolicy()})
 	}
 	if config.Engineer != nil {
-		services = append(services, Service{Name: "Engineer", Program: *config.Engineer, Policy: PermittedPolicy(config.Restarts)})
+		services = append(services, Service{Name: "Engineer", Program: *config.Engineer, Policy: PermittedPolicy(min(config.Restarts, engineerRestarts)), Wanted: engineerWanted})
 	}
 	if config.Installation != "" {
 		if hubArgs == nil {
@@ -434,10 +445,42 @@ func generalSetting(raw []byte, key string) (bool, bool) {
 	return enabled, ok
 }
 
-// obsWanted sigue «Publicar en OBS» en marcha: mira la fecha del archivo de
-// ajustes y solo lo lee si ha cambiado. Sin él, o sin el campo, apagado.
+// obsWanted sigue «Publicar en OBS» en marcha. Sin el campo, apagado.
 func obsWanted(hub string) func() bool {
-	path := filepath.Join(hub, "hub-settings.json")
+	return switchIn(filepath.Join(hub, "hub-settings.json"), 32*1024, func(raw []byte, _ bool) bool {
+		wanted, _ := generalSetting(raw, "obs")
+		return wanted
+	})
+}
+
+// engineerRestarts: los del Ingeniero antes de dejarlo parado.
+const engineerRestarts = 3
+
+// engineerSwitch sigue engineer-2.json. Solo un documento válido lo enciende; uno
+// roto deja lo que hubiera. Si sube «restart», dice que no una vez: el proceso se
+// para, o deja de estar rendido, y empieza de cero.
+func engineerSwitch(path string) func() bool {
+	var restart uint64
+	again := false
+	read := switchIn(path, 64*1024, func(raw []byte, wanted bool) bool {
+		var settings ipc.EngineerSettings2
+		if json.Unmarshal(raw, &settings) != nil || settings.Validate() != nil {
+			return wanted
+		}
+		again = wanted && settings.Restart != restart
+		restart = settings.Restart
+		return settings.Enabled
+	})
+	return func() bool {
+		wanted := read() && !again
+		again = false
+		return wanted
+	}
+}
+
+// switchIn sigue en marcha un interruptor guardado en path: mira la fecha del
+// archivo y solo lo lee, con lo que valía antes, si ha cambiado. Sin él, apagado.
+func switchIn(path string, limit int64, value func(raw []byte, before bool) bool) func() bool {
 	var changed time.Time
 	var size int64
 	var wanted bool
@@ -453,12 +496,12 @@ func obsWanted(hub string) func() bool {
 		if info.ModTime().Equal(changed) && info.Size() == size {
 			return wanted
 		}
-		raw, err := readLimited(path, 32*1024)
+		raw, err := readLimited(path, limit)
 		if err != nil {
 			return wanted
 		}
 		changed, size = info.ModTime(), info.Size()
-		wanted, _ = generalSetting(raw, "obs")
+		wanted = value(raw, wanted)
 		return wanted
 	}
 }

@@ -116,6 +116,9 @@ pub(crate) fn corpus() -> serde_json::Value {
                 name: "Carrera".into(),
             }),
         },
+        Reply::EngineerRestart {
+            value: view.clone(),
+        },
         Reply::EngineerPreview {
             result: EngineerPreviewResult::Played,
         },
@@ -138,6 +141,7 @@ pub(crate) fn corpus() -> serde_json::Value {
             settings: view.settings.clone(),
             base_revision: view.revision.clone(),
         },
+        Request::EngineerRestart {},
         Request::EngineerPreview {
             intent: "spotter.car_left".into(),
         },

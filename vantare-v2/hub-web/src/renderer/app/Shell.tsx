@@ -329,8 +329,10 @@ function ShellContent() {
           document.documentElement.dataset.scheme === "dark" ? "light" : "dark",
       });
   }
+  // Si se pierde el derecho con el Ingeniero abierto, su pantalla lo dice.
+  const cut = ui.section === "engineer" && !core.access.engineer;
   const section =
-    inMenu(ui.section) || visible(ui.section, core.access, analisisBeta)
+    cut || inMenu(ui.section) || visible(ui.section, core.access, analisisBeta)
       ? ui.section
       : "home";
   const reason = closed(section, core.access, analisisBeta);

@@ -16,8 +16,10 @@ import (
 // El punto de control es `[época,índice]`, como en el cable.
 const checkpointLimit = 128
 
-// LoadCursor devuelve nil si no hay punto de control. No hay respaldo ante
-// corrupción.
+// errDamagedCheckpoint: el archivo se lee, pero no dice nada válido.
+var errDamagedCheckpoint = errors.New("checkpoint inválido")
+
+// LoadCursor devuelve nil si no hay punto de control.
 func LoadCursor(path string) (*flows.Cursor, error) {
 	file, err := files.OpenShared(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -32,14 +34,14 @@ func LoadCursor(path string) (*flows.Cursor, error) {
 		return nil, err
 	}
 	if len(data) > checkpointLimit {
-		return nil, errors.New("checkpoint demasiado grande")
+		return nil, fmt.Errorf("%w: demasiado grande", errDamagedCheckpoint)
 	}
 	var fields []*uint64
 	if err := json.Unmarshal(data, &fields); err != nil {
-		return nil, fmt.Errorf("checkpoint inválido: %w", err)
+		return nil, fmt.Errorf("%w: %w", errDamagedCheckpoint, err)
 	}
 	if len(fields) != 2 || fields[0] == nil || fields[1] == nil || *fields[1] == ^uint64(0) {
-		return nil, errors.New("checkpoint inválido")
+		return nil, errDamagedCheckpoint
 	}
 	return &flows.Cursor{Epoch: *fields[0], Index: *fields[1]}, nil
 }

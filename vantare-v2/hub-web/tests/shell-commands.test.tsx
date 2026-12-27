@@ -30,6 +30,7 @@ import { Shell } from "../src/renderer/app/Shell";
 import { UiProvider } from "../src/renderer/app/UiState";
 import { Client, HostFailure } from "../src/renderer/bridge/client";
 import { commandsText as text } from "../src/renderer/i18n/commands.es";
+import { engineer as engineerText } from "../src/renderer/i18n/engineer.es";
 import { zoomText } from "../src/renderer/i18n/zoom.es";
 import { ReportsProvider } from "../src/renderer/screens/testing/ReportsState";
 import type { PaletteCommand } from "../src/renderer/ui/CommandPalette";
@@ -581,6 +582,33 @@ it("warns and opens Launcher when the favorite shortcut loses verified access", 
     ).toBe("launcher"),
   );
   expect(document.querySelector(".v-toast")).toBeTruthy();
+});
+
+it("keeps the engineer screen open and says why when its access is cut", async () => {
+  await mount();
+  const settings = cache.getQueryData<SettingsView>(settingsKey);
+  if (!settings) throw new Error("Missing settings");
+  act(() => {
+    cache.setQueryData(settingsKey, betaSettings(settings));
+  });
+  const give = (engineer: boolean) => {
+    const core = structuredClone(cache.getQueryData<CoreStatus>(coreKey));
+    if (!core) throw new Error("Missing core");
+    core.access.tester = true;
+    core.access.engineer = engineer;
+    act(() => cache.setQueryData(coreKey, core));
+  };
+  const nav = () => document.querySelector('[data-nav="engineer"]');
+  give(true);
+  await waitFor(() => expect(nav()).toBeTruthy());
+  await userEvent.setup().keyboard("{Escape}");
+  fireEvent.click(nav() as Element);
+  await waitFor(() => expect(nav()?.getAttribute("aria-current")).toBe("page"));
+  give(false);
+  expect(await screen.findByText(engineerText.noAccess)).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: engineerText.account }),
+  ).toBeTruthy();
 });
 
 it("offers only registered navigation destinations and never Workshop, with an orphan control", async () => {

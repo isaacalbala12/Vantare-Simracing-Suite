@@ -184,7 +184,7 @@ func TestSettingsPollKeepsLastValid(t *testing.T) {
 	factory := ipc.DefaultEngineerSettings()
 	factory.Voice = true
 	changed := factory
-	changed.Enabled = false
+	changed.Locale = "en"
 	check(t, os.WriteFile(path, settingsJSON(t, factory), 0o600))
 	check(t, d.poll(now))
 	stamp := modified(path)
@@ -194,7 +194,7 @@ func TestSettingsPollKeepsLastValid(t *testing.T) {
 	}
 	write(settingsJSON(t, changed))
 	check(t, d.poll(now.Add(999*ms)))
-	if !d.settings.Enabled {
+	if d.settings.Locale != "es" {
 		t.Fatal("releyó antes de 1 s sin cambio de mtime")
 	}
 	check(t, d.poll(now.Add(time.Second)))
@@ -231,7 +231,7 @@ func TestStatusReportWritesOnlyOnChange(t *testing.T) {
 	clips := filepath.Join(root, "clips")
 	check(t, os.Mkdir(clips, 0o700))
 	r := radio(t, LocaleEs, clips)
-	seed := DefaultSettings()
+	seed := switchedOn()
 	seed.Volume = 100
 	local := NewLocal(filepath.Join(root, "engineer.json"), seed, clips)
 	var out bytes.Buffer
@@ -384,9 +384,22 @@ func TestGapsAndFailedCheckpoint(t *testing.T) {
 	}
 	for _, corrupt := range []string{"corrupto", "[1]", "[1,null]", "[1,2,3]", "[1.0,2]", "null", "[1,18446744073709551615]", strings.Repeat(" ", 129)} {
 		check(t, os.WriteFile(path, []byte(corrupt), 0o600))
-		if _, err := Resume(path); err == nil {
-			t.Error("sin respaldo ante corrupción", corrupt)
+		if _, err := LoadCursor(path); err == nil {
+			t.Error("dado por bueno", corrupt)
 		}
+		// Dañado cuenta como ninguno: base nueva, sin avisos viejos, y se rehace.
+		resumed, err := Resume(path)
+		if err != nil || resumed.Cursor() != nil {
+			t.Fatal("no vuelve a arrancar", corrupt, err)
+		}
+		applied, err := resumed.Apply(frame(t, next, restarted, nil), path)
+		check(t, err)
+		if saved, err := LoadCursor(path); !applied.Baseline || applied.Event != nil || applied.Fact != nil || err != nil || *saved != restarted.Tail() {
+			t.Fatal(corrupt, applied, saved, err)
+		}
+	}
+	if _, err := Resume(root); err == nil {
+		t.Error("un fallo del disco no es un archivo dañado")
 	}
 }
 

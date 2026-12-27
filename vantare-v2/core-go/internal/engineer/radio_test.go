@@ -102,7 +102,18 @@ func radio(t *testing.T, locale Locale, clips string) *Radio {
 	t.Helper()
 	r, err := NewRadio(locale, clips)
 	check(t, err)
+	settings := r.settings
+	settings.Enabled = true // de fábrica, apagado
+	_, err = r.Configure(settings)
+	check(t, err)
 	return r
+}
+
+// switchedOn son los de fábrica después de encenderlo.
+func switchedOn() ipc.EngineerSettings2 {
+	settings := DefaultSettings()
+	settings.Enabled = true
+	return settings
 }
 
 func ingest(t *testing.T, r *Radio, s *domain.Snapshot, applied Applied, now time.Duration, out *bytes.Buffer) {
@@ -113,7 +124,7 @@ func ingest(t *testing.T, r *Radio, s *domain.Snapshot, applied Applied, now tim
 // configure parte de todo encendido y sin voz.
 func configure(t *testing.T, r *Radio, change func(*ipc.EngineerSettings2)) {
 	t.Helper()
-	settings := DefaultSettings()
+	settings := switchedOn()
 	settings.Volume = 0
 	change(&settings)
 	_, err := r.Configure(settings)

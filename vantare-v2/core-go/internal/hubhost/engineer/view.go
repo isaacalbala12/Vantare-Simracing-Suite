@@ -7,6 +7,7 @@ import (
 	"time"
 
 	core "vantare/core/internal/engineer"
+	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/ipc"
 )
 
@@ -48,6 +49,7 @@ type View struct {
 	Unreadable    bool     `json:"unreadable"`
 	Settings      Prefs    `json:"settings"`
 	Running       bool     `json:"running"`
+	Starting      bool     `json:"starting"`
 	Muted         bool     `json:"muted"`
 	KeyState      string   `json:"keyState"`
 	MissingVoices []string `json:"missingVoices"`
@@ -140,7 +142,8 @@ func (m *Module) read() document {
 	return d
 }
 
-func (m *Module) view(now time.Time) View {
+func (m *Module) view(h module.Host) View {
+	now := h.Now()
 	d := m.read()
 	v := View{Revision: d.revision, Unreadable: d.unreadable, Settings: prefsOf(d.settings),
 		KeyState: "none", MissingVoices: []string{}, Phrases: []Phrase{}}
@@ -150,18 +153,30 @@ func (m *Module) view(now time.Time) View {
 		v.Phrases = append(v.Phrases, Phrase{family, intent.Key(), intent.Text(locale)})
 	}
 	s := m.readStatus(now)
+	assets := m.packs.Complete
+	if s != nil {
+		assets = s.Assets
+	} else {
+		m.packs.Scan()
+	}
+	for _, code := range []string{"es", "en", "it", "pt-BR"} {
+		if !assets[code] {
+			v.MissingVoices = append(v.MissingVoices, code)
+		}
+	}
+	if s != nil || !v.Settings.Enabled || !h.Status().Access.Engineer {
+		m.since = time.Time{}
+	} else if m.since.IsZero() {
+		m.since = now
+	}
 	if s == nil {
+		v.Starting = !m.since.IsZero() && now.Sub(m.since) < startWait
 		return v
 	}
 	v.Running, v.Muted = true, s.Mute.Muted
 	// Con otra tecla recién guardada, lo que diga de la anterior no vale.
 	if state, ok := keyStates[s.Mute.State]; ok && s.Mute.Key == v.Settings.MuteKey {
 		v.KeyState = state
-	}
-	for _, code := range []string{"es", "en", "it", "pt-BR"} {
-		if !s.Assets[code] {
-			v.MissingVoices = append(v.MissingVoices, code)
-		}
 	}
 	return v
 }

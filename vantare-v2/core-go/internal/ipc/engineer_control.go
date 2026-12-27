@@ -61,9 +61,10 @@ func (s EngineerSettings2) Validate() error {
 	return EngineerSettings{Version: 1, Locale: s.Locale}.Validate()
 }
 
-// V2 es lo que un v1 ya hacía, dicho en v2.
+// V2 es lo que un v1 ya hacía, dicho en v2, pero apagado: el v1 nacía encendido y
+// no dice si alguien lo quiso así. Encenderlo solo lo hace el v2.
 func (s EngineerSettings) V2() EngineerSettings2 {
-	v := EngineerSettings2{Version: 2, Enabled: s.Enabled, Locale: s.Locale, Families: s.Families,
+	v := EngineerSettings2{Version: 2, Locale: s.Locale, Families: s.Families,
 		Spotter: true, Strategy: true}
 	if s.Voice {
 		v.Volume = 100

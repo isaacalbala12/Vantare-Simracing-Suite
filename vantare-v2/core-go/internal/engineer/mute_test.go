@@ -69,7 +69,7 @@ func TestMuteKeySilencesUntilTheNextSession(t *testing.T) {
 	r := radio(t, LocaleEs, "fixture")
 	voice := &countedVoice{}
 	r.voice = voice
-	local := NewLocal(filepath.Join(t.TempDir(), "engineer.json"), DefaultSettings(), "")
+	local := NewLocal(filepath.Join(t.TempDir(), "engineer.json"), switchedOn(), "")
 	keys := &fakeKeyboard{}
 	local.mute.keys = keys
 	settings := func(key string) {

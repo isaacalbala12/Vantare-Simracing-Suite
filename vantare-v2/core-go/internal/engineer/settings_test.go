@@ -13,7 +13,7 @@ import (
 	"vantare/core/internal/ipc"
 )
 
-// El v1 se traduce sin cambiar de sentido y no se toca; el v2 manda en cuanto
+// El v1 se traduce sin cambiar de sentido, salvo que queda apagado, y no se toca; el v2 manda en cuanto
 // existe y, roto o retirado, deja lo último válido.
 func TestSettingsMoveFromV1ToV2(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "engineer.json")
@@ -24,12 +24,13 @@ func TestSettingsMoveFromV1ToV2(t *testing.T) {
 	now := time.Now()
 	next := func() error { now = now.Add(time.Second); return d.poll(now) }
 	check(t, next())
-	want := ipc.EngineerSettings2{Version: 2, Enabled: true, Locale: "en", Spotter: true, Strategy: true,
+	want := ipc.EngineerSettings2{Version: 2, Locale: "en", Spotter: true, Strategy: true,
 		Families: ipc.EngineerFamilies{Flags: true, Laps: true}}
 	if d.settings != want {
 		t.Fatal(d.settings)
 	}
 	v2 := want
+	v2.Enabled = true
 	v2.Volume, v2.Spotter, v2.Strategy, v2.MuteKey, v2.Restart = 40, false, false, "f9", 3
 	good := settingsJSON(t, v2)
 	check(t, os.WriteFile(path2, good, 0o600))
@@ -65,7 +66,7 @@ func TestSettingsMoveFromV1ToV2(t *testing.T) {
 	// Un v2 roto al arrancar: los de fábrica, con aviso.
 	check(t, os.WriteFile(path2, []byte("{"), 0o600))
 	d = settingsDocument{path: path, settings: DefaultSettings()}
-	if next() == nil || d.settings != DefaultSettings() || d.settings.Volume != 100 {
+	if next() == nil || d.settings != DefaultSettings() || d.settings.Volume != 100 || d.settings.Enabled {
 		t.Fatal("sin nada válido", d.settings)
 	}
 }

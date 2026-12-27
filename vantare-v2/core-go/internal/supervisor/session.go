@@ -51,7 +51,7 @@ type Policy struct {
 //	núcleo      | se cierra todo, código 1             | se cierra todo
 //	overlays    | se sigue, espera creciente hasta 30 s| se cierra todo (bandeja)
 //	Hub         | parado; reabrir Vantare lo reintenta | se cierra todo (ventana)
-//	Engineer    | parado hasta volver a abrir Vantare  | parado
+//	Engineer    | parado hasta volver a arrancarlo     | parado
 //	Relative    | parado hasta volver a abrir Vantare  | parado
 //	Motor       | parado hasta volver a abrir Vantare  | parado
 //	OBS         | parado hasta apagarlo y encenderlo   | parado

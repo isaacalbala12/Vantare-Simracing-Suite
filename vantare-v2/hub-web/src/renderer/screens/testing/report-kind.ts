@@ -1,7 +1,10 @@
 import type { ReportFields } from "../../../contract/generated/testing";
 import { reportFieldLimits } from "../../../contract/generated/testing";
 import { reportText as text } from "../../i18n/testing-report";
+import { pruebasText } from "./pruebas.es";
 
+/** Caracteres que admite el servidor. */
+export const sentTextLimit = 1000;
 const prefixes = ["Tipo: Algo falla\n", "Tipo: Sugerencia\n"] as const;
 export function reportSuggestion(context: string) {
   return context.startsWith(prefixes[1]);
@@ -17,6 +20,42 @@ export function withReportKind(
   return new TextEncoder().encode(result).length <= reportFieldLimits[3]
     ? result
     : undefined;
+}
+
+/** El título que pide el servidor sale de lo que se ha escrito. */
+export const titleFrom = (value: string) =>
+  Array.from(value.replace(/\s+/g, " ").trim()).slice(0, 80).join("").trim();
+
+/** Lo que se envía de lo escrito; igual que sentText en los servicios (report/text.go). */
+export function sentText(fields: ReportFields) {
+  const title = titleFrom(fields.observedText);
+  const context = prefixes.reduce<string>(
+    (value, prefix) =>
+      value.startsWith(prefix) ? value.slice(prefix.length) : value,
+    fields.contextText,
+  );
+  const extra = [
+    [
+      pruebasText.oldTitle,
+      fields.actionText === title ? "" : fields.actionText,
+    ],
+    [
+      pruebasText.oldExpected,
+      fields.expectedText === pruebasText.unsaid ? "" : fields.expectedText,
+    ],
+    [pruebasText.oldContext, context],
+  ].filter(([, value]) => value.trim());
+  const body = [
+    fields.observedText,
+    ...extra.map(([name, value]) => `${name}: ${value}`),
+  ].join("\n\n");
+  return {
+    title,
+    body,
+    fits:
+      Array.from(body).length <= sentTextLimit &&
+      new TextEncoder().encode(body).length <= reportFieldLimits[2],
+  };
 }
 
 export function reportErrors(fields: ReportFields) {

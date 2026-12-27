@@ -11,6 +11,7 @@ import {
   reportScreenshotsAvailable,
   testingIdLimits,
 } from "../contract/generated/contract";
+import { sentText } from "../renderer/screens/testing/report-kind";
 import { mockLog } from "./triage";
 
 export function createTestingMock(
@@ -208,12 +209,11 @@ export function createTestingMock(
             .toString(16)
             .padStart(testingIdLimits.previewId, "0"),
           digest: "b".repeat(64),
-          // Services Submission::new keeps tester notes in the local draft only.
           fields: {
             module: draft.fields.module,
-            actionText: "Informe estructurado",
-            expectedText: "Revisión humana pendiente",
-            observedText: "Revisión humana pendiente",
+            actionText: sentText(draft.fields).title,
+            expectedText: "",
+            observedText: sentText(draft.fields).body,
             contextText: "",
           },
           appVersion: "0.0.0",

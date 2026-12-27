@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 // «Adjuntar el registro»: va dentro del informe, en un solo envío y con una sola
-// revisión, y nada de lo escrito sale del PC.
+// revisión, con lo escrito tal cual.
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Client } from "../src/renderer/bridge/client";
@@ -59,9 +59,10 @@ it("reviews report and log together and sends them in one request", async () => 
   fireEvent.click(button(ui.review));
   const accept = await screen.findByRole("checkbox", { name: consent });
   expect(log()?.textContent).toContain("p_attachments");
-  expect(
-    screen.getByRole("region", { name: ui.all }).textContent,
-  ).not.toContain("TEXTO_PRIVADO");
+  // Lo escrito se enseña una vez, no otra dentro del registro.
+  const panel = screen.getByRole("region", { name: ui.all }).textContent;
+  expect(panel?.split("TEXTO_PRIVADO")).toHaveLength(2);
+  expect(log()?.textContent).not.toMatch(/p_title|p_body/);
   expect(button(reportText.send).disabled).toBe(true);
   fireEvent.click(accept);
   await waitFor(() => expect(button(reportText.send).disabled).toBe(false));
@@ -74,15 +75,35 @@ it("reviews report and log together and sends them in one request", async () => 
   ]);
 });
 
-it("says what goes out and that the written text does not", async () => {
+it("says what goes out, with the written text as it is", async () => {
   await fill();
   fireEvent.click(button(ui.review));
   await screen.findByRole("checkbox", { name: reportText.consent });
   const panel = screen.getByRole("region", { name: ui.all }).textContent;
-  for (const part of [ui.staysHere, ui.kind, ui.bug, ui.where, ui.version])
+  for (const part of ["TEXTO_PRIVADO", ui.kind, ui.bug, ui.where, ui.version])
     expect(panel).toContain(part);
-  // El relleno que exige el servidor no se enseña como si fuera del tester.
-  expect(panel).not.toContain("Informe estructurado");
+  expect(screen.getByText(ui.noPersonal)).toBeTruthy();
+});
+
+it("shows markup and links as plain text", async () => {
+  await fill();
+  const written = "<b>negrita</b>\nhttps://ejemplo.invalid";
+  fireEvent.change(box(ui.field), { target: { value: written } });
+  fireEvent.click(button(ui.review));
+  await screen.findByRole("checkbox", { name: reportText.consent });
+  const panel = screen.getByRole("region", { name: ui.all });
+  expect(panel.textContent).toContain(written);
+  expect(panel.querySelector("b, a")).toBeNull();
+});
+
+it("does not review a text longer than the server admits", async () => {
+  await fill();
+  fireEvent.change(box(ui.field), { target: { value: "a".repeat(1001) } });
+  expect(screen.getByText(ui.tooLong)).toBeTruthy();
+  expect(button(ui.send).disabled).toBe(true);
+  fireEvent.change(box(ui.field), { target: { value: "a".repeat(1000) } });
+  expect(screen.queryByText(ui.tooLong)).toBeNull();
+  await waitFor(() => expect(button(ui.send).disabled).toBe(false));
 });
 
 it("revokes the reviewed log when the text changes", async () => {

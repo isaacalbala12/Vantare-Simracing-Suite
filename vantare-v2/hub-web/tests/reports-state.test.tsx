@@ -405,7 +405,7 @@ describe("protected report draft behavior", () => {
       await hook.result.current.prepare();
     });
     expect(hook.result.current.preview?.fields.actionText).toBe(
-      "Informe estructurado",
+      "Resultado",
     );
     act(() => hook.result.current.setConsent(true));
     act(() => hook.result.current.edit({ actionText: "Otro contenido" }));

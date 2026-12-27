@@ -47,8 +47,7 @@ it("keeps the draft and shows what would go, without preview or send requests", 
   expect(await screen.findByRole("button", { name: ui.saved })).toBeTruthy();
   fireEvent.click(button(ui.reviewOff));
   const panel = screen.getByRole("region", { name: ui.allOff }).textContent;
-  expect(panel).toContain(ui.staysHere);
-  expect(panel).not.toMatch(/Lo que has escrito\d|letra/);
+  expect(panel).toContain("Se quedó vacío");
   expect(panel).toContain(ui.bug);
   expect(panel).toContain(ui.pcHelp);
   expectNoSending();

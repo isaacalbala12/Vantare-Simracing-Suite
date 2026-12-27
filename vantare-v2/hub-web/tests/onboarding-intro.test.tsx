@@ -332,10 +332,8 @@ it("never offers a plan to a tester on the Account step", async () => {
   fake.request.mockResolvedValue(initial());
   const view = await accountPage();
   const plans = () =>
-    ["Elegir Pro", "Elegir Pro Plus"].filter((name) =>
-      screen.queryByRole("button", { name }),
-    );
-  expect(plans()).toHaveLength(2);
+    ["Elegir Pro"].filter((name) => screen.queryByRole("button", { name }));
+  expect(plans()).toHaveLength(1);
   view.account({
     signedIn: true,
     checking: false,
@@ -348,7 +346,7 @@ it("never offers a plan to a tester on the Account step", async () => {
   expect(art?.querySelector("h2")?.textContent).toBe("Tester");
   expect(art?.querySelectorAll("button, a")).toHaveLength(0);
   view.account({ signedIn: true, checking: false, blocked: false });
-  expect(plans()).toHaveLength(2);
+  expect(plans()).toHaveLength(1);
 });
 async function accountPage(full = false) {
   const view = mount(true, full);
@@ -414,10 +412,9 @@ it("serializes prices clicks, disables all plan actions and resets errors when l
   expect(
     fake.request.mock.calls.filter(([r]) => r.method === "onboarding.prices"),
   ).toHaveLength(1);
-  for (const name of ["Elegir Pro", "Elegir Pro Plus"])
-    expect(screen.getByRole("button", { name }).hasAttribute("disabled")).toBe(
-      true,
-    );
+  expect(
+    screen.getByRole("button", { name: "Elegir Pro" }).hasAttribute("disabled"),
+  ).toBe(true);
   await act(async () => reject(new Error("offline")));
   expect(screen.getByRole("alert").textContent).toContain(
     "No se han podido abrir los precios",

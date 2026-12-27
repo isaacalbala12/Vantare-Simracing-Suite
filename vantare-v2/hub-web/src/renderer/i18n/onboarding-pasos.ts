@@ -1,31 +1,7 @@
-import { perMonth } from "./plan-price";
-
 export const onboardingStepsText = {
-  normalPrice: "Precio normal: ",
   externalPage: "Abre una página externa en el navegador.",
   pricesFailed: "No se han podido abrir los precios. Vuelve a intentarlo.",
-  launchPrice: "Precio de lanzamiento",
-  launchUntil: (day: string) => `Hasta el ${day}`,
-  firstMonth: "Primer mes",
-  pro: "Pro",
-  plus: "Pro Plus",
-  proPrice: perMonth("3,99 €"),
-  proNormal: perMonth("5,99 €"),
-  plusPrice: perMonth("6,99 €"),
-  plusNormal: perMonth("9,99 €"),
-  proFeatures: [
-    "Todos los widgets",
-    "Sin la marca Vantare",
-    "Soporte en Discord",
-  ] as const,
-  plusFeatures: [
-    "Todo lo de Pro",
-    "Versiones nightly antes que nadie",
-    "Tests y previews",
-  ] as const,
   choosePro: "Elegir Pro",
-  choosePlus: "Elegir Pro Plus",
-  freeForever: "Gratis para siempre: Standings, Relative, Delta y Pedals",
 
   palette: "Estilo del Hub",
   scheme: "Modo de color",

@@ -57,7 +57,8 @@ type submission struct {
 }
 
 const (
-	osFamily    = "windows"
+	osFamily = "windows"
+	// Lo que mandaban los clientes anteriores en lugar del texto.
 	actionFixed = "Informe estructurado"
 	reviewFixed = "Revisión humana pendiente"
 )
@@ -74,35 +75,47 @@ func kindOf(context string) string {
 	return ""
 }
 
-// newSubmission no lleva la prosa del tester: se queda en el equipo.
+// newSubmission lleva lo que ha escrito el tester en ActionText (título) y
+// ObservedText (cuerpo). Va solo a nuestro servidor.
 func newSubmission(draft ipc.ReportDraft, env Environment) (submission, error) {
 	var none submission
 	if err := draftValid(draft, true); err != nil {
 		return none, err
 	}
-	if env.Channel != "nightly" && env.Channel != "testers" || env.AppVersion == "" || len(env.AppVersion) > 32 ||
-		env.OSVersion == "" || len(env.OSVersion) > 64 {
+	if !env.valid() {
 		return none, services.ErrDenied
 	}
+	title, body, err := sentText(draft.Fields)
+	if err != nil {
+		return none, err
+	}
 	return submission{
-		ContractVersion: "testing-center.v1", Channel: env.Channel, ActionText: actionFixed,
-		ExpectedText: reviewFixed, ObservedText: reviewFixed, AppVersion: env.AppVersion, OSFamily: osFamily,
+		ContractVersion: "testing-center.v1", Channel: env.Channel, ActionText: title,
+		ObservedText: body, AppVersion: env.AppVersion, OSFamily: osFamily,
 		OSVersion: env.OSVersion, Module: draft.Fields.Module, IdempotencyKey: draft.IdempotencyKey,
 		Kind: kindOf(draft.Fields.ContextText),
 	}, nil
 }
 
+func (e Environment) valid() bool {
+	return (e.Channel == "nightly" || e.Channel == "testers") && e.AppVersion != "" && len(e.AppVersion) <= 32 &&
+		e.OSVersion != "" && len(e.OSVersion) <= 64
+}
+
+// withoutText reconoce un intento guardado por un cliente anterior.
+func (s *submission) withoutText() bool {
+	return s.ActionText == actionFixed && s.ExpectedText == reviewFixed && s.ObservedText == reviewFixed
+}
+
 func (s *submission) valid() bool {
 	if s.ContractVersion != "testing-center.v1" || s.OSFamily != osFamily || s.IncludeDiagnostic || s.IncludeLogs ||
-		s.DiagnosticPayload != nil || s.DiagnosticDigest != nil || s.ActionText != actionFixed ||
-		s.ExpectedText != reviewFixed || s.ObservedText != reviewFixed || s.ContextText != "" ||
+		s.DiagnosticPayload != nil || s.DiagnosticDigest != nil || s.ContextText != "" ||
+		!s.withoutText() && (s.ExpectedText != "" || !textFits(s.ActionText, s.ObservedText)) ||
 		!slices.Contains([]string{"", "bug", "idea"}, s.Kind) {
 		return false
 	}
-	_, err := newSubmission(ipc.ReportDraft{SchemaVersion: 1, IdempotencyKey: s.IdempotencyKey, Fields: ipc.ReportFields{
-		ActionText: s.ActionText, ExpectedText: s.ExpectedText, ObservedText: s.ObservedText, Module: s.Module,
-	}}, Environment{Channel: s.Channel, AppVersion: s.AppVersion, OSVersion: s.OSVersion})
-	return err == nil
+	return hexID(s.IdempotencyKey, "draft_") && slices.Contains(modules, s.Module) &&
+		Environment{Channel: s.Channel, AppVersion: s.AppVersion, OSVersion: s.OSVersion}.valid()
 }
 
 // metadata son los datos del informe que salen, los mismos con y sin registro.
@@ -287,7 +300,7 @@ func (r *Reports) Prepare(request *bridge.Request, draft ipc.ReportDraft, env En
 	}
 	if collect != nil {
 		log, err := collect(func(p *ipc.TriagePacket) (ipc.ReportV2, error) {
-			return triage.Envelope(p, payload.Channel, payload.metadata())
+			return payload.withLog(p)
 		})
 		if err != nil {
 			return none, err
@@ -389,6 +402,7 @@ func (r *Reports) Send(request *bridge.Request, previewID string, store services
 	}
 	done := a
 	done.Phase, done.Images, done.Log = phase{confirmed, &receipt}, nil, nil
+	done.Payload.ActionText, done.Payload.ObservedText = "", "" // recibido: no hace falta otra copia
 	if err := saveAttempt(store, done); err != nil {
 		return fail(err)
 	}
@@ -481,11 +495,20 @@ func (r *Reports) Receipt() *ipc.ReportReceipt {
 	return r.attempt.Phase.Receipt
 }
 
+// withLog mete el informe y su registro en un solo sobre.
+func (s *submission) withLog(p *ipc.TriagePacket) (ipc.ReportV2, error) {
+	title, body := s.ActionText, s.ObservedText
+	if s.withoutText() {
+		title, body = p.Title, p.Body
+	}
+	return triage.Envelope(p, s.Channel, title, body, s.metadata())
+}
+
 // envelope es el único cuerpo que sale: el informe y, si se adjunta, su registro.
 func (a *attempt) envelope() (ipc.ReportV2, error) {
 	p := &a.Payload
 	if a.Log != nil {
-		return triage.Envelope(a.Log, p.Channel, p.metadata())
+		return p.withLog(a.Log)
 	}
 	id, err := reportv2.IDFromKey(p.IdempotencyKey)
 	if err != nil {

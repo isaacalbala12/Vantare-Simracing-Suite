@@ -43,7 +43,9 @@ func TestNoWindowsUserPathReachesTheEnvelope(t *testing.T) {
 	}}
 	triage.Record(100, true, path)
 	report := map[string]string{"kind": "bug"}
-	build := func(p *ipc.TriagePacket) (ipc.ReportV2, error) { return Envelope(p, "testers", report) }
+	build := func(p *ipc.TriagePacket) (ipc.ReportV2, error) {
+		return Envelope(p, "testers", LocalText, LocalText, report)
+	}
 	packet, err := triage.Collect("testers", ReportItems, 100, build)
 	if err != nil {
 		t.Fatal(err)

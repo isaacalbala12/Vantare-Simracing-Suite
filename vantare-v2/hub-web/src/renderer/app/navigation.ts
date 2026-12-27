@@ -21,31 +21,49 @@ const entries: readonly {
   { id: "engineer", icon: "v-engineer", label: "shell.engineer" },
   { id: "settings", icon: "v-sliders", label: "settings.title" },
 ];
-// «Funciones en pruebas» (Ajustes › Privacidad): testers on any channel who
-// switched the preference on, and only with the signed right of that module.
-// This only decides what the Hub shows; it grants nothing.
-function betaOpen(
+type Module = "analysis" | "engineer" | "strategy";
+/**
+ * Lo que está en pruebas pide además el interruptor «Funciones en pruebas»
+ * (Ajustes › General). Cuando un módulo salga, se quita de aquí y de
+ * `inTesting` en core-go/internal/rights/catalog.go.
+ */
+export const inTesting: readonly Module[] = [
+  "analysis",
+  "engineer",
+  "strategy",
+];
+const verified = (access: AccessView) => access.verified && !access.blocked;
+/** Esto solo decide qué enseña el Hub: el derecho lo da y lo exige el núcleo. */
+export function opens(
+  module: Module,
   access: AccessView,
-  right: "analysis" | "strategy" | "engineer",
   analisisBeta?: boolean,
+  testing = inTesting,
 ) {
-  return analisisBeta === true && access.tester && access[right];
+  return (
+    verified(access) &&
+    access[module] &&
+    (analisisBeta === true || !testing.includes(module))
+  );
+}
+/** Tiene derecho a algo que está en pruebas: el interruptor le sirve. */
+export function holdsTesting(access: AccessView, testing = inTesting) {
+  return verified(access) && testing.some((module) => access[module]);
 }
 export function visible(
   section: Section,
   access: AccessView,
   analisisBeta?: boolean,
 ) {
-  if (section === "analysis") return betaOpen(access, "analysis", analisisBeta);
-  if (section === "engineer") return betaOpen(access, "engineer", analisisBeta);
-  if (section === "testing") return access.verified && !access.blocked;
-  if (section === "calendar")
-    return access.verified && !access.blocked && access.tester;
+  if (section === "analysis" || section === "engineer")
+    return opens(section, access, analisisBeta);
+  if (section === "testing") return verified(access);
+  if (section === "calendar") return verified(access) && access.calendar;
   return true;
 }
 // Strategy opens under the same rule as Analysis; otherwise «Próximamente».
 export function strategyOpen(access: AccessView, analisisBeta?: boolean) {
-  return betaOpen(access, "strategy", analisisBeta);
+  return opens("strategy", access, analisisBeta);
 }
 export function lock(
   section: Section,
@@ -65,8 +83,8 @@ export function lock(
     return undefined;
   if (section === "strategy" || section === "engineer") return t("shell.soon");
   if (access.blocked) return t("shell.blocked");
-  if (!access.verified) return t("shell.locked");
-  if (section === "calendar" && !access.calendar) return t("shell.soon");
+  if (!access.verified || (section === "calendar" && !access.calendar))
+    return t("shell.locked");
   return undefined;
 }
 export function navigation(access: AccessView, analisisBeta?: boolean) {
@@ -132,19 +150,15 @@ export function menuEntry(section: Section): Section {
   return section;
 }
 /** Por qué una sección del menú no se abre; sin definir, se abre. */
-export type Closed = "beta" | "tester" | "blocked";
+export type Closed = "beta" | "plan" | "blocked";
 export function closed(
   section: Section,
   access: AccessView,
   analisisBeta?: boolean,
 ): Closed | undefined {
   if (section === "calendar")
-    return access.blocked || !access.verified
-      ? "blocked"
-      : visible(section, access) && access.calendar
-        ? undefined
-        : "tester";
+    return visible(section, access) ? undefined : "blocked";
   if (section !== "analysis" && section !== "strategy") return undefined;
-  if (betaOpen(access, section, analisisBeta)) return undefined;
-  return access.tester && access[section] ? "beta" : "tester";
+  if (opens(section, access, analisisBeta)) return undefined;
+  return verified(access) && access[section] ? "beta" : "plan";
 }

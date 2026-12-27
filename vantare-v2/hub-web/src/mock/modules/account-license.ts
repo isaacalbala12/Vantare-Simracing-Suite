@@ -22,7 +22,6 @@ export type PolicyState =
   | "updateRequired";
 export interface Grant {
   tester: boolean;
-  calendar: boolean;
   founders: boolean;
 }
 /** The signed date and the status the host derives from it (B2, account/mod.rs). */
@@ -101,9 +100,9 @@ const term = (status: LicenseStatus, ms: number | null): Term => ({
 // Server terms: tester 14 d, nightly_tester 72 h (license-credential.ts).
 const testerTerm = term("active", 14 * DAY_MS);
 const noTerm = term("active", null);
-const noGrant: Grant = { tester: false, calendar: false, founders: false };
-const tester: Grant = { tester: true, calendar: true, founders: false };
-const pro: Grant = { tester: false, calendar: false, founders: false };
+const noGrant: Grant = { tester: false, founders: false };
+const tester: Grant = { tester: true, founders: false };
+const pro: Grant = { tester: false, founders: false };
 /** Account scenes that must run against a non-demo Hub so every action is live. */
 export const liveAccountScenes = [
   "cuenta-tester",
@@ -136,12 +135,8 @@ export function initialPolicy(
   view: AccountView,
   core: CoreStatus,
 ): Policy {
-  const calendar = view.modules.some(
-    (m) => m.id === "calendar" && m.status === "included",
-  );
   const base: Grant = {
     tester: view.license?.tester ?? core.access.tester,
-    calendar: calendar || core.access.calendar,
     founders: view.plan.kind === "founders",
   };
   const blocked = blockedScenes[scene];
@@ -216,6 +211,8 @@ export function initialPolicy(
     renews: true,
   };
 }
+/** La tabla del núcleo: lo que está en pruebas es de tester y Founders. */
+const opensTesting = (grant: Grant) => grant.tester || grant.founders;
 export const permits = (policy: Policy) => policy.state === "active";
 
 /** AccountView fields the host derives from the policy (account/mod.rs:104-146). */
@@ -228,11 +225,13 @@ export function applyPolicy(view: AccountView, policy: Policy): AccountView {
   const modules = view.modules.map((module) => ({
     ...module,
     status:
-      module.id === "strategy" || module.id === "engineer"
-        ? "soon"
-        : verified && (module.id !== "calendar" || policy.grant.calendar)
+      module.id !== "strategy" && module.id !== "engineer"
+        ? verified
           ? "included"
-          : "unverified",
+          : "unverified"
+        : verified && opensTesting(policy.grant)
+          ? "included"
+          : "soon",
   })) as AccountView["modules"];
   return {
     ...view,
@@ -260,11 +259,10 @@ export function coreAccess(
         verified: true,
         blocked: false,
         tester: policy.grant.tester,
-        calendar: policy.grant.calendar,
-        // The real host grants these from the signed tester rights.
-        ...(policy.grant.tester
-          ? { engineer: true, strategy: true, analysis: true }
-          : {}),
+        calendar: true,
+        engineer: opensTesting(policy.grant),
+        strategy: opensTesting(policy.grant),
+        analysis: opensTesting(policy.grant),
       }
     : {
         verified: false,

@@ -443,7 +443,6 @@ it.each([
   ["without a verified account", { access: { verified: false } }],
   ["with a blocked account", { access: { blocked: true } }],
   ["without the Analysis right", { access: { analysis: false } }],
-  ["outside the testers", { access: { tester: false } }],
   ["without a connection for rights", { rights: "incompatible" as const }],
   ["with the Analysis section off", { analysisBeta: false }],
 ])("does not even ask %s", async (_, blocked) => {

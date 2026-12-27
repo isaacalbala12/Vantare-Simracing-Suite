@@ -804,6 +804,14 @@ function setAccess(patch: Partial<CoreStatus["access"]> = {}) {
   });
 }
 
+/** Lo que queda al acabar el acceso de tester o el plan. */
+const withoutPlan = {
+  tester: false,
+  engineer: false,
+  strategy: false,
+  analysis: false,
+};
+
 it("explains Analysis in place when the beta is disabled, and activates it from there", async () => {
   await mount();
   fireEvent.keyDown(document.body, { key: "Escape" });
@@ -839,15 +847,14 @@ it("explains Analysis in place when the beta is disabled, and activates it from 
 });
 
 it.each(["nightly", "testers", "master"])(
-  "offers «Funciones en pruebas» in Settings to testers only, on %s",
+  "offers «Funciones en pruebas» in Settings only to whom it opens something, on %s",
   async (channel) => {
     await mount();
     fireEvent.keyDown(document.body, { key: "Escape" });
     act(() => {
       cache.setQueryData(["updates"], { ...updates, channel });
-      setAccess({ tester: false });
+      setAccess(withoutPlan);
     });
-    // La opción de testers vive ahora en General.
     await screen.findByRole("switch", { name: "Empezar minimizado" });
     expect(screen.queryByText("Funciones en pruebas")).toBeNull();
     act(() => setAccess());
@@ -858,10 +865,13 @@ it.each(["nightly", "testers", "master"])(
     expect(
       screen.getByText("Salen en el menú. Pueden cambiar o fallar."),
     ).toBeTruthy();
-    act(() => setAccess({ tester: false }));
+    act(() => setAccess(withoutPlan));
     await waitFor(() =>
       expect(screen.queryByText("Funciones en pruebas")).toBeNull(),
     );
+    // Founders no es tester y también lo tiene.
+    act(() => setAccess({ tester: false }));
+    await screen.findByText("Funciones en pruebas");
   },
 );
 
@@ -873,7 +883,7 @@ function betaSettings(settings: SettingsView) {
 }
 
 it.each(["nightly", "testers", "master"])(
-  "opens Analysis on %s to a tester with the beta, never to anyone else",
+  "opens Analysis on %s to a tester with the beta, never without the right",
   async (channel) => {
     await mount();
     fireEvent.keyDown(document.body, { key: "Escape" });
@@ -889,7 +899,7 @@ it.each(["nightly", "testers", "master"])(
       screen.queryByRole("heading", { name: "Análisis está en pruebas." });
     await waitFor(() => expect(closed()).toBeNull());
     const calls = vi.spyOn(Client.prototype, "request");
-    for (const missing of [{ tester: false }, { analysis: false }]) {
+    for (const missing of [withoutPlan, { analysis: false }]) {
       act(() => setAccess(missing));
       await waitFor(() => expect(closed()).toBeTruthy());
       calls.mockClear();
@@ -903,7 +913,7 @@ it.each(["nightly", "testers", "master"])(
   },
 );
 
-it("closes an open Analysis when the account stops being a tester", async () => {
+it("closes an open Analysis when the plan that opened it ends", async () => {
   await mount();
   fireEvent.keyDown(document.body, { key: "Escape" });
   const settings = cache.getQueryData<SettingsView>(settingsKey);
@@ -917,12 +927,12 @@ it("closes an open Analysis when the account stops being a tester", async () => 
   await waitFor(() =>
     expect(analysis.getAttribute("aria-current")).toBe("page"),
   );
-  act(() => setAccess({ tester: false }));
+  act(() => setAccess(withoutPlan));
   await screen.findByRole("heading", { name: "Análisis está en pruebas." });
   expect(document.querySelector(".v-analysis")).toBeNull();
 });
 
-it("opens the real Strategy screen only for a tester with the beta", async () => {
+it("opens the real Strategy screen only with its right and the beta", async () => {
   // loaded on entry; ahead of time here, so the wait does not time the import
   await import("../src/renderer/screens/strategy/entry");
   await mount();
@@ -938,7 +948,7 @@ it("opens the real Strategy screen only for a tester with the beta", async () =>
   act(() => {
     cache.setQueryData(["updates"], { ...updates, channel: "nightly" });
     cache.setQueryData(settingsKey, betaSettings(settings));
-    setAccess({ tester: false });
+    setAccess(withoutPlan);
   });
   fireEvent.click(entry() as HTMLElement);
   await screen.findByText("Plan de paradas");
@@ -952,7 +962,7 @@ it("opens the real Strategy screen only for a tester with the beta", async () =>
   expect(entry()?.getAttribute("aria-current")).toBe("page");
 });
 
-it.each(["beta", "tester", "strategy"])(
+it.each(["beta", "strategy"])(
   "closes the open Strategy screen without the %s",
   async (lost) => {
     await mount();

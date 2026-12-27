@@ -42,9 +42,7 @@ export default function Engineer() {
         </h1>
         <SectionPanel activeTab={active}>
           <div className="h-eng">
-            {active === "said" ? (
-              <Said voice={() => setTab("voice")} />
-            ) : !access.engineer ? (
+            {!access.engineer ? (
               <Alone
                 title={access.verified ? text.noAccess : text.unknownAccess}
               >
@@ -52,6 +50,8 @@ export default function Engineer() {
                   {text.account}
                 </Button>
               </Alone>
+            ) : active === "said" ? (
+              <Said voice={() => setTab("voice")} />
             ) : state.view ? (
               <Voice
                 state={{ ...state, view: state.view }}

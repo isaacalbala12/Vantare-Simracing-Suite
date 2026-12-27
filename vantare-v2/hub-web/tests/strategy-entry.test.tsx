@@ -83,7 +83,7 @@ it.each([false, undefined])(
 );
 
 it.each([
-  ["a non-tester", { ...tester, tester: false }],
+  ["a plan without it", { ...tester, tester: false, strategy: false }],
   ["a tester without the Strategy right", { ...tester, strategy: false }],
   ["a blocked account", { ...offline.access, blocked: true }],
 ])("keeps the upcoming page for %s with the beta on", async (_, access) => {

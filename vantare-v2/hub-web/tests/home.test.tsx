@@ -532,7 +532,9 @@ it("sin serie elegida sigue valiendo: se lanza y se elige salida", async () => {
 });
 it("sin acceso al calendario enseña tus perfiles y deja lanzar", async () => {
   const main = await open("inicio-sin-calendario", "Todo listo para correr");
-  within(main).getByText("El calendario de carreras está en pruebas.");
+  within(main).getByText(
+    "No se ha podido comprobar tu acceso. Míralo en Cuenta.",
+  );
   fireEvent.click(button(main, "Elegir Entreno rápido"));
   await within(main).findByRole("button", { name: "Lanzar Entreno rápido" });
 });

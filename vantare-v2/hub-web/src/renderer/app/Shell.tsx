@@ -60,6 +60,7 @@ import { launcherAccess, useLauncherLaunch } from "./LauncherLaunch";
 import {
   closed,
   family,
+  holdsTesting,
   isSection,
   lock,
   menu,
@@ -711,7 +712,8 @@ function ShellContent() {
                   ...ajustesIndex
                     .filter(
                       (item) =>
-                        item.row !== "analisisBeta" || core.access.tester,
+                        item.row !== "analisisBeta" ||
+                        holdsTesting(core.access),
                     )
                     .map((item) => ({
                       id: `ajuste:${item.page}:${item.row}`,

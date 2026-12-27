@@ -2,6 +2,8 @@
 
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import type { CoreStatus } from "../src/contract/generated/contract";
+import { coreKey } from "../src/renderer/app/Host";
 import { Client } from "../src/renderer/bridge/client";
 import { reportText } from "../src/renderer/i18n/testing-report";
 import { testingTriageText as triage } from "../src/renderer/i18n/testing-triage";
@@ -10,6 +12,7 @@ import { reportSendingAvailable } from "../src/renderer/screens/testing/report-s
 import {
   box,
   button,
+  cache,
   mount,
   reports,
   setup,
@@ -48,6 +51,20 @@ it("keeps the draft and shows what would go, without preview or send requests", 
   expect(
     calls.mock.calls.filter(([request]) => sendCalls.test(request.method)),
   ).toEqual([]);
+});
+
+it("does not promise to keep the text while the service that saves it is down", async () => {
+  await setup("testing-tester-reports");
+  await mount();
+  expect(screen.getByText(ui.savedHere, { exact: false })).toBeTruthy();
+  act(() =>
+    cache.setQueryData(coreKey, {
+      ...cache.getQueryData<CoreStatus>(coreKey),
+      services: "unavailable",
+    }),
+  );
+  expect(await screen.findByText(ui.offline)).toBeTruthy();
+  expect(screen.queryByText(ui.savedHere, { exact: false })).toBeNull();
 });
 
 it("offers the local diagnostic as the manual way out and comes back", async () => {

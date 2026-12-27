@@ -386,7 +386,7 @@ export function Write() {
       </div>
       {!sending && (
         <p className="h-pruebas-note">
-          <strong>{text.noSending}</strong> {text.noSendingHelp}
+          <strong>{text.noSending}</strong> {available && text.savedHere}
         </p>
       )}
       {!available && <p className="h-pruebas-note">{text.offline}</p>}

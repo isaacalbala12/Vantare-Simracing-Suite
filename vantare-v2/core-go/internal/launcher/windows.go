@@ -94,8 +94,9 @@ func AnyGameOpen() bool {
 
 // RunningGames mira solo los nombres de imagen: un vistazo a la lista de
 // procesos, sin abrir ninguno ni buscar la instalación. Con una ruta de LMU
-// puesta a mano manda el nombre de ese ejecutable. El de ACC es el juego, no el
-// acc.exe de la raíz, que solo lo arranca.
+// puesta a mano manda el nombre de ese ejecutable. El de ACC cuenta siempre,
+// además del puesto a mano: quien elige el acc.exe de la raíz, que solo lo
+// arranca, sigue teniendo el juego abierto, y ahí no se escribe nada suyo.
 func RunningGames(document Document) (lmu, acc bool, err error) {
 	image := func(id string) string {
 		if app := document.app(id); app != nil && app.Executable != nil {
@@ -103,7 +104,7 @@ func RunningGames(document Document) (lmu, acc bool, err error) {
 		}
 		return catalogApp(id).Executables[0]
 	}
-	lmuImage, accImage := image("lmu"), image("acc")
+	lmuImage, accImage, accManual := image("lmu"), catalogApp("acc").Executables[0], image("acc")
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return false, false, fmt.Errorf("enumerar procesos: %w", err)
@@ -113,7 +114,7 @@ func RunningGames(document Document) (lmu, acc bool, err error) {
 	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
 		running := windows.UTF16ToString(entry.ExeFile[:])
 		lmu = lmu || strings.EqualFold(running, lmuImage)
-		acc = acc || strings.EqualFold(running, accImage)
+		acc = acc || strings.EqualFold(running, accImage) || strings.EqualFold(running, accManual)
 	}
 	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
 		return false, false, fmt.Errorf("enumerar procesos: %w", err)

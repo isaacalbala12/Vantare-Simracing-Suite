@@ -200,3 +200,30 @@ it("sin perfiles solo invita a crear uno", async () => {
   expect(screen.queryByRole("button", { name: /^Lanzar/ })).toBeNull();
   expect(screen.getByRole("button", { name: "Nuevo perfil" })).toBeTruthy();
 });
+
+it("con un borrador sin guardar no lee ningún perfil y el borrador se guarda", async () => {
+  const { requests, cache } = mount("launcher-editor-ready");
+  await lanes();
+  await waitFor(() =>
+    expect(sent(requests, "launcher.profile.get")).toHaveLength(2),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Pro" }));
+  const wait = (await screen.findAllByRole("spinbutton"))[1];
+  fireEvent.change(wait, { target: { value: "9" } });
+  fireEvent.blur(wait);
+  await screen.findByRole("button", { name: "Guardar perfil" });
+  const reads = sent(requests, "launcher.profile.get").length;
+  // La lista guardada de esperas no vale: obligaría a volver a leer.
+  cache.removeQueries({ queryKey: ["launcher-delays"] });
+  fireEvent.click(screen.getByRole("tab", { name: "Resumen" }));
+  await lanes();
+  await new Promise((done) => setTimeout(done, 200));
+  expect(sent(requests, "launcher.profile.get")).toHaveLength(reads);
+  fireEvent.click(screen.getByRole("tab", { name: "Perfiles" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Guardar perfil" }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Guardar perfil" })).toBeNull(),
+  );
+});

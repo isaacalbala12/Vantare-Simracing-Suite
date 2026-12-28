@@ -125,6 +125,22 @@ with tempfile.TemporaryDirectory(prefix='vantare-informe-') as tmp:
         apply(up)
         assert catalog(run, conn) == purging
         print('PASS borrado del texto: vuelta atrás exacta y reaplicada', flush=True)
+
+        # Y el plazo de los que nadie decide.
+        up = ROOT / 'supabase/migrations' / (retention.STEM_180 + '.sql')
+        down = ROOT / 'supabase/rollbacks' / (retention.STEM_180 + '.down.sql')
+        retention.run_undecided_retention(conn, run, migrated=False)
+        apply(up)
+        undecided = catalog(run, conn)
+        assert {k for k in purging.keys() | undecided.keys() if purging.get(k) != undecided.get(k)} == {purge}
+        retention.run_undecided_retention(conn, run)
+        retention.run_text_retention(conn, run)
+        apply(down)
+        assert catalog(run, conn) == purging, 'la vuelta atrás no deja la base como estaba'
+        retention.run_undecided_retention(conn, run, migrated=False)
+        apply(up)
+        assert catalog(run, conn) == undecided
+        print('PASS 180 días sin decidir: vuelta atrás exacta y reaplicada', flush=True)
     finally:
         subprocess.run([str(BIN / 'pg_ctl'), '-D', str(data), '-m', 'immediate', '-w', 'stop'], env=ENV,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

@@ -231,3 +231,18 @@ it("con un borrador sin guardar no lee ningún perfil y el borrador se guarda", 
     expect(screen.queryByRole("button", { name: "Guardar perfil" })).toBeNull(),
   );
 });
+
+it("el menú del carril conserva favorito, duplicar, borrar, LMU y foto", async () => {
+  const { requests } = mount("inicio-carrera");
+  const [, second] = await lanes();
+  const name = within(second).getByRole("button", {
+    name: "Streaming Le Mans",
+  });
+  fireEvent.keyDown(name, { key: "F10", shiftKey: true });
+  const items = await screen.findAllByRole("menuitem");
+  expect(items).toHaveLength(5);
+  fireEvent.click(items[0]);
+  await waitFor(() =>
+    expect(sent(requests, "launcher.profile.favorite")).toHaveLength(1),
+  );
+});

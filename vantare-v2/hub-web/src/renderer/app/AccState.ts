@@ -14,7 +14,8 @@ export function useAcc() {
   const query = useQuery({
     queryKey: key,
     enabled: !!client,
-    refetchInterval: 3000,
+    refetchInterval: (query) =>
+      query.state.data?.state === "absent" ? 30_000 : 3000,
     retry: false,
     queryFn: async (): Promise<AccView> => {
       const reply = await client?.request({ method: "acc.get" });

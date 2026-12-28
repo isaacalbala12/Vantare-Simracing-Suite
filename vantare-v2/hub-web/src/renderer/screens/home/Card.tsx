@@ -28,7 +28,8 @@ import { circuitFacts } from "./marks";
 import { type HomeMoment, sortAnswers } from "./view";
 
 const minute = 60_000;
-const game = "Le Mans Ultimate";
+/** Lo que se dice en pista cuando no se sabe el circuito. */
+const game = "En pista";
 
 /** Lanzar con el perfil a la vista; si no se puede, el botón lleva a arreglarlo. */
 function LaunchButtons() {

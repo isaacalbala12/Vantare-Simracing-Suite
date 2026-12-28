@@ -11,6 +11,7 @@ import type {
 import { useDraft, useDrafts } from "../../app/drafts";
 import { SectionChrome, SectionPanel } from "../../app/SectionChrome";
 import { Glyph } from "../../assets/icons/Glyph";
+import { acc } from "../../i18n/acc.es";
 import { strategy as t } from "../../i18n/strategy";
 import { amounts } from "../../i18n/strategyAmounts";
 import { planAnnouncement } from "../../screens/strategy/planText";
@@ -50,6 +51,7 @@ import {
   type StrategyClient,
   useStrategy,
 } from "../../screens/strategy/useStrategy";
+import { AccNote } from "../AccNote";
 import { Button } from "../Button";
 import { Empty, MenuButton, type MenuEntry, Page, PageHead } from "../kit";
 import type { OverlayCheck } from "./BeforeStart";
@@ -810,6 +812,7 @@ export function StrategyScreen({
       />
       <Page>
         <div className="strategy-screen" data-editing={editing}>
+          <AccNote text={acc.noStrategy} />
           <div
             role="status"
             className={

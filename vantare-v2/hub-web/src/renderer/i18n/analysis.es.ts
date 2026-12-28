@@ -110,10 +110,10 @@ export const analysisText = {
   enabled: "Activada",
   disabled: "Desactivada",
   local: "Todo se guarda solo en tu PC.",
-  idle: "Se graba sola cuando sales a pista con Le Mans Ultimate.",
+  idle: "Se graba sola cuando sales a pista.",
   empty: "Todavía no hay grabaciones",
   emptyHelp:
-    "Vantare graba tus vueltas solo cuando sales a pista con Le Mans Ultimate. Cuando termines la sesión, la verás aquí.",
+    "Vantare graba tus vueltas solo cuando sales a pista. Cuando termines la sesión, la verás aquí.",
   how: "Cómo funciona",
   steps: "Sales a pista → se graba sola → al terminar la abres aquí.",
   loading: "Buscando grabaciones…",

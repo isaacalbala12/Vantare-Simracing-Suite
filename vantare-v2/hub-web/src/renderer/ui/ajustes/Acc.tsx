@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { useAcc } from "../../app/AccState";
 import { acc as text } from "../../i18n/acc.es";
-import { Ajuste } from "../../ui/ajustes/Ajuste";
-import { Button } from "../../ui/Button";
-import { Apartado } from "../../ui/kit/Apartado";
-import { ActionGroup } from "../../ui/ShellLayout";
-import { WindowAlertDialog as Dialog } from "../../ui/WindowDialog";
+import { Button } from "../Button";
+import { Apartado } from "../kit/Apartado";
+import { ActionGroup } from "../ShellLayout";
+import { WindowAlertDialog as Dialog } from "../WindowDialog";
+import { Ajuste } from "./Ajuste";
 
 /** El único ajuste del juego que Vantare escribe, y solo tras confirmarlo. */
 export function Acc() {

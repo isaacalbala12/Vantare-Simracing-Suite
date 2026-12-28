@@ -3,7 +3,9 @@ import { useDraft } from "../../app/drafts";
 import { coreKey, offline } from "../../app/Host";
 import { SectionChrome, SectionPanel } from "../../app/SectionChrome";
 import { useUi } from "../../app/UiState";
+import { acc } from "../../i18n/acc.es";
 import { engineer as text } from "../../i18n/engineer.es";
+import { AccNote } from "../AccNote";
 import { Button } from "../Button";
 import { Page } from "../kit/Page";
 import { Failure, Loading } from "../kit/State";
@@ -42,6 +44,7 @@ export default function Engineer() {
         </h1>
         <SectionPanel activeTab={active}>
           <div className="h-eng">
+            <AccNote text={acc.noEngineer} />
             {!access.engineer ? (
               <Alone
                 title={access.verified ? text.noAccess : text.unknownAccess}

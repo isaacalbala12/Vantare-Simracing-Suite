@@ -3,13 +3,13 @@ import { useEffect } from "react";
 import { coreKey, offline, useHost } from "../../app/Host";
 import { holdsTesting } from "../../app/navigation";
 import { general as text } from "../../i18n/ajustes.es";
+import { Acc } from "../../ui/ajustes/Acc";
 import { Ajuste, Aviso } from "../../ui/ajustes/Ajuste";
 import { EstadoAjustes, Hoja } from "../../ui/ajustes/Hoja";
 import { useAjustes } from "../../ui/ajustes/useAjustes";
 import { Button } from "../../ui/Button";
 import { Select, Switch } from "../../ui/Forms";
 import { Apartado } from "../../ui/kit/Apartado";
-import { Acc } from "./Acc";
 
 export function General() {
   const state = useAjustes();

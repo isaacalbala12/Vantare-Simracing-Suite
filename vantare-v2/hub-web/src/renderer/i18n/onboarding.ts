@@ -51,7 +51,7 @@ export const onboardingText = {
   retry: "Volver a intentar",
   say: [
     "Soy Vanta. Te ayudo a configurar Vantare en menos de un minuto.",
-    "He detectado Le Mans Ultimate en tu PC.",
+    "He mirado qué juegos tienes en tu PC.",
     "Elige cómo corres y te propongo los widgets.",
   ],
   noSimulator: "Selecciona al menos un simulador.",

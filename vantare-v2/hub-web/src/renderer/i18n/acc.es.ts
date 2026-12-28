@@ -37,4 +37,12 @@ export const acc = {
   disableText: `Vantare deja broadcasting.json, en ${folder}, como estaba. Si otro programa lo ha cambiado después, solo quita lo que puso Vantare. Dejarás de ver a tus rivales.`,
   attention: "ACC: faltan tus rivales",
   attentionDetail: "Se activa en Ajustes",
+  // Lo que ACC no publica, dicho donde se echa en falta.
+  noDamage: "ACC no da los daños del coche.",
+  noFuel: "En ACC solo salen el consumo por vuelta y las vueltas que quedan.",
+  noRecordedFuel:
+    "De ACC no se guardan el combustible, los neumáticos ni las paradas.",
+  noEngineer: "En ACC no avisa de daños ni de combustible.",
+  noStrategy:
+    "ACC no da el combustible del depósito: con él no hay estrategia en directo.",
 } as const;

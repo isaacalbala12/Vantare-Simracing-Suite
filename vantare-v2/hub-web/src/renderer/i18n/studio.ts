@@ -176,7 +176,7 @@ export const studioText = {
   hidden: "Oculto",
   showWidget: "Mostrar widget",
   hideWidget: "Ocultar widget",
-  liveHelp: "Abre Le Mans Ultimate para ver tus datos",
+  liveHelp: "Abre el juego para ver tus datos",
   liveEnded: {
     closed: "Ya no llegan datos del juego. Se muestra el ejemplo.",
     failed: "No se han podido pintar tus datos. Se muestra el ejemplo.",

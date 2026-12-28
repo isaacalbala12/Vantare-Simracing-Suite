@@ -35,7 +35,7 @@ type Installer struct {
 	// NotifyBusy avisa de que otro programa tiene archivos cogidos; sin él solo
 	// se anota.
 	NotifyBusy func() error
-	// GameOpen dice si LMU está abierto: entonces no se baja ni se instala.
+	// GameOpen dice si hay un juego abierto: entonces no se baja ni se instala.
 	GameOpen func() bool
 }
 

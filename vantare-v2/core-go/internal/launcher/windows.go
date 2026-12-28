@@ -77,29 +77,48 @@ func FirstRunning(path string) (uint32, error) {
 	return pids[0], nil
 }
 
-// LMUOpen dice si LMU está abierto mirando solo el nombre de la imagen: un
-// vistazo a la lista de procesos, sin abrir ninguno ni buscar la instalación.
-// Con una ruta puesta a mano manda el nombre de ese ejecutable.
+// accImage es el ejecutable de ACC (no el acc.exe de la raíz, que solo lo
+// arranca). ACC no está en el catálogo: no hay ruta a mano que lo cambie.
+const accImage = "AC2-Win64-Shipping.exe"
+
+// LMUOpen dice si LMU está abierto. Es lo que dispara «al abrir LMU»; para
+// saber si hay un juego abierto, sea cual sea, está GameOpen.
 func LMUOpen(document Document) (bool, error) {
+	lmu, _, err := RunningGames(document)
+	return lmu, err
+}
+
+// AnyGameOpen es la única respuesta a «¿hay un juego abierto?» para no
+// descargar, instalar ni reiniciar encima de una sesión. Si no se puede mirar,
+// dice que no, como hasta ahora.
+func AnyGameOpen() bool {
+	lmu, acc, err := RunningGames(DefaultDocument())
+	return err == nil && (lmu || acc)
+}
+
+// RunningGames mira solo los nombres de imagen: un vistazo a la lista de
+// procesos, sin abrir ninguno ni buscar la instalación. Con una ruta de LMU
+// puesta a mano manda el nombre de ese ejecutable.
+func RunningGames(document Document) (lmu, acc bool, err error) {
 	name := "Le Mans Ultimate.exe"
 	if app := document.app("lmu"); app != nil && app.Executable != nil {
 		name = filepath.Base(*app.Executable)
 	}
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
-		return false, fmt.Errorf("enumerar procesos: %w", err)
+		return false, false, fmt.Errorf("enumerar procesos: %w", err)
 	}
 	defer windows.CloseHandle(snapshot)
 	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
 	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
-		if strings.EqualFold(windows.UTF16ToString(entry.ExeFile[:]), name) {
-			return true, nil
-		}
+		image := windows.UTF16ToString(entry.ExeFile[:])
+		lmu = lmu || strings.EqualFold(image, name)
+		acc = acc || strings.EqualFold(image, accImage)
 	}
 	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
-		return false, fmt.Errorf("enumerar procesos: %w", err)
+		return false, false, fmt.Errorf("enumerar procesos: %w", err)
 	}
-	return false, nil
+	return lmu, acc, nil
 }
 
 func openKey(root registry.Key, path string, view uint32) (registry.Key, bool, error) {

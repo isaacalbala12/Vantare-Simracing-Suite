@@ -570,7 +570,7 @@ func (u *usageSession) observe(seen view) string {
 		}
 		return ""
 	}
-	if seen.simulator != "lmu" || u.seen && u.epoch == seen.epoch && u.session == seen.session {
+	if seen.simulator != "lmu" && seen.simulator != "acc" || u.seen && u.epoch == seen.epoch && u.session == seen.session {
 		return ""
 	}
 	*u = usageSession{seen.epoch, seen.session, true}

@@ -34,19 +34,49 @@ func openCorpus(t testing.TB) *Replay {
 	return r
 }
 
+// oracle son los SHA-256 por observación de la referencia Rust; vacío si no hay
+// fichero.
+type oracle struct {
+	path string
+	want *bufio.Scanner
+}
+
+func oracleLines(t testing.TB, variable string) oracle {
+	t.Helper()
+	path := os.Getenv(variable)
+	if path == "" {
+		return oracle{}
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = file.Close() })
+	return oracle{path, bufio.NewScanner(file)}
+}
+
+// check devuelve 1 si la observación difiere, y escribe las tres primeras.
+func (o oracle) check(t testing.TB, count int, line []byte, before int) int {
+	t.Helper()
+	if o.want == nil {
+		return 0
+	}
+	sum := sha256.Sum256(line)
+	if o.want.Scan() && o.want.Text() == hex.EncodeToString(sum[:]) {
+		return 0
+	}
+	if before < 3 {
+		path := o.path + ".go." + strconv.Itoa(count) + ".json"
+		t.Errorf("observación %d distinta: %s", count, path)
+		_ = os.WriteFile(path, line, 0o600)
+	}
+	return 1
+}
+
 // TestAdapterMatchesRust compara foto a foto. Con ACC_ORACULO=<fichero con un
 // SHA-256 por observación de Rust> dice además cuáles difieren y las escribe.
 func TestAdapterMatchesRust(t *testing.T) {
-	var want *bufio.Scanner
-	oracle := os.Getenv("ACC_ORACULO")
-	if oracle != "" {
-		file, err := os.Open(oracle)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer file.Close()
-		want = bufio.NewScanner(file)
-	}
+	want := oracleLines(t, "ACC_ORACULO")
 	replay := openCorpus(t)
 	total := sha256.New()
 	var line []byte
@@ -64,21 +94,9 @@ func TestAdapterMatchesRust(t *testing.T) {
 		line = ipc.AppendSnapshot(line[:0], &snapshot, ipc.All())
 		total.Write(line)
 		total.Write([]byte{'\n'})
-		if want != nil {
-			sum := sha256.Sum256(line)
-			if !want.Scan() || want.Text() != hex.EncodeToString(sum[:]) {
-				different++
-				if different <= 3 {
-					path := oracle + ".go." + strconv.Itoa(count) + ".json"
-					t.Errorf("observación %d distinta: %s", count, path)
-					_ = os.WriteFile(path, line, 0o600)
-				}
-			}
-		}
+		different += want.check(t, count, line, different)
 	}
-	if want != nil {
-		t.Logf("%d observaciones comparadas, %d distintas", count, different)
-	}
+	t.Logf("%d observaciones, %d distintas de Rust", count, different)
 	if count != observations || replay.Discarded() != 3 {
 		t.Fatalf("observaciones %d, descartadas %d", count, replay.Discarded())
 	}

@@ -6,7 +6,6 @@ import type { CoreStatus } from "../src/contract/generated/contract";
 import { coreKey } from "../src/renderer/app/Host";
 import { Client } from "../src/renderer/bridge/client";
 import { reportText } from "../src/renderer/i18n/testing-report";
-import { testingTriageText as triage } from "../src/renderer/i18n/testing-triage";
 import { pruebasText as ui } from "../src/renderer/screens/testing/pruebas.es";
 import { reportSendingAvailable } from "../src/renderer/screens/testing/report-sending";
 import {
@@ -29,8 +28,9 @@ function expectNoSending() {
   expect(screen.getByText(ui.noSending)).toBeTruthy();
   for (const name of [ui.send, ui.review, reportText.send, reportText.pending])
     expect(screen.queryByRole("button", { name })).toBeNull();
-  for (const name of [reportText.consent, triage.consent])
-    expect(screen.queryByRole("checkbox", { name })).toBeNull();
+  expect(
+    screen.queryByRole("checkbox", { name: new RegExp(reportText.consent) }),
+  ).toBeNull();
 }
 
 it("ships with report sending switched off", () => {

@@ -490,8 +490,8 @@ export function Write() {
               <Checkbox
                 label={
                   preview.log
-                    ? `${reportText.consent}. ${testingTriageText.consent}`
-                    : reportText.consent
+                    ? `${reportText.consent}. ${testingTriageText.consent} ${testingTriageText.retention}`
+                    : `${reportText.consent}. ${testingTriageText.retention}`
                 }
                 checked={state.consent}
                 disabled={blocked}

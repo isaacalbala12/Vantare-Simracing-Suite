@@ -25,7 +25,10 @@ vi.mock("../src/renderer/screens/testing/report-sending", () => ({
 afterEach(teardown);
 beforeEach(() => setup("testing-tester-reports"));
 
-const consent = `${reportText.consent}. ${testingTriageText.consent}`;
+const { retention } = testingTriageText;
+/** Sin registro y con él: las dos dicen cuándo se borra lo escrito. */
+const plain = `${reportText.consent}. ${retention}`;
+const consent = `${reportText.consent}. ${testingTriageText.consent} ${retention}`;
 /** Lo que pide la pantalla al anfitrión para revisar y enviar, en orden. */
 const asked = (calls: { mock: { calls: unknown[][] } }) =>
   calls.mock.calls
@@ -45,9 +48,7 @@ it("is off unless the tester turns it on", async () => {
   await fill();
   const calls = vi.spyOn(Client.prototype, "request");
   fireEvent.click(button(ui.review));
-  expect(
-    await screen.findByRole("checkbox", { name: reportText.consent }),
-  ).toBeTruthy();
+  expect(await screen.findByRole("checkbox", { name: plain })).toBeTruthy();
   expect(asked(calls)).toEqual([{ method: "report.prepare", log: false }]);
   expect(log()).toBeNull();
 });
@@ -78,7 +79,7 @@ it("reviews report and log together and sends them in one request", async () => 
 it("says what goes out, with the written text as it is", async () => {
   await fill();
   fireEvent.click(button(ui.review));
-  await screen.findByRole("checkbox", { name: reportText.consent });
+  await screen.findByRole("checkbox", { name: plain });
   const panel = screen.getByRole("region", { name: ui.all }).textContent;
   for (const part of ["TEXTO_PRIVADO", ui.kind, ui.bug, ui.where, ui.version])
     expect(panel).toContain(part);
@@ -90,7 +91,7 @@ it("shows markup and links as plain text", async () => {
   const written = "<b>negrita</b>\nhttps://ejemplo.invalid";
   fireEvent.change(box(ui.field), { target: { value: written } });
   fireEvent.click(button(ui.review));
-  await screen.findByRole("checkbox", { name: reportText.consent });
+  await screen.findByRole("checkbox", { name: plain });
   const panel = screen.getByRole("region", { name: ui.all });
   expect(panel.textContent).toContain(written);
   expect(panel.querySelector("b, a")).toBeNull();

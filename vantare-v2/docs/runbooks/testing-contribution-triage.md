@@ -12,6 +12,32 @@ autenticado confirma. No es una segunda llamada a otro modelo.
 El texto se envía y se guarda solo en nuestro servidor; nunca va a una IA. Manda
 [tools/triage/README.md](../../../tools/triage/README.md) sobre lo que sigue.
 
+## Borrado a los 90 días · 28/12/2026
+
+Desde `20261228010000_texto_del_tester_90_dias.sql`, la purga también vacía lo
+que escribe el tester: `title` y `body` (y la copia del título que guarda
+«arreglado» en `testing_report_followup`) pasan a «Texto borrado a los 90
+días». Mismas fechas que los adjuntos y el resumen: 90 días desde que una
+persona decide el informe, o el 31/01/2027 para los enviados del 19/10 al
+30/11. Un informe de otras fechas sin decidir no se borra nunca. No toca las
+copias de seguridad ni la nota y la propuesta de la revisión.
+
+**La función no la programa nadie.** Al encender el envío
+(`reportSendingAvailable`), con OK de Isaac, ejecutar en el SQL editor de
+producción:
+
+```sql
+create extension if not exists pg_cron;
+select cron.schedule(
+  'testing-contribution-purge', '17 3 * * *',
+  'select private.testing_contribution_purge_evidence()');
+```
+
+Cada día a las 03:17 UTC. Comprobar con
+`select jobname, schedule, active from cron.job where jobname = 'testing-contribution-purge';`
+y, al día siguiente, `status` en `cron.job_run_details`. Quitar con
+`select cron.unschedule('testing-contribution-purge');`.
+
 ## Decisión F7=C · 14/10/2026 (sustituida en parte)
 
 El texto libre del tester se conserva solo localmente; no sale al servidor,

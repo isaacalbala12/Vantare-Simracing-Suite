@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 
 import commercial_report_text
+import commercial_text_retention as retention
 from commercial_report_with_log import STEM, run_report_with_log
 from commercial_unclaimed_purchases import catalog
 
@@ -106,6 +107,24 @@ with tempfile.TemporaryDirectory(prefix='vantare-informe-') as tmp:
         text.run_report_text(BIN, conn, ENV, run, migrated=False)
         apply(up)
         print('PASS texto: vuelta atrás exacta y reaplicada', flush=True)
+
+        # Y su borrado a los 90 días.
+        previous_catalog = catalog(run, conn)
+        up = ROOT / 'supabase/migrations' / (retention.STEM + '.sql')
+        down = ROOT / 'supabase/rollbacks' / (retention.STEM + '.down.sql')
+        retention.run_text_retention(conn, run, migrated=False)
+        apply(up)
+        purging = catalog(run, conn)
+        purge = 'f private.testing_contribution_purge_evidence()'
+        assert {k for k in previous_catalog.keys() | purging.keys()
+                if previous_catalog.get(k) != purging.get(k)} == {purge}
+        retention.run_text_retention(conn, run)
+        apply(down)
+        assert catalog(run, conn) == previous_catalog, 'la vuelta atrás no deja la base como estaba'
+        retention.run_text_retention(conn, run, migrated=False)
+        apply(up)
+        assert catalog(run, conn) == purging
+        print('PASS borrado del texto: vuelta atrás exacta y reaplicada', flush=True)
     finally:
         subprocess.run([str(BIN / 'pg_ctl'), '-D', str(data), '-m', 'immediate', '-w', 'stop'], env=ENV,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

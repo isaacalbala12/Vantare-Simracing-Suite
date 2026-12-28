@@ -20,4 +20,5 @@ begin
         and c.created_at < timestamptz '2026-12-01 00:00:00+00'
         then timestamptz '2027-01-31 00:00:00+00' else 'infinity'::timestamptz end);
 end $$;
+revoke all on function private.testing_contribution_purge_evidence() from public,anon,authenticated,service_role,vantare_triage;
 commit;

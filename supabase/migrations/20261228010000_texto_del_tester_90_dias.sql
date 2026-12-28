@@ -30,4 +30,5 @@ begin
   update public.testing_contributions set title = gone, body = gone
     where id = any(due) and (title <> gone or body <> gone);
 end $$;
+revoke all on function private.testing_contribution_purge_evidence() from public,anon,authenticated,service_role,vantare_triage;
 commit;

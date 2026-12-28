@@ -97,9 +97,9 @@ fn paint_content(
         (
             0x5a5052,
             if kit.es() {
-                "ESPERANDO A LMU"
+                "ESPERANDO AL JUEGO"
             } else {
-                "WAITING FOR LMU"
+                "WAITING FOR THE GAME"
             },
             if kit.es() {
                 "Las banderas aparecen al entrar en pista"

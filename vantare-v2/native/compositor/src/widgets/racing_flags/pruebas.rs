@@ -439,7 +439,7 @@ fn sin_banderas_no_es_verde() {
         let m = ver(&fabrica(), &con_estado(de_sesion(FlagKind::Red), estado));
         assert_eq!(
             (&m["placa"], &m["titulo"]),
-            (&json!("espera"), &json!("ESPERANDO A LMU"))
+            (&json!("espera"), &json!("ESPERANDO AL JUEGO"))
         );
     }
     let rara = ver(&fabrica(), &de_sesion(FlagKind::Other("x".into())));

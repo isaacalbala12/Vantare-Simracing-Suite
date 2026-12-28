@@ -279,7 +279,10 @@ fn el_tiempo_viejo_no_parece_de_ahora() {
 fn sin_simulador() {
     let medidor = medidor();
     let vistos = dichos(&mut *widget(false), &Snapshot::default(), &medidor);
-    assert!(vistos.iter().any(|v| v == "Esperando a LMU"), "{vistos:?}");
+    assert!(
+        vistos.iter().any(|v| v == "Esperando al juego"),
+        "{vistos:?}"
+    );
     let vistos = dichos(&mut *widget(true), &Snapshot::default(), &medidor);
     assert!(vistos.iter().any(|v| v == "SIN DATOS"), "{vistos:?}");
 }

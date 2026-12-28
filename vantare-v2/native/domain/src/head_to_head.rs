@@ -56,8 +56,8 @@ pub fn project(snapshot: &Snapshot, prefs: Preferences, target: Target) -> ViewM
     };
     if snapshot.state.source_state != SourceState::Live {
         vm.no_rival = match prefs.language {
-            Language::Es => "ESPERANDO A LMU",
-            Language::En => "WAITING FOR LMU",
+            Language::Es => "ESPERANDO AL JUEGO",
+            Language::En => "WAITING FOR THE GAME",
         }
         .into();
         return vm;

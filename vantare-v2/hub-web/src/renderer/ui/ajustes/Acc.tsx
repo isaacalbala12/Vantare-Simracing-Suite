@@ -9,7 +9,7 @@ import { Ajuste } from "./Ajuste";
 
 /** El único ajuste del juego que Vantare escribe, y solo tras confirmarlo. */
 export function Acc() {
-  const { view, change } = useAcc();
+  const { view, change } = useAcc(true);
   const [asking, setAsking] = useState(false);
   if (!view) return null;
   const on = view.state === "byVantare";

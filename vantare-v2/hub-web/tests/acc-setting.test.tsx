@@ -8,6 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { useAcc } from "../src/renderer/app/AccState";
 import { Acc } from "../src/renderer/ui/ajustes/Acc";
 
 const fake = vi.hoisted(() => ({
@@ -65,4 +66,32 @@ it("shows nothing without ACC", async () => {
   show("absent");
   await waitFor(() => expect(fake.sent).toContain("acc.get"));
   expect(screen.queryByText("Assetto Corsa Competizione")).toBeNull();
+});
+
+function Elsewhere() {
+  useAcc();
+  return null;
+}
+
+it("looks every 3 s only with the setting on screen", async () => {
+  vi.useFakeTimers();
+  try {
+    fake.state = "off";
+    for (const [screenShown, expected] of [
+      [<Acc key="settings" />, 10],
+      [<Elsewhere key="other" />, 1],
+    ] as const) {
+      fake.sent.length = 0;
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          {screenShown}
+        </QueryClientProvider>,
+      );
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(fake.sent).toHaveLength(expected);
+      cleanup();
+    }
+  } finally {
+    vi.useRealTimers();
+  }
 });

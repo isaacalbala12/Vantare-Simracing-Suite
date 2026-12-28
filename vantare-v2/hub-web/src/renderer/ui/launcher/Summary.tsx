@@ -194,7 +194,11 @@ function Lane({
         <Button
           variant={item.favorite ? "primary" : "neutral"}
           className="v-launcher-launch"
-          aria-label={text.launchProfile(item.name)}
+          aria-label={
+            item.favorite
+              ? text.launchFavorite(item.name)
+              : text.launchProfile(item.name)
+          }
           aria-keyshortcuts={item.favorite ? "Control+L" : undefined}
           disabled={
             launchBlocked || disabled || view.protected || !item.launchable
@@ -202,8 +206,7 @@ function Lane({
           onClick={onLaunch}
         >
           <Glyph name="play" size={15} />
-          {text.launch}
-          {item.favorite && <kbd>{text.favoriteKey}</kbd>}
+          {text.launch} {item.favorite && <kbd>{text.favoriteKey}</kbd>}
         </Button>
       )}
     </li>

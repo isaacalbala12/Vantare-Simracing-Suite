@@ -99,6 +99,10 @@ it("solo el favorito lleva el botón burdeos con Ctrl L, sin estrellas", async (
   expect(launch(first).textContent).toContain("Ctrl L");
   expect(launch(second).className).not.toContain("v-button--primary");
   expect(launch(second).textContent).not.toContain("Ctrl L");
+  // El nombre accesible contiene el texto que se ve.
+  expect(launch(first).getAttribute("aria-label")).toBe(
+    "Lanzar Ctrl L: Carrera LMU",
+  );
   expect(screen.queryByRole("button", { name: /^Favorito/ })).toBeNull();
   // Cada botón dice qué perfil lanza y ninguno va dentro de otro.
   expect(launch(second).getAttribute("aria-label")).toMatch(/^Lanzar .+/);

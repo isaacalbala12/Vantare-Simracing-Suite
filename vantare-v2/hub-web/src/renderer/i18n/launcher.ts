@@ -85,6 +85,8 @@ export const launcherText = {
   openingStep: (done: number, total: number) => `Abriendo, ${done} de ${total}`,
   appOpened: "Abierto",
   appFailed: "No se abrió",
+  // Lleva el texto visible del botón (con su atajo) y después a quién lanza.
+  launchFavorite: (name: string) => `Lanzar Ctrl L: ${name}`,
   stopAction: "Parar",
   stopProfile: (name: string) => `Parar ${name}`,
   stepsOf: (name: string) => `Programas de ${name}, en orden`,

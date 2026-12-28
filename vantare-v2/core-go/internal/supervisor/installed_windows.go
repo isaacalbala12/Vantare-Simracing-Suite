@@ -13,10 +13,7 @@ func (w *Wiring) UseInstaller() {
 		Engine: engine, Feed: updates.NewFeed(), Channel: w.Channel, Version: w.Version,
 		Signal: Signal, OfferRepair: offerRepair, NotifyBusy: notifyBusy,
 		AskPrevious: askPrevious, NotifyBack: notifyBack,
-		GameOpen: func() bool {
-			open, err := launcher.LMUOpen(launcher.DefaultDocument())
-			return err == nil && open
-		},
+		GameOpen: launcher.AnyGameOpen,
 		Session: func(root string, args []string, binDir string) (int, error) {
 			config, err := Parse(args, binDir)
 			if err != nil {

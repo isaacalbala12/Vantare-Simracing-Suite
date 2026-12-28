@@ -224,7 +224,7 @@ type Module struct {
 	// Open crea el lector; se llama la primera vez que hace falta y otra vez
 	// justo antes de pedir el reinicio.
 	Open func() *Reader
-	// GameOpen dice si LMU está abierto: entonces no se reinicia para instalar.
+	// GameOpen dice si hay un juego abierto: entonces no se reinicia para instalar.
 	GameOpen func() bool
 	reader   *Reader
 	last     time.Time
@@ -232,10 +232,7 @@ type Module struct {
 
 // New usa el ejecutable en curso y VANTARE_BETA_ROOT.
 func New(version, channel string) *Module {
-	return &Module{GameOpen: func() bool {
-		open, err := launcher.LMUOpen(launcher.DefaultDocument())
-		return err == nil && open
-	}, Open: func() *Reader {
+	return &Module{GameOpen: launcher.AnyGameOpen, Open: func() *Reader {
 		executable, err := os.Executable()
 		if err != nil {
 			executable = ""

@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"vantare/core/internal/acc"
+	"vantare/core/internal/auto"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/ipc/pipe"
 )
@@ -26,16 +28,18 @@ func TestParseArgs(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(args, want) {
 		t.Fatalf("%+v %v", args, err)
 	}
-	for _, source := range []string{"--live", "--live --simulator acc", "--replay a.tar.gz --simulator acc"} {
-		if _, err := ParseArgs(strings.Fields(source)); err != nil {
-			t.Fatal(source, err)
+	// Sin --simulator, en vivo se lee el juego abierto; con él, se fuerza.
+	for source, simulator := range map[string]string{"--live": "", "--live --simulator lmu": "lmu",
+		"--live --simulator acc": "acc", "--replay a.tar.gz --simulator acc": "acc", "--replay a.tar.gz": "lmu"} {
+		if got, err := ParseArgs(strings.Fields(source)); err != nil || got.Simulator != simulator {
+			t.Fatal(source, got.Simulator, err)
 		}
 	}
 	for _, bad := range []string{
 		"", "--live --replay x", "--live --velocidad 2", "--live --build 1.3.0.0", "--replay",
 		"--replay x --velocidad 0", "--replay x --velocidad -1", "--replay x --velocidad nan",
 		"--replay x --velocidad inf", "--replay x --velocidad 1001", "--replay x --velocidad mucho",
-		"--replay x --rapido", "--live --simulator unknown", "--replay a --simulator acc --build 1.7",
+		"--replay x --rapido", "--live --simulator unknown", "--live --simulator auto", "--replay a --simulator acc --build 1.7",
 		"--live --series-dir", "--live --series-dir --pipe p", "--live --series-dir a --series-dir b",
 		"--live --managed-rights --managed-rights",
 	} {
@@ -88,7 +92,7 @@ func TestReadNonce(t *testing.T) {
 // photos se suscribe a la tubería y devuelve fotos con secuencia creciente. El
 // arranque tarda lo que tarde en abrir la grabación: se espera a la tubería
 // mientras el núcleo (served) siga vivo, sin plazo propio.
-func photos(t *testing.T, name string, n int, served <-chan error) {
+func photos(t *testing.T, name string, n int, served <-chan error, simulator string, cars int) {
 	t.Helper()
 	stop, err := pipe.NewEvent()
 	if err != nil {
@@ -119,7 +123,7 @@ func photos(t *testing.T, name string, n int, served <-chan error) {
 			t.Fatal(err)
 		}
 		if s := message.Snapshot; s != nil {
-			if s.Sequence <= last || s.Origin.Source.Simulator != "lmu" || len(s.State.Cars) != 47 {
+			if s.Sequence <= last || string(s.Origin.Source.Simulator) != simulator || len(s.State.Cars) != cars {
 				t.Fatalf("foto %d tras %d, %d coches", s.Sequence, last, len(s.State.Cars))
 			}
 			last = s.Sequence
@@ -138,7 +142,7 @@ func TestServeReplayOverThePipeAndReleasesEverything(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
 		go func() { done <- Serve(ctx, args, product) }()
-		photos(t, name, 5, done)
+		photos(t, name, 5, done, "lmu", 47)
 		cancel()
 		select {
 		case err := <-done:
@@ -148,6 +152,46 @@ func TestServeReplayOverThePipeAndReleasesEverything(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("el núcleo no cerró")
 		}
+	}
+}
+
+// --simulator acc llega a las fotos con la captura de ACC (un solo coche).
+func TestServeACCReplayOverThePipe(t *testing.T) {
+	t.Setenv("VANTARE_NATIVE_DATA_ROOT", t.TempDir())
+	name := fmt.Sprintf("vantare-app-acc-test-%d", os.Getpid())
+	args := Args{Replay: "../../../testdata/acc/acc-sesion-udp-20260929.tar.gz", Speed: 1, Simulator: "acc", Pipe: name}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- Serve(ctx, args, nil) }()
+	photos(t, name, 5, done, "acc", 1)
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("el núcleo no cerró")
+	}
+}
+
+// En vivo no se abre nada del juego hasta el primer sondeo.
+func TestOpenLivePicksTheSimulator(t *testing.T) {
+	automatic, _, err := open(context.Background(), Args{Live: true, Speed: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer automatic.Close()
+	if _, ok := automatic.(*auto.Auto); !ok {
+		t.Fatalf("%T", automatic)
+	}
+	adapter, speed, err := open(context.Background(), Args{Live: true, Simulator: "acc", Speed: 1})
+	if err != nil || speed != 1 {
+		t.Fatal(speed, err)
+	}
+	defer adapter.Close()
+	if _, ok := adapter.(*acc.Acc); !ok {
+		t.Fatalf("%T", adapter)
 	}
 }
 

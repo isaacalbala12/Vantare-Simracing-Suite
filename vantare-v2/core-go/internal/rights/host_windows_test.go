@@ -518,6 +518,12 @@ func TestUsageIsOncePerLiveSession(t *testing.T) {
 	step("")
 	seen.source, seen.simulator = domain.SourceKindLive, ""
 	step("")
+	// ACC cuenta como LMU; lo desconocido no.
+	seen = view{simulator: "acc", source: domain.SourceKindLive, state: domain.SourceStateLive, session: 9}
+	step("acc")
+	step("")
+	seen.simulator, seen.session = "unknown", 10
+	step("")
 }
 
 func TestOnlyOwnerRejectionsAreDefinitiveOnTheWire(t *testing.T) {

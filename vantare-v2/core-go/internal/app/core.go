@@ -11,10 +11,13 @@ import (
 	"strings"
 	"time"
 
+	"vantare/core/internal/acc"
+	"vantare/core/internal/auto"
 	"vantare/core/internal/core"
 	"vantare/core/internal/domain"
 	"vantare/core/internal/flows"
 	"vantare/core/internal/ipc"
+	"vantare/core/internal/launcher"
 	"vantare/core/internal/lmu"
 	"vantare/core/internal/planreserve"
 	"vantare/core/internal/rights"
@@ -28,8 +31,23 @@ type source interface {
 }
 
 func open(ctx context.Context, args Args) (source, float64, error) {
-	if args.Simulator != "lmu" {
-		return nil, 0, errors.New("ACC todavía no está portado a Go")
+	if args.Live && args.Simulator == "" {
+		return auto.New(func(game auto.Game) auto.Source {
+			if game == auto.ACC {
+				return acc.NewAcc()
+			}
+			return lmu.NewLmu(ctx)
+		}, func() (bool, bool, error) { return launcher.RunningGames(launcher.DefaultDocument()) }), 1, nil
+	}
+	if args.Simulator == "acc" {
+		if args.Live {
+			return acc.NewAcc(), 1, nil
+		}
+		replay, err := acc.OpenReplay(args.Replay)
+		if err != nil {
+			return nil, 0, err
+		}
+		return replay, args.Speed, nil
 	}
 	if args.Live {
 		return lmu.NewLmu(ctx), 1, nil

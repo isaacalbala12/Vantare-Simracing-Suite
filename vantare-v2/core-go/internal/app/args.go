@@ -10,7 +10,7 @@ import (
 
 // Usage es la ayuda de vantare-core (y del modo de desarrollo de vantare).
 const Usage = "uso: vantare-core (--replay <fixture.bin|corpus.tar.gz> [--build <versión de LMU>] " +
-	"[--velocidad 1.0] | --live) [--simulator lmu|acc] [--pipe <nombre>] [--recording <JSONL>] [--series-dir <DIR>] [--engineer-image <EXE>]"
+	"[--velocidad 1.0] | --live) [--simulator lmu|acc, sin él en vivo se lee el juego abierto] [--pipe <nombre>] [--recording <JSONL>] [--series-dir <DIR>] [--engineer-image <EXE>]"
 
 // Args son los argumentos del núcleo. Replay vacío con Live falso no es válido.
 type Args struct {
@@ -19,7 +19,7 @@ type Args struct {
 	HasBuild      bool
 	Speed         float64
 	Pipe          string
-	Simulator     string
+	Simulator     string // "" solo en vivo: el juego abierto
 	Recording     string
 	SeriesDir     string
 	EngineerImage string
@@ -28,8 +28,8 @@ type Args struct {
 
 // ParseArgs admite los mismos argumentos que vantare-core en Rust.
 func ParseArgs(argv []string) (Args, error) {
-	args := Args{Speed: 1, Simulator: "lmu"}
-	var hasReplay, hasSpeed, hasSeries bool
+	args := Args{Speed: 1}
+	var hasReplay, hasSpeed, hasSeries, hasSimulator bool
 	for len(argv) > 0 {
 		flag := argv[0]
 		argv = argv[1:]
@@ -74,10 +74,13 @@ func ParseArgs(argv []string) (Args, error) {
 		case "--engineer-image":
 			args.EngineerImage = value
 		case "--simulator":
-			args.Simulator = value
+			args.Simulator, hasSimulator = value, true
 		}
 	}
-	if args.Simulator != "lmu" && args.Simulator != "acc" {
+	if !hasSimulator && !args.Live {
+		args.Simulator = "lmu"
+	}
+	if (hasSimulator || !args.Live) && args.Simulator != "lmu" && args.Simulator != "acc" {
 		return Args{}, errors.New("--simulator debe ser lmu o acc")
 	}
 	if args.Simulator == "acc" && args.HasBuild {

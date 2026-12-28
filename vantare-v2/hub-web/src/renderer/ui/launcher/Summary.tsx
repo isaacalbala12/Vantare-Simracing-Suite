@@ -193,6 +193,7 @@ function Lane({
       ) : (
         <Button
           variant={item.favorite ? "primary" : "neutral"}
+          className="v-launcher-launch"
           aria-label={text.launchProfile(item.name)}
           aria-keyshortcuts={item.favorite ? "Control+L" : undefined}
           disabled={

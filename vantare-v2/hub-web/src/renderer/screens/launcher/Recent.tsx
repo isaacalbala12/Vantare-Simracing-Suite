@@ -5,6 +5,7 @@ import { useUi } from "../../app/UiState";
 import { launcherText as text } from "../../i18n/launcher";
 import { clock, datePart } from "../../ui/calendarDate";
 import { Empty, Page, PageHead, Panel, Row } from "../../ui/kit";
+import { RecentLaunches } from "../../ui/launcher/RecentLaunches";
 import { ResidentResults } from "../../ui/launcher/ResidentResults";
 import { useVisibleNow } from "../../ui/useVisibleNow";
 import { useNotifications } from "../notifications/NotificationsState";
@@ -72,29 +73,15 @@ function useRecentLaunches(
   }));
 }
 /** Los tres últimos, debajo de los carriles del resumen. */
-export function RecentLaunches({
+export function ResumenRecent({
   control,
   onOpen,
 }: {
   control: ResidentControlController;
   onOpen: (id: string) => void;
 }) {
-  const items = useRecentLaunches(control, onOpen).slice(0, 3);
-  if (!items.length) return null;
   return (
-    <section className="v-launcher-recent" aria-label={text.recentTab}>
-      <h2>{text.recentTab}</h2>
-      <ul>
-        {items.map((item) => (
-          <li key={item.id}>
-            <button type="button" onClick={item.open}>
-              <b>{item.title}</b>
-              <span>{item.when}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <RecentLaunches items={useRecentLaunches(control, onOpen).slice(0, 3)} />
   );
 }
 /** Qué se ha abierto últimamente; si el último falló, por qué y reintentar. */

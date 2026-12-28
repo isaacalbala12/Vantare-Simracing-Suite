@@ -20,6 +20,7 @@ import {
   SectionRailSlot,
   SectionTabsSlot,
 } from "../src/renderer/app/SectionChrome";
+import { UiProvider } from "../src/renderer/app/UiState";
 import { Client } from "../src/renderer/bridge/client";
 import { launcherText as text } from "../src/renderer/i18n/launcher";
 import { resultsText } from "../src/renderer/i18n/launcher-results";
@@ -30,6 +31,7 @@ import {
   ToastViewport,
   TooltipProvider,
 } from "../src/renderer/ui/Layers";
+import { NotificationsProvider } from "./notifications-provider";
 
 beforeAll(async () => {
   await import("../src/mock/host");
@@ -77,7 +79,11 @@ function mount(client = chosen(new QueryClient())) {
         <CSPProvider disableStyleElements>
           <ToastProvider>
             <TooltipProvider>
-              <Screens />
+              <UiProvider>
+                <NotificationsProvider>
+                  <Screens />
+                </NotificationsProvider>
+              </UiProvider>
               <ToastViewport closeLabel="Cerrar" />
             </TooltipProvider>
           </ToastProvider>
@@ -180,7 +186,7 @@ it("entra por el resumen, abre un perfil y vuelve", async () => {
   const cards = await screen.findByRole("list", { name: text.yourProfiles });
   expect(screen.queryByRole("list", { name: resultsText.steps })).toBeNull();
   fireEvent.click(
-    within(cards).getByRole("button", { name: /^Creador de Contenido /u }),
+    within(cards).getByRole("button", { name: "Creador de Contenido" }),
   );
   await ready();
   fireEvent.click(screen.getByRole("button", { name: text.back }));

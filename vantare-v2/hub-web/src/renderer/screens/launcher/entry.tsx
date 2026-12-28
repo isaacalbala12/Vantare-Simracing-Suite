@@ -12,7 +12,7 @@ import {
   useProfileEditorState,
 } from "./editor-state";
 import { Launcher } from "./Launcher";
-import { Recent, RecentLaunches } from "./Recent";
+import { Recent, ResumenRecent } from "./Recent";
 import { useResident } from "./resident";
 import { useResidentAnswer } from "./resident-answer";
 import { useResidentControl } from "./resident-control";
@@ -83,7 +83,7 @@ function LauncherContent() {
             removal={removal}
             status={resident}
             summary={activeTab === "summary"}
-            recent={<RecentLaunches control={control} onOpen={openProfile} />}
+            recent={<ResumenRecent control={control} onOpen={openProfile} />}
           />
         )}
       </SectionPanel>

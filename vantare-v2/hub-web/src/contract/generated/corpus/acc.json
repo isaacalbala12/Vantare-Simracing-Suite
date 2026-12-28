@@ -1,0 +1,69 @@
+{
+  "host": [
+    {
+      "id": 1,
+      "kind": "response",
+      "result": {
+        "method": "acc.get",
+        "value": {
+          "gameOpen": false,
+          "password": true,
+          "port": true,
+          "reason": null,
+          "state": "off"
+        }
+      }
+    },
+    {
+      "id": 1,
+      "kind": "response",
+      "result": {
+        "method": "acc.enable",
+        "value": {
+          "gameOpen": false,
+          "password": true,
+          "port": true,
+          "reason": null,
+          "state": "off"
+        }
+      }
+    },
+    {
+      "id": 1,
+      "kind": "response",
+      "result": {
+        "method": "acc.disable",
+        "value": {
+          "gameOpen": true,
+          "password": false,
+          "port": false,
+          "reason": "readOnly",
+          "state": "blocked"
+        }
+      }
+    }
+  ],
+  "ui": [
+    {
+      "id": 1,
+      "kind": "request",
+      "request": {
+        "method": "acc.get"
+      }
+    },
+    {
+      "id": 1,
+      "kind": "request",
+      "request": {
+        "method": "acc.enable"
+      }
+    },
+    {
+      "id": 1,
+      "kind": "request",
+      "request": {
+        "method": "acc.disable"
+      }
+    }
+  ]
+}

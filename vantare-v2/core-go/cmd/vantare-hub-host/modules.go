@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"vantare/core/internal/hubhost"
+	acchub "vantare/core/internal/hubhost/acc"
 	"vantare/core/internal/hubhost/account"
 	"vantare/core/internal/hubhost/analysis"
 	"vantare/core/internal/hubhost/calendar"
@@ -37,6 +38,7 @@ import (
 	"vantare/core/internal/hubhost/window"
 	"vantare/core/internal/hubhost/workshop"
 	"vantare/core/internal/ipc"
+	enginelauncher "vantare/core/internal/launcher"
 	"vantare/core/internal/license"
 	"vantare/core/internal/services"
 	"vantare/core/internal/services/browser"
@@ -72,6 +74,12 @@ func assemble(args hubhost.Args, directory, channel string, confirm hubhost.Conf
 	editor := studio.New(files, env.Layout)
 	recordings := analysis.New(env.Recordings)
 	modules := []module.Module{
+		acchub.New(func() enginelauncher.Document {
+			if _, document, err := launcher.Open(env.Launcher); err == nil {
+				return document
+			}
+			return enginelauncher.DefaultDocument()
+		}),
 		account.New(account.Options{Browser: browser.Open, IdentityChanging: profile.Forget}),
 		recordings,
 		analysis.NewMarks(recordings, env.DataDir),

@@ -250,3 +250,21 @@ func registrySources(sources *Sources) {
 		sources.Warnings = append(sources.Warnings, err.Error())
 	}
 }
+
+// AccInstalled mira solo los manifiestos de Steam: es barato y sirve para no
+// enseñar nada de ACC a quien no lo tiene.
+func AccInstalled() bool {
+	sources := Sources{}
+	for _, template := range []string{`%PROGRAMFILES(X86)%\Steam`, `%PROGRAMFILES%\Steam`} {
+		if path, ok := expand(template); ok {
+			sources.SteamRoots = append(sources.SteamRoots, path)
+		}
+	}
+	if steam, ok, _ := openKey(registry.CURRENT_USER, `Software\Valve\Steam`, 0); ok {
+		defer steam.Close()
+		if path, err := text(steam, "SteamPath"); err == nil && filepath.IsAbs(path) {
+			sources.SteamRoots = append(sources.SteamRoots, path)
+		}
+	}
+	return Scan(nil, sources).OnboardingAccInstalled
+}

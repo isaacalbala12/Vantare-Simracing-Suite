@@ -241,20 +241,16 @@ func readVDF(path string, warnings *[]string) (string, bool) {
 	return string(data), true
 }
 
-// Scan descubre las apps sobre las fuentes dadas.
-func Scan(apps []App, sources Sources) Discovery {
-	result := Discovery{Warnings: sources.Warnings}
+// steamLibraries son las carpetas de Steam y las bibliotecas que declaran.
+func steamLibraries(roots []string, warnings *[]string) []string {
 	var libraries []string
-	for _, root := range sources.SteamRoots {
+	for _, root := range roots {
 		if IsLocalPath(root) {
 			libraries = append(libraries, root)
 		}
 	}
 	for _, root := range slices.Clone(libraries) {
-		if steam := filepath.Join(root, "steam.exe"); result.SteamExecutable == "" && IsExecutable(steam) {
-			result.SteamExecutable = steam
-		}
-		if text, ok := readVDF(filepath.Join(root, "steamapps", "libraryfolders.vdf"), &result.Warnings); ok {
+		if text, ok := readVDF(filepath.Join(root, "steamapps", "libraryfolders.vdf"), warnings); ok {
 			for _, path := range vdfValues(text, "path") {
 				if IsLocalPath(path) {
 					libraries = append(libraries, path)
@@ -263,7 +259,18 @@ func Scan(apps []App, sources Sources) Discovery {
 		}
 	}
 	slices.SortStableFunc(libraries, func(a, b string) int { return strings.Compare(lowerASCII(a), lowerASCII(b)) })
-	libraries = slices.CompactFunc(libraries, equalASCII)
+	return slices.CompactFunc(libraries, equalASCII)
+}
+
+// Scan descubre las apps sobre las fuentes dadas.
+func Scan(apps []App, sources Sources) Discovery {
+	result := Discovery{Warnings: sources.Warnings}
+	libraries := steamLibraries(sources.SteamRoots, &result.Warnings)
+	for _, root := range sources.SteamRoots {
+		if steam := filepath.Join(root, "steam.exe"); result.SteamExecutable == "" && IsLocalPath(root) && IsExecutable(steam) {
+			result.SteamExecutable = steam
+		}
+	}
 	acc := Detected{ID: "acc"}
 	detectSteam(&CatalogApp{ID: "acc", SteamID: 805_550}, libraries, &acc, &result.Warnings)
 	result.OnboardingAccInstalled = acc.Availability.Installed

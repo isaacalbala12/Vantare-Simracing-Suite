@@ -9,6 +9,7 @@ import { useAjustes } from "../../ui/ajustes/useAjustes";
 import { Button } from "../../ui/Button";
 import { Select, Switch } from "../../ui/Forms";
 import { Apartado } from "../../ui/kit/Apartado";
+import { Acc } from "./Acc";
 
 export function General() {
   const state = useAjustes();
@@ -134,6 +135,7 @@ export function General() {
           {toggle("launcher", text.launcher, view.general.launcher)}
         </Ajuste>
       </Apartado>
+      <Acc />
       {holdsTesting(core.access) && (
         <Apartado title={text.beta}>
           <Ajuste

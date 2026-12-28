@@ -20,7 +20,7 @@ const corpus = "../../../testdata/acc/acc-sesion-udp-20260929.tar.gz"
 // (native/runtime/src/adapter/acc) sobre la misma captura: open_acc_replay,
 // Snapshot{origin, state} y vantare_ipc::snapshot_to_json.
 const (
-	rustAdapterSHA256 = "PENDIENTE"
+	rustAdapterSHA256 = "6ecd48cc21c71e864de656944fc367cc35eac95f291d43ac4639c5903c5330cc"
 	observations      = 190_308
 )
 

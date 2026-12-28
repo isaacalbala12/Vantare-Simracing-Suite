@@ -1,7 +1,5 @@
 import type { ReactNode } from "react";
-import { acc } from "../../i18n/acc.es";
 import { analysisText as t } from "../../i18n/analysis.es";
-import { AccNote } from "../AccNote";
 import { Button } from "../Button";
 import { Switch } from "../Forms";
 import { PageHead } from "../kit";
@@ -53,7 +51,6 @@ export function NoRecordings({
         detail={enabled ? t.emptyHelp : t.offHelp}
         actions={record}
       />
-      <AccNote text={acc.noRecordedFuel} />
       {status}
       <AnalysisNotice title={t.twoLaps}>
         <Button onClick={goHome}>{t.goHome}</Button>

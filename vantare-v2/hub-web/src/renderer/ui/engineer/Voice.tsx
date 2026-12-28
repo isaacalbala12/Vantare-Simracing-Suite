@@ -8,8 +8,10 @@ import {
   engineerFamilies,
   engineerLocales,
 } from "../../../contract/generated/contract";
+import { useAcc } from "../../app/AccState";
 import { useHost } from "../../app/Host";
 import { Glyph } from "../../assets/icons/Glyph";
+import { acc as accText } from "../../i18n/acc.es";
 import { keys as keysText } from "../../i18n/ajustes.es";
 import { engineer as text } from "../../i18n/engineer.es";
 import { hotkey, reserved, shown, Tecla } from "../ajustes/Tecla";
@@ -71,6 +73,12 @@ function usePreview() {
     pending: mutation.isPending,
     play: mutation.mutate,
   };
+}
+
+/** Lo que ACC no avisa, en la misma fila y solo con ACC instalado. */
+function FuelDetail({ detail }: { detail: string }) {
+  const { view: acc } = useAcc();
+  return acc ? `${detail}. ${accText.noEngineer}` : detail;
 }
 
 export function Voice({ state, said }: { state: State; said: () => void }) {
@@ -210,7 +218,13 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
             const [title, detail] = text.families[family];
             const phrase = view.phrases.find((item) => item.family === family);
             return (
-              <Fila key={family} title={title} detail={detail}>
+              <Fila
+                key={family}
+                title={title}
+                detail={
+                  family === "fuel" ? <FuelDetail detail={detail} /> : detail
+                }
+              >
                 {!missing && (
                   <Button
                     variant="ghost"

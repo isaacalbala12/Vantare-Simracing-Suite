@@ -9,6 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import * as accState from "../src/renderer/app/AccState";
 import { HostProvider } from "../src/renderer/app/Host";
 import {
   SectionChromeProvider,
@@ -197,4 +198,19 @@ it("says there is nothing yet before the first race", async () => {
   await screen.findByText(text.howPhrases);
   fireEvent.click(screen.getByRole("tab", { name: text.saidTab }));
   await screen.findByText(text.emptyTitle);
+});
+
+it("says in the fuel row what ACC lacks, only with ACC installed", async () => {
+  mount("encendido");
+  await ready(text.on);
+  expect(document.body.textContent).not.toContain("ACC");
+  cleanup();
+  vi.spyOn(accState, "useAcc").mockReturnValue({
+    view: { state: "off", gameOpen: false },
+  } as ReturnType<typeof accState.useAcc>);
+  mount("encendido");
+  await ready(text.on);
+  expect(
+    screen.getByText("Medio depósito, 2 litros y 1 litro. En ACC no."),
+  ).toBeTruthy();
 });

@@ -40,9 +40,5 @@ export const acc = {
   // Lo que ACC no publica, dicho donde se echa en falta.
   noDamage: "ACC no da los daños del coche.",
   noFuel: "En ACC solo salen el consumo por vuelta y las vueltas que quedan.",
-  noRecordedFuel:
-    "De ACC no se guardan el combustible, los neumáticos ni las paradas.",
-  noEngineer: "En ACC no avisa de daños ni de combustible.",
-  noStrategy:
-    "ACC no da el combustible del depósito: con él no hay estrategia en directo.",
+  noEngineer: "En ACC no.",
 } as const;

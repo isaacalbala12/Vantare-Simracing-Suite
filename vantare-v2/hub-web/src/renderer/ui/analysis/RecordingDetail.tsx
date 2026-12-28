@@ -21,7 +21,6 @@ import {
   type SectorIndex,
   sectorBests,
 } from "../../app/analysis-sectors";
-import { acc } from "../../i18n/acc.es";
 import {
   decimal,
   deltaTime,
@@ -32,7 +31,6 @@ import {
   size,
   analysisText as t,
 } from "../../i18n/analysis.es";
-import { AccNote } from "../AccNote";
 import { Badge, Card } from "../Data";
 import { RecordingChart } from "./RecordingChart";
 import { SectorCells } from "./SectorCells";
@@ -223,7 +221,6 @@ export function AnalysisLaps({
           {t.lapCounts(summary.complete, summary.gaps, summary.withoutTime)}
         </p>
       )}
-      <AccNote text={acc.noRecordedFuel} />
       {opened ? (
         <>
           <RecordingChart

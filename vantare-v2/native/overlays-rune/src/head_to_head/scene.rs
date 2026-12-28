@@ -64,7 +64,7 @@ pub struct Duel {
 /// Everything the widget shows. `duel: None` means no half is painted.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene {
-    /// Text painted alone when there is no pair (`SIN RIVAL`/`ESPERANDO A LMU`).
+    /// Text painted alone when there is no pair (`SIN RIVAL`/`ESPERANDO AL JUEGO`).
     pub status: Option<String>,
     /// Pause band label (`EN PAUSA`/`PAUSED`); it never changes the pair.
     pub pause: Option<String>,
@@ -236,7 +236,7 @@ mod tests {
     }
 
     #[test]
-    fn every_other_source_state_waits_for_lmu_without_rows() {
+    fn every_other_source_state_waits_for_the_game_without_rows() {
         for state in [
             SourceState::Waiting,
             SourceState::Paused,
@@ -249,7 +249,7 @@ mod tests {
             assert_eq!(scene.duel, None, "{state:?}");
             assert_eq!(
                 scene.status.as_deref(),
-                Some("ESPERANDO A LMU"),
+                Some("ESPERANDO AL JUEGO"),
                 "{state:?}"
             );
         }
@@ -288,7 +288,7 @@ mod tests {
         waiting.state.source_state = SourceState::Waiting;
         assert_eq!(
             visual(&waiting, Target::Ahead, prefs).status.as_deref(),
-            Some("WAITING FOR LMU")
+            Some("WAITING FOR THE GAME")
         );
     }
 

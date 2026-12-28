@@ -140,7 +140,11 @@ export function useAttention(): Attention[] {
       });
     }
   }
-  if (acc?.state === "off")
+  // Quien tiene ACC instalado y no lo usa no tiene nada pendiente con él.
+  const usesAcc =
+    acc?.gameOpen ||
+    launcher?.profiles.some((profile) => profile.apps.includes("acc"));
+  if (acc?.state === "off" && usesAcc)
     items.push({
       id: "acc",
       icon: "triangle-alert",

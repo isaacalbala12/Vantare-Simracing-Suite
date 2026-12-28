@@ -12,10 +12,12 @@ import (
 	"time"
 
 	"vantare/core/internal/acc"
+	"vantare/core/internal/auto"
 	"vantare/core/internal/core"
 	"vantare/core/internal/domain"
 	"vantare/core/internal/flows"
 	"vantare/core/internal/ipc"
+	"vantare/core/internal/launcher"
 	"vantare/core/internal/lmu"
 	"vantare/core/internal/planreserve"
 	"vantare/core/internal/rights"
@@ -29,6 +31,14 @@ type source interface {
 }
 
 func open(ctx context.Context, args Args) (source, float64, error) {
+	if args.Live && args.Simulator == "" {
+		return auto.New(func(game auto.Game) auto.Source {
+			if game == auto.ACC {
+				return acc.NewAcc()
+			}
+			return lmu.NewLmu(ctx)
+		}, func() (bool, bool, error) { return launcher.RunningGames(launcher.DefaultDocument()) }), 1, nil
+	}
 	if args.Simulator == "acc" {
 		if args.Live {
 			return acc.NewAcc(), 1, nil

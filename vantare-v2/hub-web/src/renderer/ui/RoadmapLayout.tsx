@@ -309,7 +309,8 @@ function Coming({
         key={item.id}
         icon={icon}
         title={item.title}
-        trailing={item.area ?? undefined}
+        // Lo publicado desde Plane traía «Estado: …»: eso no es un texto para nadie.
+        detail={item.body.startsWith("Estado: ") ? undefined : item.body}
       />
     ));
   if (!publication)

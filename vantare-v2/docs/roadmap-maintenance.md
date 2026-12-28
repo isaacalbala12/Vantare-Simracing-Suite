@@ -1,57 +1,38 @@
-# Roadmap público · Plane (#1601 / VANTA-10)
+# «Lo que viene» (#3049)
 
-Plane es la única fuente. El publicador del servidor consulta su API v1 cada
-cinco minutos y prepara un documento v2 público para `visual_roadmap_sync` en
-Supabase existente. No publica si el contenido no cambió. App, web y digest
-leen `visual_roadmap_current_v2`; la RPC v1 conserva builds instalados.
-La app/web nunca acceden a Plane ni reciben su token. No depende de GitHub público.
+La fuente es `scripts/lo-que-viene.json`: una línea por cosa que viene, con `id`
+estable (no se cambia al reescribir el texto), sección (`now` es «En marcha»,
+`next` es «Después»), área, y título y texto en es, en, pt e it. «Novedades» es
+para lo que ya salió. Plane ya no es la fuente.
 
-Solo se publican tareas con modules de producto. Infraestructura y Negocio
-se excluyen, incluso con otra pertenencia; canceladas y tareas sin module se
-ocultan. El estado interno «Para Isaac» también se excluye: contiene tareas
-de Isaac, no trabajo de producto, y nunca se convierte en «En marcha». Otros
-estados desconocidos siguen deteniendo la publicación hasta revisarlos.
-No hay descripciones, comentarios, usuarios ni campos privados.
-Nombre exacto, incluido el tipo: «Rework - Roadmap» no se reformatea ni traduce.
+El Hub la enseña en Novedades, con el texto debajo del título (en español).
 
-| Estado Plane | Columna app/web | section |
-| --- | --- | --- |
-| Por hacer | Planeado | next |
-| Para Claude, En curso, Por revisar, Por testear | En marcha | now |
-| Entregado | Hecho | done |
+## Publicar
 
-`later` legado se agrupa en Planeado. IDs estables del UUID Plane, orden por
-sequence_id/UUID. area contiene los modules de producto; version/dueDate quedan
-null si no hay datos aprobados. La compatibilidad IPC v6/JSON v1-v2 no cambia.
-El corpus `fixtures/roadmap/cases.json` fija el contrato v2 en el publicador
-Python, `visual_roadmap_valid` y Services Rust. Los lectores v2 rechazan campos
-desconocidos: agregar uno exige una nueva `schemaVersion` y clientes preparados.
-La RPC v1 sigue disponible para builds instaladas.
-En Python, `validate_public_document` comprueba la forma; `document()` aplica
-los topes de 40 ítems y 40.000 bytes antes de entregar el documento al publicador.
+Publicar en producción se enseña antes a Isaac. Desde `vantare-v2`:
 
-Límite estricto: 40 tareas y 40.000 bytes. Si se excede, **parar y preguntar a
-Isaac**, sin truncar ni ampliar esquema. Lectura incompleta, estado desconocido,
-resultado vacío o fallo de red preservan la publicación anterior. La guarda SQL
-contra retirada de >=50% sigue vigente; cambiar IDs de ClickUp a Plane puede
-requerir aprobación del candidato exacto, no un bypass del publicador.
+1. `python scripts/publish_roadmap.py` enseña qué cambiaría. No escribe. Lee lo
+   publicado con `VANTARE_SUPABASE_URL` y `VANTARE_SUPABASE_ANON_KEY` (públicas).
+2. Si avisa de que retira la mitad o más:
+   `python scripts/publish_roadmap.py --aprobacion aprobacion.sql`. Un
+   administrador revisa ese archivo y lo ejecuta en el editor SQL del proyecto.
+   Aprueba ese documento exacto, una vez, durante 30 minutos.
+3. `python scripts/publish_roadmap.py --publicar`, con `PGHOST`, `PGPORT`,
+   `PGDATABASE`, `PGUSER` y `PGPASSWORD` del rol `vantare_roadmap_publisher` en el
+   entorno (`PSQL` si psql no está en el PATH). Repetirlo no crea otra
+   publicación. Fuera de loopback exige `verify-full` con la CA del repositorio.
+4. Comprobar con el paso 1: «Sin cambios».
 
-El lector del Hub carga la caché y solicita refresco automático al abrir Roadmap,
-y cada 300 s mientras esa página está visible. Reutiliza heartbeat y worker IPC,
-sin bloquear las acciones del usuario ni el cierre. La web preparada refresca
-cada 300 s con cancelación al desmontar, sin cookies ni peticiones simultáneas.
+La contraseña no va en la línea de órdenes, en archivos ni en el chat. Volver
+atrás: un administrador publica el documento anterior con
+`visual_roadmap_publish` (ver «Reversión preparada»).
 
-Los antiguos plan.md, docs/roadmap/roadmap.json y roadmap_digest.py siguen retirados.
-`native/hub/roadmap/roadmap.json` y fixtures legacy son referencia inerte; no editar
-ni volver a publicarlos. GitHub Issues/Project Vantare conservan seguimiento interno.
+El contrato es `fixtures/roadmap/cases.json` y `visual_roadmap_valid`; topes de
+40 líneas y 40.000 bytes. Prueba en base desechable:
+`python supabase/tests/run-lo-que-viene-local.py --pg-bin <binarios> --output <carpeta>`.
 
-**Activación pendiente:** credenciales, roadmap.env, despliegue, timer y primera
-escritura requieren autorización separada. El contrato del paso 10 añade
-`20261104231800_isa_1896_roadmap_corpus_parity` con rollback: rechaza títulos
-compuestos solo por espacios o tabulaciones como ya hacen Python y Rust. La
-RPC v1 y sus documentos históricos siguen admitidos. Pasos exactos,
-verificación/rollback y cambios de la web externa: [runbook](plane-roadmap-runbook.md).
-El retiro de la Action en esta rama no prueba que se haya desactivado en master.
+El publicador de Plane (`scripts/publish_plane_roadmap.py` y `tools/server/roadmap/`)
+ya no tiene uso; queda hasta que se decida retirarlo. Lo que sigue es histórico.
 
 ## Histórico de #1535: ClickUp y preparación del contrato v2
 

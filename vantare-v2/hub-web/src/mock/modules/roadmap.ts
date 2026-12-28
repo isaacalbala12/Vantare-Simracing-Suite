@@ -1,3 +1,4 @@
+import coming from "../../../../scripts/lo-que-viene.json";
 import publication from "../../../fixtures/roadmap-publication.json";
 import type { HostToUi, UiToHost } from "../../contract/generated/contract";
 import type { MockContext, MockHandler } from "../context";
@@ -30,7 +31,7 @@ export function create(context: MockContext): MockHandler {
                 : {
                     id: publication.id,
                     publishedAt: publication.published_at,
-                    items: publication.document.items.map((item) => ({
+                    items: coming.items.map((item) => ({
                       id: item.id,
                       section: item.section,
                       title: item.title.es,

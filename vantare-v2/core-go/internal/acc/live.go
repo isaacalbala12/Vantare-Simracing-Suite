@@ -338,6 +338,9 @@ func (a *Acc) Poll(now time.Duration) (domain.Observation, bool, error) {
 		return none, false, adapter.ErrDisconnected
 	}
 	if now < a.nextRead {
+		if !a.present() {
+			return none, false, adapter.ErrDisconnected
+		}
 		return none, false, nil
 	}
 	a.connect(now)

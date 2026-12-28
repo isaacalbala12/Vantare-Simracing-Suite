@@ -205,7 +205,7 @@ func (p *picker) save(path string, draft *AppDraft, token *string, revision stri
 		if draft.ID != nil {
 			id = *draft.ID
 		} else {
-			if len(document.Apps) >= appLimit || selected == "" {
+			if document.CountedApps() >= appLimit || selected == "" {
 				return module.ErrDenied
 			}
 			var err error

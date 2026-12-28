@@ -2,7 +2,9 @@ package launcher
 
 import (
 	"bytes"
+	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -47,5 +49,37 @@ func TestAccIsDetectedFromItsSteamManifest(t *testing.T) {
 	}
 	if !IsGame("acc") || !IsGame("lmu") || IsGame("obs") {
 		t.Fatal("juegos")
+	}
+}
+
+func TestAFullDocumentFromBeforeAccStillOpensAndSaves(t *testing.T) {
+	full := DefaultDocument()
+	full.Apps = slices.DeleteFunc(full.Apps, func(a App) bool { return a.ID == "acc" })
+	executable := `C:\QA\a.exe`
+	for n := len(full.Apps); n < 256; n++ {
+		full.Apps = append(full.Apps, App{ID: fmt.Sprintf("custom:%d", n), Name: "QA", Executable: &executable})
+	}
+	data, err := full.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	document, err := DocumentFromBytes(data)
+	if err != nil {
+		t.Fatal("con 256 aplicaciones no abre", err)
+	}
+	document.Profiles = append(document.Profiles, NewProfile("p", "P"))
+	document.Profiles[0].Steps = []Step{{AppID: "acc"}}
+	if err := document.Validate(); err != nil {
+		t.Fatal("no se puede guardar con ACC", err)
+	}
+	if data, err = document.Bytes(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DocumentFromBytes(data); err != nil {
+		t.Fatal("lo guardado no vuelve a abrir", err)
+	}
+	document.Apps = append(document.Apps, App{ID: "custom:999", Name: "QA", Executable: &executable})
+	if document.Validate() == nil {
+		t.Fatal("el tope ha dejado de existir")
 	}
 }

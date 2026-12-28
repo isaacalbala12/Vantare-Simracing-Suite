@@ -217,8 +217,17 @@ func ValidateArgs(args []string) error {
 	return nil
 }
 
+// CountedApps son las que gastan el tope de 256. ACC no: se añade al abrir y un
+// documento que ya estaba lleno tiene que seguir abriendo y guardando.
+func (d *Document) CountedApps() int {
+	if d.app("acc") != nil {
+		return len(d.Apps) - 1
+	}
+	return len(d.Apps)
+}
+
 func (d *Document) Validate() error {
-	if d.Version != documentVersion || len(d.Apps) > 256 || len(d.Profiles) > 128 {
+	if d.Version != documentVersion || d.CountedApps() > 256 || len(d.Profiles) > 128 {
 		return errors.New("versión o tamaño de Launcher no admitidos")
 	}
 	ids := map[string]bool{}

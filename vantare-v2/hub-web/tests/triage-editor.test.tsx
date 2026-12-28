@@ -48,9 +48,7 @@ it("is off unless the tester turns it on", async () => {
   await fill();
   const calls = vi.spyOn(Client.prototype, "request");
   fireEvent.click(button(ui.review));
-  expect(
-    await screen.findByRole("checkbox", { name: plain }),
-  ).toBeTruthy();
+  expect(await screen.findByRole("checkbox", { name: plain })).toBeTruthy();
   expect(asked(calls)).toEqual([{ method: "report.prepare", log: false }]);
   expect(log()).toBeNull();
 });

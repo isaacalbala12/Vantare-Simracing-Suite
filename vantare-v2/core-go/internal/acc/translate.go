@@ -577,6 +577,7 @@ func (t *translator) observedCar(index uint16, now time.Duration) domain.Car {
 			car.Number = strconv.Itoa(int(e.number))
 		}
 		car.Class = &domain.Class{ID: domain.ClassID(e.cup), Name: cupName(e.cup)}
+		car.Vehicle = carModels[e.model]
 	}
 	car.Position = domain.FromSource(uint32(update.position), update.position > 0, stale)
 	car.ClassPosition = domain.FromSource(uint32(update.cupPosition), update.cupPosition > 0, stale)

@@ -92,6 +92,27 @@ func TestDriverIdentitiesAreBoundedAndNamesSanitized(t *testing.T) {
 	}
 }
 
+// Los códigos son los del manual de Kunos; el jugador de la captura real es el
+// 30 (bmw_m4_gt3 en su página static). Uno desconocido no se inventa.
+func TestCarModels(t *testing.T) {
+	for code, want := range map[byte]string{
+		0: "Porsche 991 GT3 R", 30: "BMW M4 GT3", 36: "Ford Mustang GT3", 61: "Porsche 718 Cayman GT4",
+		86: "Porsche 935", 37: "", 54: "", 81: "", 255: "",
+	} {
+		tr := newTranslator(0)
+		entry := entryOf(2, "Ana")
+		entry[3] = code
+		for _, d := range [][]byte{ack(1, 1), listOf(1, 2), carAt(2), entry} {
+			if _, err := tr.udp(d, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := tr.observedCar(2, 0).Vehicle; got != want {
+			t.Errorf("modelo %d: %q", code, got)
+		}
+	}
+}
+
 func record(kind byte, packet uint32, at time.Duration, page []byte) []byte {
 	out := binary.LittleEndian.AppendUint32([]byte{kind}, packet)
 	out = binary.LittleEndian.AppendUint64(out, uint64(at))

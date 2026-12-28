@@ -73,6 +73,32 @@ func (o oracle) check(t testing.TB, count int, line []byte, before int) int {
 	return 1
 }
 
+// withoutVehicle es la única diferencia declarada con Rust: allí el coche queda
+// vacío y aquí lo pone el byte de modelo del broadcasting. Devuelve cuántos.
+func withoutVehicle(t testing.TB, state *domain.State) int {
+	t.Helper()
+	named := 0
+	for i := range state.Cars {
+		if name := state.Cars[i].Vehicle; name != "" {
+			if !isModel(name) {
+				t.Fatalf("modelo fuera de la tabla: %q", name)
+			}
+			state.Cars[i].Vehicle = ""
+			named++
+		}
+	}
+	return named
+}
+
+func isModel(name string) bool {
+	for _, known := range carModels {
+		if known == name {
+			return true
+		}
+	}
+	return false
+}
+
 // TestAdapterMatchesRust compara foto a foto. Con ACC_ORACULO=<fichero con un
 // SHA-256 por observación de Rust> dice además cuáles difieren y las escribe.
 func TestAdapterMatchesRust(t *testing.T) {
@@ -80,7 +106,7 @@ func TestAdapterMatchesRust(t *testing.T) {
 	replay := openCorpus(t)
 	total := sha256.New()
 	var line []byte
-	count, different := 0, 0
+	count, different, named := 0, 0, 0
 	for _, more := replay.NextRecordedAt(); more; _, more = replay.NextRecordedAt() {
 		o, ok, err := replay.Poll(121 * time.Second)
 		if err != nil {
@@ -90,13 +116,17 @@ func TestAdapterMatchesRust(t *testing.T) {
 			continue
 		}
 		count++
+		named += withoutVehicle(t, &o.State)
 		snapshot := domain.Snapshot{Origin: o.Origin, State: o.State}
 		line = ipc.AppendSnapshot(line[:0], &snapshot, ipc.All())
 		total.Write(line)
 		total.Write([]byte{'\n'})
 		different += want.check(t, count, line, different)
 	}
-	t.Logf("%d observaciones, %d distintas de Rust", count, different)
+	t.Logf("%d observaciones, %d distintas de Rust, %d coches con modelo", count, different, named)
+	if named == 0 {
+		t.Fatal("la captura trae modelos y ningún coche los lleva")
+	}
 	if count != observations || replay.Discarded() != 3 {
 		t.Fatalf("observaciones %d, descartadas %d", count, replay.Discarded())
 	}

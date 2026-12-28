@@ -107,13 +107,14 @@ type carUpdate struct {
 
 type entry struct {
 	index   uint16
+	model   uint8
 	number  int32
 	cup     uint8
 	drivers []string
 }
 
 func (e entry) equal(o entry) bool {
-	return e.index == o.index && e.number == o.number && e.cup == o.cup && slices.Equal(e.drivers, o.drivers)
+	return e.index == o.index && e.model == o.model && e.number == o.number && e.cup == o.cup && slices.Equal(e.drivers, o.drivers)
 }
 
 type sessionUpdate struct {
@@ -217,7 +218,7 @@ func parse(b []byte) (any, error) {
 		message = m
 	case 6:
 		m := entry{index: r.u16()}
-		r.u8()   // modelo
+		m.model = r.u8()
 		r.text() // equipo
 		m.number, m.cup = r.i32(), r.u8()
 		r.u8()  // piloto actual: las actualizaciones traen el vigente

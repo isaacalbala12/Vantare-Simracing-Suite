@@ -124,6 +124,8 @@ func TestCoreMatchesRustGolden(t *testing.T) {
 		state := &photo.State
 		for i := range state.Cars {
 			car := &state.Cars[i]
+			// Segunda regla declarada: Rust no nombraba el coche.
+			car.Vehicle = ""
 			if rust := rustLaps(state, car); car.RelativeLaps != rust {
 				if car.RelativeLaps.Level != domain.QualityUnavailable {
 					t.Fatalf("foto %d, coche %d: relative_laps %+v, Rust %+v", count, car.ID, car.RelativeLaps, rust)

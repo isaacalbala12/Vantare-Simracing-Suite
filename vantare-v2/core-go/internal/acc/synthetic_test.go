@@ -514,6 +514,7 @@ func TestSyntheticCaptureMatchesRust(t *testing.T) {
 		}
 		count++
 		branches(seen, &o)
+		withoutVehicle(t, &o.State)
 		snapshot := domain.Snapshot{Origin: o.Origin, State: o.State}
 		line = ipc.AppendSnapshot(line[:0], &snapshot, ipc.All())
 		total.Write(line)

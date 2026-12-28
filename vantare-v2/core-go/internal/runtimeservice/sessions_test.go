@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
@@ -26,6 +27,7 @@ type game struct {
 	seq   uint64
 	at    time.Time
 	worst time.Duration // la vuelta más lenta del bucle
+	sim   string
 }
 
 func newGame(t *testing.T, dir string, helper func() (string, error)) *game {
@@ -56,6 +58,7 @@ func (g *game) driveAs(id uint64, n int, source domain.SourceState) {
 		g.seq++
 		snapshot := photo(g.seq)
 		snapshot.State.SourceState = source
+		snapshot.Origin.Source.Simulator = g.sim
 		snapshot.State.Session = domain.Session{ID: domain.SessionID(id), TrackName: domain.Reliable("Spa"),
 			Kind: domain.Reliable(domain.SessionKind{Tag: domain.SessionKindRace}), ElapsedS: domain.Reliable(float64(i) / 10)}
 		car := &snapshot.State.Cars[0]
@@ -242,6 +245,50 @@ func TestClosingTheGameEndsTheRecording(t *testing.T) {
 		t.Fatal(recordings(t, dir))
 	}
 	g.s.Finish()
+}
+
+// Cambiar de juego no espera a sessionGone: una toma por juego, y cada una
+// queda cerrada. La segunda vez la toma aún se está abriendo.
+func TestChangingGameStartsAnotherRecordingAtOnce(t *testing.T) {
+	dir := t.TempDir()
+	helper := fake(t)
+	release := make(chan struct{})
+	var opened atomic.Int32
+	g := newGame(t, dir, func() (string, error) {
+		if opened.Add(1) == 2 {
+			<-release // la de ACC tarda en abrirse
+		}
+		return helper()
+	})
+	g.sim = "lmu"
+	g.drive(1, 200)
+	first := g.s.current
+	g.until(func() bool { return first.worker != nil && first.worker.Watermark() > 0 })
+	g.sim = "acc"
+	g.drive(2, 100)
+	second := g.s.current
+	if second == first {
+		t.Fatal("ACC se grabó en la toma de LMU")
+	}
+	g.until(func() bool { return opened.Load() == 2 }) // ya esperando dentro
+	g.sim = "lmu"
+	g.drive(3, 100)
+	third := g.s.current
+	if third == second {
+		t.Fatal("LMU se grabó en la toma de ACC")
+	}
+	close(release)
+	g.until(func() bool { return len(g.s.closing) == 0 && third.worker != nil })
+	if files := recordings(t, dir); len(files) != 3 {
+		t.Fatal(files)
+	}
+	if second.opening || second.failed {
+		t.Fatal("la toma que se estaba abriendo quedó colgada")
+	}
+	g.s.Finish()
+	if m := onDisk(t, dir); m["state"] != "stopped" || m["cause"] != nil {
+		t.Fatal(m)
+	}
 }
 
 func TestAnEmptyRecordingIsNeverRelayed(t *testing.T) {

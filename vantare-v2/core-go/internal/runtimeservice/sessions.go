@@ -35,6 +35,9 @@ type Sessions struct {
 	generation uint64
 	relay      bool
 
+	// simulator es el juego de lo que lleva la toma en curso.
+	simulator string
+
 	disconnected bool
 	cars, live   bool // de la última foto
 	goneSince    time.Time
@@ -82,8 +85,19 @@ func (s *Sessions) request() takeRequest {
 	return q
 }
 
-// Observe es core.Series: la foto va a la toma en curso.
-func (s *Sessions) Observe(snapshot *domain.Snapshot) { s.current.Series.Observe(snapshot) }
+// Observe es core.Series: la foto va a la toma en curso. Cada juego tiene la
+// suya: al cambiar se releva sin esperar a [sessionGone].
+func (s *Sessions) Observe(snapshot *domain.Snapshot) {
+	if s.relay && snapshot.State.PlayerCar() != nil {
+		simulator := snapshot.Origin.Source.Simulator
+		if s.simulator != "" && simulator != s.simulator && s.current.requested {
+			s.close()
+			s.goneSince = time.Time{}
+		}
+		s.simulator = simulator
+	}
+	s.current.Series.Observe(snapshot)
+}
 
 // SetDisconnected: el adaptador ha perdido el juego. La foto publicada conserva
 // los coches, así que no basta con mirarla.
@@ -156,12 +170,21 @@ func (s *Sessions) close() {
 	// Cola larga: conduciendo, una apertura lenta no deja huecos. Solo ocupa
 	// lo que se acumule (unos 2 MiB llena, algo más de dos minutos).
 	s.current = newTake(true, flows.MaxQueuedChunks)
+	// Un cambio de juego puede llegar con la toma aún abriéndose: el cierre la
+	// espera y la siguiente no hereda su apertura.
+	var opening <-chan openedTake
+	if old.opening {
+		opening, s.opening = s.opening, nil
+	}
 	done := make(chan *previousRecording, 1)
 	s.closing = append(s.closing, closingTake{database, done})
 	log.Print("grabación: fin de sesión; se cierra y queda lista")
 	guard.Go("cierre de grabación", func() {
 		var fallen *previousRecording
 		defer func() { done <- fallen }()
+		if opening != nil {
+			old.attach(<-opening)
+		}
 		old.Finish()
 		if st := old.status; st != nil && st.Cause != nil && *st.Cause == writerDown {
 			fallen = &previousRecording{StartedAtMs: st.StartedAtMs, Cause: "writerDown"}

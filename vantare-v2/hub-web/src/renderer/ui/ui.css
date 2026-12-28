@@ -363,6 +363,7 @@ textarea.v-input:read-only {
 .v-checkbox,
 .v-radio {
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   width: var(--chip-h);

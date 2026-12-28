@@ -10,6 +10,7 @@ import {
 import { coreKey } from "../src/renderer/app/Host";
 import { Client, HostFailure } from "../src/renderer/bridge/client";
 import { reportText as text } from "../src/renderer/i18n/testing-report";
+import { testingTriageText } from "../src/renderer/i18n/testing-triage";
 import { testingText } from "../src/renderer/screens/testing/es";
 import { pruebasText as ui } from "../src/renderer/screens/testing/pruebas.es";
 import {
@@ -37,9 +38,11 @@ function edit() {
   act(() => reports.edit({ module: "hub" }));
 }
 const review = () => fireEvent.click(button(ui.review));
-const consent = () => screen.findByRole("checkbox", { name: text.consent });
+/** Estas pruebas envían sin registro. */
+const consentLabel = `${text.consent}. ${testingTriageText.retention}`;
+const consent = () => screen.findByRole("checkbox", { name: consentLabel });
 const noConsent = () =>
-  expect(screen.queryByRole("checkbox", { name: text.consent })).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: consentLabel })).toBeNull();
 async function reviewed() {
   review();
   fireEvent.click(await consent());
@@ -347,7 +350,7 @@ it("can review a pending host attempt after draft loading failed and still recov
   expect(await screen.findByText(testingText.failed)).toBeTruthy();
   fireEvent.click(button(text.pending));
   expect(await screen.findByText(text.retryOriginal)).toBeTruthy();
-  fireEvent.click(await screen.findByRole("checkbox", { name: text.consent }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: consentLabel }));
   expect(button(text.send).disabled).toBe(false);
   fireEvent.change(box(ui.field), { target: { value: "Nota nueva" } });
   await act(async () => reports.load());
@@ -414,11 +417,11 @@ it("keeps draft images separate from an original pending preview and revokes it 
   fireEvent.click(button(text.pending));
   expect(await screen.findByText(text.retryOriginal)).toBeTruthy();
   expect(screen.getByRole("img", { name: ui.oldShot(1) })).toBeTruthy();
-  fireEvent.click(screen.getByRole("checkbox", { name: text.consent }));
+  fireEvent.click(screen.getByRole("checkbox", { name: consentLabel }));
   fireEvent.click(button(ui.removeShot(1)));
   await waitFor(() => expect(completeRemoval).toBeTypeOf("function"));
 
-  expect(screen.queryByRole("checkbox", { name: text.consent })).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: consentLabel })).toBeNull();
   expect(screen.getByRole("img", { name: ui.oldShot(1) })).toBeTruthy();
   expect(screen.queryByRole("button", { name: text.send })).toBeNull();
   expect(

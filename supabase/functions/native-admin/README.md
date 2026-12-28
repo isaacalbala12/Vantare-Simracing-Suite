@@ -115,7 +115,7 @@ cuerpos. Revertir primero el `.down.sql` admin y después R6: restaura exactamen
 los dos cuerpos anteriores y conserva ACL y datos. Esta costura no completa el
 resto del paso 4 ni cambia el recorte de tablas legacy de #1924.
 
-La purga existente usa `decided_at + 90 días` para logs y telemetría.
+La purga existente usa `decided_at + 90 días` para logs, telemetría y el texto del tester.
 Arreglado exige aceptación previa y versión, y sigue consumiendo cupo. Las
 contribuciones aceptadas/rechazadas/spam/arregladas no vuelven a Recibido ni En
 revisión (409); tampoco las históricas sin fila de revisión. No hay acción de

@@ -74,6 +74,7 @@ export function isLauncher(value: unknown): boolean {
         "favorite",
         "imported",
         "apps",
+        "delays",
         "launchable",
         "options",
       ]) ||
@@ -86,6 +87,9 @@ export function isLauncher(value: unknown): boolean {
       !Array.isArray(profile.apps) ||
       profile.apps.length > launcherLimits.profiles ||
       !profile.apps.every((app) => id(app) && apps.has(app)) ||
+      !Array.isArray(profile.delays) ||
+      profile.delays.length !== profile.apps.length ||
+      !profile.delays.every(integer) ||
       profiles.has(profile.id)
     )
       return false;

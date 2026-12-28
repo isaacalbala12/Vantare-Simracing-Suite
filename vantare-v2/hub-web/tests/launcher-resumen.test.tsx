@@ -82,11 +82,12 @@ it("un carril por perfil, con sus programas en orden y su espera", async () => {
   const all = await lanes();
   expect(all).toHaveLength(3);
   const steps = within(all[0]).getByRole("list", { name: /en orden/ });
-  await waitFor(() => expect(steps.textContent).toContain("+2 s"));
   const names = within(steps)
     .getAllByRole("listitem")
     .map((item) => item.textContent);
+  // La primera no espera y no dice nada; las demás, lo suyo.
   expect(names[0]).toBe("Le Mans Ultimate");
+  expect(names[1]).toContain("+2 s");
   expect(names).toHaveLength(4);
   expect(all[0].textContent).toContain("4 programas, listos");
   expect(all[2].textContent).toContain("1 programa, listo");
@@ -121,18 +122,6 @@ it("cada carril lanza su perfil por la orden comprobada y no sale del resumen", 
     profile: "streaming-le-mans",
   });
   expect(screen.getByRole("list", { name: "Tus perfiles" })).toBeTruthy();
-});
-
-it("al leer las esperas, la ficha guardada se descarta para no usar claves viejas", async () => {
-  const cache = new QueryClient();
-  cache.setQueryData(["launcher-card", "vieja", "0"], {});
-  const { requests } = mount("inicio-carrera", cache);
-  await waitFor(() =>
-    expect(sent(requests, "launcher.profile.get")).toHaveLength(3),
-  );
-  await waitFor(() =>
-    expect(cache.getQueryData(["launcher-card", "vieja", "0"])).toBeUndefined(),
-  );
 });
 
 it("si falta un programa lo dice en el texto y en el programa, sin dejar lanzar", async () => {
@@ -205,20 +194,17 @@ it("sin perfiles solo invita a crear uno", async () => {
   expect(screen.getByRole("button", { name: "Nuevo perfil" })).toBeTruthy();
 });
 
-it("con un borrador sin guardar no lee ningún perfil y el borrador se guarda", async () => {
-  const { requests, cache } = mount("launcher-editor-ready");
+it("el resumen no abre ningún perfil en el editor, y un borrador se guarda", async () => {
+  const { requests } = mount("launcher-editor-ready");
   await lanes();
-  await waitFor(() =>
-    expect(sent(requests, "launcher.profile.get")).toHaveLength(2),
-  );
+  await new Promise((done) => setTimeout(done, 200));
+  expect(sent(requests, "launcher.profile.get")).toHaveLength(0);
   fireEvent.click(screen.getByRole("button", { name: "Pro" }));
   const wait = (await screen.findAllByRole("spinbutton"))[1];
   fireEvent.change(wait, { target: { value: "9" } });
   fireEvent.blur(wait);
   await screen.findByRole("button", { name: "Guardar perfil" });
   const reads = sent(requests, "launcher.profile.get").length;
-  // La lista guardada de esperas no vale: obligaría a volver a leer.
-  cache.removeQueries({ queryKey: ["launcher-delays"] });
   fireEvent.click(screen.getByRole("tab", { name: "Resumen" }));
   await lanes();
   await new Promise((done) => setTimeout(done, 200));
@@ -232,7 +218,7 @@ it("con un borrador sin guardar no lee ningún perfil y el borrador se guarda", 
   );
 });
 
-it("el menú del carril conserva favorito, duplicar, borrar, LMU y foto", async () => {
+it("el menú del carril conserva favorito, duplicar, borrar y LMU, sin foto", async () => {
   const { requests } = mount("inicio-carrera");
   const [, second] = await lanes();
   const name = within(second).getByRole("button", {
@@ -240,7 +226,25 @@ it("el menú del carril conserva favorito, duplicar, borrar, LMU y foto", async 
   });
   fireEvent.keyDown(name, { key: "F10", shiftKey: true });
   const items = await screen.findAllByRole("menuitem");
-  expect(items).toHaveLength(5);
+  expect(items).toHaveLength(4);
+  expect(screen.queryByText("Cambiar foto")).toBeNull();
+  fireEvent.click(items[0]);
+  await waitFor(() =>
+    expect(sent(requests, "launcher.profile.favorite")).toHaveLength(1),
+  );
+});
+
+it("«⋯» abre el mismo menú sin clic derecho y dice de qué perfil es", async () => {
+  const { requests } = mount("inicio-carrera");
+  const [, second] = await lanes();
+  const more = within(second).getByRole("button", {
+    name: "Más acciones de Streaming Le Mans",
+  });
+  expect(more.getAttribute("aria-haspopup")).toBe("menu");
+  fireEvent.click(more);
+  const items = await screen.findAllByRole("menuitem");
+  expect(items).toHaveLength(4);
+  expect(more.getAttribute("aria-expanded")).toBe("true");
   fireEvent.click(items[0]);
   await waitFor(() =>
     expect(sent(requests, "launcher.profile.favorite")).toHaveLength(1),

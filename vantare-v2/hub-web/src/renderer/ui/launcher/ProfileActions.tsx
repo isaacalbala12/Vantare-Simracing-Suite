@@ -9,7 +9,6 @@ import {
   useState,
 } from "react";
 import type { LauncherProfile } from "../../../contract/generated/contract";
-import { launcherText } from "../../i18n/launcher";
 import { actionText as text } from "../../i18n/launcher-actions";
 import { Button } from "../Button";
 import { Callout } from "../Data";
@@ -23,9 +22,10 @@ export function ProfileCardActions({
   disabled,
   canDuplicate,
   onAction,
-  onPhoto,
+  pressable = false,
 }: {
-  onPhoto?: () => void;
+  /** El hijo es un botón: el menú también se abre al pulsarlo. */
+  pressable?: boolean;
   children: ReactElement<HTMLAttributes<HTMLElement>>;
   profile: LauncherProfile;
   triggered: boolean;
@@ -70,6 +70,18 @@ export function ProfileCardActions({
     >
       {cloneElement(children, {
         "aria-controls": open ? popupId : undefined,
+        ...(pressable && {
+          "aria-haspopup": "menu" as const,
+          "aria-expanded": open,
+          onClick: (event) => {
+            // Pulsado con el teclado, el foco entra en la primera acción.
+            keyboard.current = event.detail === 0;
+            origin.current = event.currentTarget;
+            const rect = event.currentTarget.getBoundingClientRect();
+            setPoint({ x: rect.left, y: rect.bottom });
+            setOpen(true);
+          },
+        }),
         onContextMenu: (event) => {
           children.props.onContextMenu?.(event);
           if (event.defaultPrevented) return;
@@ -145,17 +157,6 @@ export function ProfileCardActions({
                 {item.label}
               </Menu.Item>
             ))}
-            {onPhoto && (
-              <Menu.Item
-                className="v-option"
-                onClick={() => {
-                  setOpen(false);
-                  onPhoto();
-                }}
-              >
-                {launcherText.photo}
-              </Menu.Item>
-            )}
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>

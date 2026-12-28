@@ -45,15 +45,6 @@ const glyphs: Record<string, IconName> = {
   simhub: "v-sliders",
   "custom:vantare": "mark",
 };
-/** El dibujo grande del fondo, con el icono de la aplicación que da el color. */
-export function Watermark({ apps }: { apps: readonly string[] }) {
-  const glyph = profileTint(apps) && glyphs[colorApp(apps) ?? ""];
-  return glyph ? (
-    <span className="v-launcher-watermark" aria-hidden="true">
-      <Icon name={glyph} />
-    </span>
-  ) : null;
-}
 export function AppMark({
   app,
   small = false,

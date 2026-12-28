@@ -41,7 +41,6 @@ import {
   useLauncherSnapshot,
 } from "./state";
 import { useCardSteps } from "./useCardSteps";
-import { useProfileDelays } from "./useProfileDelays";
 
 function failureText(failure: unknown): string {
   if (failure instanceof InvalidHostResponse) return text.invalidResponse;
@@ -162,11 +161,6 @@ export function Launcher({
     !!view?.running || !!view?.protected || !!control?.busy,
     status,
     summary,
-  );
-  // Con un borrador abierto no se lee ningún perfil: sus claves son las buenas.
-  const delays = useProfileDelays(
-    view,
-    summary && !editor.value && !pending && !action.pending,
   );
   // Elegir otro perfil con cambios pregunta antes; si se descartan, se cambia.
   const next = useRef<string>(undefined);
@@ -403,7 +397,6 @@ export function Launcher({
             </>
           }
           control={control}
-          delays={delays}
           launchBlocked={
             !!control?.busy || pending || accepted || launchRequest.pending
           }

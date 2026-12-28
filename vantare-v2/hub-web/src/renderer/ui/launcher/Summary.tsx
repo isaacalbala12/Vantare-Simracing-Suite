@@ -1,20 +1,17 @@
-import { type ReactNode, type Ref, useState } from "react";
+import type { ReactNode, Ref } from "react";
 import type {
   LauncherProfile,
   LauncherView,
 } from "../../../contract/generated/contract";
 import type { ResidentStepState } from "../../../contract/generated/launcher_resident";
-import type { PhotoKey } from "../../../contract/photos-bridge";
 import { Glyph } from "../../assets/icons/Glyph";
 import { launcherText as text } from "../../i18n/launcher";
 import { controlText } from "../../i18n/launcher-control";
 import { resultsText } from "../../i18n/launcher-results";
 import type { ResidentControlController } from "../../screens/launcher/resident-control";
 import { runningRun } from "../../screens/launcher/running";
-import type { ProfileDelays } from "../../screens/launcher/useProfileDelays";
 import { Button } from "../Button";
 import { Page, PageHead } from "../kit";
-import { FotoPicker } from "../kit/FotoPicker";
 import { type ProfileCardAction, ProfileCardActions } from "./ProfileActions";
 import { AppMark, canDuplicate } from "./Profiles";
 import "./lanzador.css";
@@ -50,26 +47,22 @@ function Lane({
   view,
   item,
   control,
-  delays,
   disabled,
   launchBlocked,
   sent,
   onLaunch,
   onOpen,
   onAction,
-  onPhoto,
 }: {
   view: LauncherView;
   item: LauncherProfile;
   control?: ResidentControlController;
-  delays?: readonly number[];
   disabled: boolean;
   launchBlocked: boolean;
   sent: boolean;
   onLaunch: () => void;
   onOpen: () => void;
   onAction: (action: ProfileCardAction) => void;
-  onPhoto: () => void;
 }) {
   const run = runOf(view, item, control);
   const active = !!run && !run.outcome && view.running;
@@ -78,8 +71,6 @@ function Lane({
   if (run && (active || run.mode === "profile"))
     for (const step of run.steps) states[step.index] = step.state;
   const apps = item.apps.map((id) => view.apps.find((app) => app.id === id));
-  // Las esperas son de la lectura del perfil: si no casan, no se enseñan.
-  const waits = delays?.length === apps.length ? delays : undefined;
   const steps: Step[] = item.apps.map((id, index) => {
     const app = apps[index];
     const base = { id, name: app?.name ?? resultsText.missingApp };
@@ -92,7 +83,7 @@ function Lane({
       return { ...base, state: "ready", note: text.appOpened };
     if (active && (state === "launching" || state === "waiting"))
       return { ...base, state: "opening", note: resultsText.states[state] };
-    const wait = waits?.[index];
+    const wait = item.delays[index];
     return { ...base, note: wait ? text.stepWait(wait) : undefined };
   });
   const lacking = steps.filter((step) => step.state === "missing");
@@ -125,18 +116,18 @@ function Lane({
   const stopReason = stop
     ? control?.reason({ kind: "cancel", target: stop })
     : undefined;
+  const menu = {
+    profile: item,
+    canDuplicate: canDuplicate(view, item),
+    triggered: view.lmuTrigger === item.id,
+    disabled: disabled || view.protected,
+    onAction,
+  };
   return (
     <li className="v-launcher-lane">
       <div className="v-launcher-lane-name">
         <h2>
-          <ProfileCardActions
-            profile={item}
-            canDuplicate={canDuplicate(view, item)}
-            triggered={view.lmuTrigger === item.id}
-            disabled={disabled || view.protected}
-            onAction={onAction}
-            onPhoto={onPhoto}
-          >
+          <ProfileCardActions {...menu}>
             <button
               type="button"
               className="v-launcher-lane-open"
@@ -170,7 +161,7 @@ function Lane({
               rest.find((step) => step.state === "failed")?.state
             }
           >
-            <span className="v-launcher-app-mark">
+            <span className="v-launcher-app-mark v-launcher-line-more">
               {text.moreApps(rest.length)}
             </span>
             <span className="v-sr-only">
@@ -179,36 +170,50 @@ function Lane({
           </li>
         )}
       </ol>
-      {stop ? (
-        <Button
-          aria-label={text.stopProfile(item.name)}
-          title={stopReason ? controlText[stopReason] : controlText.cancelHelp}
-          aria-disabled={!!stopReason}
-          onClick={() => {
-            if (!stopReason) void control?.cancel(stop);
-          }}
-        >
-          {text.stopAction}
-        </Button>
-      ) : (
-        <Button
-          variant={item.favorite ? "primary" : "neutral"}
-          className="v-launcher-launch"
-          aria-label={
-            item.favorite
-              ? text.launchFavorite(item.name)
-              : text.launchProfile(item.name)
-          }
-          aria-keyshortcuts={item.favorite ? "Control+L" : undefined}
-          disabled={
-            launchBlocked || disabled || view.protected || !item.launchable
-          }
-          onClick={onLaunch}
-        >
-          <Glyph name="play" size={15} />
-          {text.launch} {item.favorite && <kbd>{text.favoriteKey}</kbd>}
-        </Button>
-      )}
+      <div className="v-launcher-lane-actions">
+        <ProfileCardActions {...menu} pressable>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={text.more(item.name)}
+            title={text.more(item.name)}
+          >
+            <span aria-hidden="true">{text.moreSymbol}</span>
+          </Button>
+        </ProfileCardActions>
+        {stop ? (
+          <Button
+            aria-label={text.stopProfile(item.name)}
+            title={
+              stopReason ? controlText[stopReason] : controlText.cancelHelp
+            }
+            aria-disabled={!!stopReason}
+            onClick={() => {
+              if (!stopReason) void control?.cancel(stop);
+            }}
+          >
+            {text.stopAction}
+          </Button>
+        ) : (
+          <Button
+            variant={item.favorite ? "primary" : "neutral"}
+            className="v-launcher-launch"
+            aria-label={
+              item.favorite
+                ? text.launchFavorite(item.name)
+                : text.launchProfile(item.name)
+            }
+            aria-keyshortcuts={item.favorite ? "Control+L" : undefined}
+            disabled={
+              launchBlocked || disabled || view.protected || !item.launchable
+            }
+            onClick={onLaunch}
+          >
+            <Glyph name="play" size={15} />
+            {text.launch} {item.favorite && <kbd>{text.favoriteKey}</kbd>}
+          </Button>
+        )}
+      </div>
     </li>
   );
 }
@@ -219,7 +224,6 @@ export function LauncherSummary({
   disabled,
   notices,
   control,
-  delays,
   launchBlocked,
   sent,
   recent,
@@ -235,7 +239,6 @@ export function LauncherSummary({
   /** Lo que ha ido mal, encima de los carriles. */
   notices?: ReactNode;
   control?: ResidentControlController;
-  delays: ProfileDelays;
   launchBlocked: boolean;
   /** El perfil cuya orden se acaba de enviar. */
   sent?: string;
@@ -245,7 +248,6 @@ export function LauncherSummary({
   onAction: (profile: LauncherProfile, action: ProfileCardAction) => void;
   onNew: () => void;
 }) {
-  const [photo, setPhoto] = useState<PhotoKey>();
   // Mientras se abre uno, los demás no se lanzan aunque la vista vaya atrasada.
   const opening = !!control && !!runningRun(control) && view.running;
   return (
@@ -275,22 +277,17 @@ export function LauncherSummary({
               view={view}
               item={item}
               control={control}
-              delays={delays[item.id]}
               disabled={disabled}
               launchBlocked={launchBlocked || opening}
               sent={sent === item.id}
               onLaunch={() => onLaunch(item)}
               onOpen={() => onOpen(item.id)}
               onAction={(action) => onAction(item, action)}
-              onPhoto={() => setPhoto(`perfil:${item.id}`)}
             />
           ))}
         </ul>
       </div>
       {view.profiles.length > 0 && recent}
-      {photo && (
-        <FotoPicker para={photo} open onClose={() => setPhoto(undefined)} />
-      )}
     </Page>
   );
 }

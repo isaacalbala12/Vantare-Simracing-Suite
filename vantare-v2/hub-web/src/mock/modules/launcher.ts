@@ -80,6 +80,7 @@ export function create(context: MockContext): MockHandler {
       favorite: profile.favorite,
       imported: false,
       apps: [...profile.apps],
+      delays: [],
       launchable: true,
       options: { ...options },
     }));
@@ -145,6 +146,11 @@ export function create(context: MockContext): MockHandler {
   const appReply = createLauncherAppsMock(launcher, sceneName);
   if (sceneName === "launcher-options-custom")
     launcher.profiles[0].options.firstStepDelay = 17;
+  // Como el núcleo: una espera por programa; la primera es la del perfil.
+  for (const profile of launcher.profiles)
+    profile.delays = profile.apps.map((_, index) =>
+      index ? 2 : profile.options.firstStepDelay,
+    );
   const drafts = new Map<string, ProfileDraft>(
     launcher.profiles.map((profile) => [
       profile.id,
@@ -426,6 +432,9 @@ export function create(context: MockContext): MockHandler {
             launcher.profiles.find(({ id }) => id === profileId)?.imported ??
             false,
           apps: request.draft.steps.map((step) => step.appId),
+          delays: request.draft.steps.map((step, index) =>
+            index ? step.delaySeconds : request.draft.policy.firstStepDelay,
+          ),
           launchable: true,
           options: {
             alreadyRunning: request.draft.policy.alreadyRunning,

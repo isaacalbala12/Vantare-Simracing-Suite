@@ -149,6 +149,11 @@
                 "obs",
                 "spotify"
               ],
+              "delays": [
+                0,
+                2,
+                2
+              ],
               "description": "Simulador, captura y música en tres pasos. Reintenta el paso fallido y deja el resto abierto al salir.",
               "favorite": true,
               "id": "creator",
@@ -170,6 +175,12 @@
                 "crewchief",
                 "spotify",
                 "motec"
+              ],
+              "delays": [
+                0,
+                2,
+                2,
+                2
               ],
               "description": "",
               "favorite": false,

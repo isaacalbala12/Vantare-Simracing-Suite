@@ -11,7 +11,6 @@ export const launcherText = {
   today: "Hoy",
   yesterday: "Ayer",
   favoriteOf: (name: string) => `Favorito: ${name}`,
-  photo: "Cambiar foto",
   back: "Volver",
   runningHeading: (name: string) => `Abriendo «${name}».`,
   opened: (done: number, total: number) => `${done} de ${total} abiertos`,

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"vantare/core/internal/acc"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/ipc/pipe"
 )
@@ -88,7 +89,7 @@ func TestReadNonce(t *testing.T) {
 // photos se suscribe a la tubería y devuelve fotos con secuencia creciente. El
 // arranque tarda lo que tarde en abrir la grabación: se espera a la tubería
 // mientras el núcleo (served) siga vivo, sin plazo propio.
-func photos(t *testing.T, name string, n int, served <-chan error) {
+func photos(t *testing.T, name string, n int, served <-chan error, simulator string, cars int) {
 	t.Helper()
 	stop, err := pipe.NewEvent()
 	if err != nil {
@@ -119,7 +120,7 @@ func photos(t *testing.T, name string, n int, served <-chan error) {
 			t.Fatal(err)
 		}
 		if s := message.Snapshot; s != nil {
-			if s.Sequence <= last || s.Origin.Source.Simulator != "lmu" || len(s.State.Cars) != 47 {
+			if s.Sequence <= last || string(s.Origin.Source.Simulator) != simulator || len(s.State.Cars) != cars {
 				t.Fatalf("foto %d tras %d, %d coches", s.Sequence, last, len(s.State.Cars))
 			}
 			last = s.Sequence
@@ -138,7 +139,7 @@ func TestServeReplayOverThePipeAndReleasesEverything(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
 		go func() { done <- Serve(ctx, args, product) }()
-		photos(t, name, 5, done)
+		photos(t, name, 5, done, "lmu", 47)
 		cancel()
 		select {
 		case err := <-done:
@@ -148,6 +149,38 @@ func TestServeReplayOverThePipeAndReleasesEverything(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("el núcleo no cerró")
 		}
+	}
+}
+
+// --simulator acc llega a las fotos con la captura de ACC (un solo coche).
+func TestServeACCReplayOverThePipe(t *testing.T) {
+	t.Setenv("VANTARE_NATIVE_DATA_ROOT", t.TempDir())
+	name := fmt.Sprintf("vantare-app-acc-test-%d", os.Getpid())
+	args := Args{Replay: "../../../testdata/acc/acc-sesion-udp-20260929.tar.gz", Speed: 1, Simulator: "acc", Pipe: name}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- Serve(ctx, args, nil) }()
+	photos(t, name, 5, done, "acc", 1)
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("el núcleo no cerró")
+	}
+}
+
+// En vivo no se abre nada del juego hasta el primer sondeo.
+func TestOpenLivePicksTheSimulator(t *testing.T) {
+	adapter, speed, err := open(context.Background(), Args{Live: true, Simulator: "acc", Speed: 1})
+	if err != nil || speed != 1 {
+		t.Fatal(speed, err)
+	}
+	defer adapter.Close()
+	if _, ok := adapter.(*acc.Acc); !ok {
+		t.Fatalf("%T", adapter)
 	}
 }
 

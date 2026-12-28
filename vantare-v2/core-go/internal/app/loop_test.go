@@ -212,7 +212,7 @@ func TestServeConnectsEventsOnlyForEngineerAndClosesTheRecording(t *testing.T) {
 			defer cancel()
 			done := make(chan error, 1)
 			go func() { done <- Serve(ctx, args, &Product{}) }()
-			photos(t, pipeName, 2, done)
+			photos(t, pipeName, 2, done, "lmu", 47)
 			client, err := flows.ConnectEvents(flows.EventPipeName(pipeName), nil, func(pipe.Peer) bool { return true })
 			if err != nil {
 				t.Fatal(err)

@@ -77,6 +77,7 @@ export function profileActionReply(
         case "firstStepDelay":
           draft.policy.firstStepDelay = summary.options.firstStepDelay =
             patch.value;
+          if (summary.delays.length) summary.delays[0] = patch.value;
           break;
         case "retries":
           draft.policy.retries = summary.options.retries = patch.value;

@@ -51,8 +51,10 @@ type Profile struct {
 	Favorite    bool     `json:"favorite"`
 	Imported    bool     `json:"imported"`
 	Apps        []string `json:"apps"`
-	Launchable  bool     `json:"launchable"`
-	Options     Options  `json:"options"`
+	// Delays son los segundos de espera antes de cada programa, en su orden.
+	Delays     []uint32 `json:"delays"`
+	Launchable bool     `json:"launchable"`
+	Options    Options  `json:"options"`
 }
 
 // View es LauncherView.
@@ -139,6 +141,10 @@ func weigh(document *engine.Document) int {
 	for i := range view.Profiles {
 		view.Profiles[i].Favorite, view.Profiles[i].Imported = false, false
 		view.Profiles[i].Options = Options{AlreadyRunning: longest, FirstStepDelay: math.MaxUint32, Retries: retriesMax, Failure: longest}
+		// La primera espera sigue a ese ajuste: se pesa también en su peor caso.
+		if len(view.Profiles[i].Delays) > 0 {
+			view.Profiles[i].Delays[0] = math.MaxUint32
+		}
 	}
 	data, err := jsonx.Marshal(view)
 	if err != nil {
@@ -185,12 +191,16 @@ func full(data []byte, document *engine.Document, found *engine.Discovery, statu
 	for i := range document.Profiles {
 		p := &document.Profiles[i]
 		policy := p.EffectivePolicy()
-		apps := make([]string, len(p.Steps))
+		apps, delays := make([]string, len(p.Steps)), make([]uint32, len(p.Steps))
 		for j, step := range p.Steps {
-			apps[j] = step.AppID
+			apps[j], delays[j] = step.AppID, step.DelaySeconds
+		}
+		// La primera espera es la del perfil, como al lanzar.
+		if len(delays) > 0 {
+			delays[0] = policy.FirstStepDelay
 		}
 		view.Profiles = append(view.Profiles, Profile{
-			ID: p.ID, Name: p.Name, Description: p.Description, Favorite: p.Favorite, Imported: p.Imported, Apps: apps,
+			ID: p.ID, Name: p.Name, Description: p.Description, Favorite: p.Favorite, Imported: p.Imported, Apps: apps, Delays: delays,
 			Launchable: !scanning && !running && status != nil && len(p.Steps) > 0 && len(p.MissingSteps(found)) == 0,
 			Options: Options{
 				AlreadyRunning: policy.AlreadyRunning, FirstStepDelay: policy.FirstStepDelay, Retries: policy.MaxRetries,

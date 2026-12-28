@@ -137,6 +137,7 @@ export function create(
           });
           profile.name = "Overlays PRO (pack gratis)";
           profile.apps = ["lmu", "custom:1"];
+          profile.delays = [0, 2];
         }
         view.execution.question = {
           ...view.execution.question,

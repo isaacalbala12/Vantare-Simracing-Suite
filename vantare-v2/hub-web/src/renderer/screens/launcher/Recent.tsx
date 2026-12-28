@@ -5,22 +5,18 @@ import { useUi } from "../../app/UiState";
 import { launcherText as text } from "../../i18n/launcher";
 import { clock, datePart } from "../../ui/calendarDate";
 import { Empty, Page, PageHead, Panel, Row } from "../../ui/kit";
+import { RecentLaunches } from "../../ui/launcher/RecentLaunches";
 import { ResidentResults } from "../../ui/launcher/ResidentResults";
 import { useVisibleNow } from "../../ui/useVisibleNow";
 import { useNotifications } from "../notifications/NotificationsState";
 import type { ResidentControlController } from "./resident-control";
 
 const shown = 8;
-/** Qué se ha abierto últimamente; si el último falló, por qué y reintentar. */
-export function Recent({
-  view,
-  control,
-  onOpen,
-}: {
-  view?: LauncherView;
-  control: ResidentControlController;
-  onOpen: (id: string) => void;
-}) {
+/** Lo lanzado y los avisos del Lanzador, del más reciente al más antiguo. */
+function useRecentLaunches(
+  control: ResidentControlController,
+  onOpen: (id: string) => void,
+) {
   const { client } = useHost();
   const navigate = useUi((state) => state.navigate);
   const { records, read } = useNotifications();
@@ -34,19 +30,6 @@ export function Recent({
       return reply?.method === "home.get" ? reply.value.profiles : [];
     },
   });
-  const last =
-    control.results.kind === "known" && control.results.value.outcome
-      ? control.results.value
-      : undefined;
-  const failed =
-    last?.revision === view?.revision
-      ? last?.steps.find((step) => step.state === "failed")
-      : undefined;
-  const app = failed
-    ? view?.profiles.find((item) => item.id === last?.profile)?.apps[
-        failed.index
-      ]
-    : undefined;
   const items = [
     ...(profiles ?? []).flatMap((profile) => {
       const at = Date.parse(profile.lastLaunchedAt ?? "");
@@ -72,9 +55,7 @@ export function Recent({
           navigate("launcher");
         },
       })),
-  ]
-    .sort((a, b) => b.at - a.at)
-    .slice(0, shown);
+  ].sort((a, b) => b.at - a.at);
   const day = (at: number) => {
     const days = Math.round(
       (new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) /
@@ -86,6 +67,47 @@ export function Recent({
         ? text.yesterday
         : `${datePart(at, "day", false)} ${datePart(at, "month", false)}`;
   };
+  return items.map((item) => ({
+    ...item,
+    when: `${day(item.at)} ${clock(item.at, false)}`,
+  }));
+}
+/** Los tres últimos, debajo de los carriles del resumen. */
+export function ResumenRecent({
+  control,
+  onOpen,
+}: {
+  control: ResidentControlController;
+  onOpen: (id: string) => void;
+}) {
+  return (
+    <RecentLaunches items={useRecentLaunches(control, onOpen).slice(0, 3)} />
+  );
+}
+/** Qué se ha abierto últimamente; si el último falló, por qué y reintentar. */
+export function Recent({
+  view,
+  control,
+  onOpen,
+}: {
+  view?: LauncherView;
+  control: ResidentControlController;
+  onOpen: (id: string) => void;
+}) {
+  const items = useRecentLaunches(control, onOpen).slice(0, shown);
+  const last =
+    control.results.kind === "known" && control.results.value.outcome
+      ? control.results.value
+      : undefined;
+  const failed =
+    last?.revision === view?.revision
+      ? last?.steps.find((step) => step.state === "failed")
+      : undefined;
+  const app = failed
+    ? view?.profiles.find((item) => item.id === last?.profile)?.apps[
+        failed.index
+      ]
+    : undefined;
   return (
     <Page scroll>
       <PageHead title={text.recentTab} />
@@ -106,7 +128,7 @@ export function Recent({
           items.map((item) => (
             <Row
               key={item.id}
-              lead={`${day(item.at)} ${clock(item.at, false)}`}
+              lead={item.when}
               title={item.title}
               strong={false}
               onOpen={item.open}

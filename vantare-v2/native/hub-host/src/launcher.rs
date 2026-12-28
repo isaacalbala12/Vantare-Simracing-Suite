@@ -41,6 +41,8 @@ pub struct LauncherProfile {
     pub favorite: bool,
     pub imported: bool,
     pub apps: Vec<String>,
+    /// Segundos de espera antes de cada programa, en el orden de `apps`.
+    pub delays: Vec<u32>,
     pub launchable: bool,
     pub options: LauncherOptions,
 }
@@ -137,6 +139,16 @@ fn project(
                     .steps
                     .iter()
                     .map(|step| step.app_id.clone())
+                    .collect(),
+                // La primera espera es la del perfil, como al lanzar.
+                delays: profile
+                    .steps
+                    .iter()
+                    .enumerate()
+                    .map(|(index, step)| match index {
+                        0 => profile.effective_policy().first_step_delay,
+                        _ => step.delay_seconds,
+                    })
                     .collect(),
                 options: {
                     let policy = profile.effective_policy();

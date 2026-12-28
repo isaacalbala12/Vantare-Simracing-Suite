@@ -49,6 +49,7 @@
       "favorite": true,
       "imported": false,
       "apps": ["lmu", "obs", "spotify"],
+      "delays": [0, 2, 2],
       "launchable": false,
       "options": {
         "alreadyRunning": "reuse",
@@ -66,6 +67,7 @@
       "favorite": false,
       "imported": false,
       "apps": ["lmu", "crewchief", "spotify", "motec"],
+      "delays": [0, 2, 2, 2],
       "launchable": false,
       "options": {
         "alreadyRunning": "reuse",

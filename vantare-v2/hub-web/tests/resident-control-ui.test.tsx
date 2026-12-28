@@ -135,7 +135,7 @@ it.each(["accepted", "rejected", "unknown", "finished"] as const)(
       );
     if (kind === "rejected")
       expect(status).toBe(
-        "Cancelación: Orden rechazada. No se ha aplicado. Este perfil no tiene pasos que probar sin Le Mans Ultimate.",
+        "Cancelación: Orden rechazada. No se ha aplicado. Este perfil no tiene pasos que probar sin el juego.",
       );
     if (kind === "unknown") expect(status).toContain("Resultado desconocido");
     if (kind === "finished")

@@ -3,6 +3,10 @@
   background: linear-gradient(135deg, #2f6ad8, #122e6a);
   color: #ffffff;
 }
+.v-launcher-app-mark[data-app="acc"] {
+  background: linear-gradient(135deg, #1b9a9e, #0a4a4e);
+  color: #ffffff;
+}
 .v-launcher-app-mark[data-app="crewchief"] {
   background: linear-gradient(135deg, #e9852a, #8f450b);
   color: #ffffff;

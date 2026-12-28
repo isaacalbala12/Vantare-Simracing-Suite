@@ -43,7 +43,7 @@ func TestACCCountsAsAnOpenGameButDoesNotTriggerLMU(t *testing.T) {
 	if AnyGameOpen() {
 		t.Fatal("sin juego")
 	}
-	stop := fakeGame(t, accImage)
+	stop := fakeGame(t, catalogApp("acc").Executables[0])
 	if lmu, acc, err := RunningGames(DefaultDocument()); err != nil || lmu || !acc {
 		t.Fatal(lmu, acc, err)
 	}

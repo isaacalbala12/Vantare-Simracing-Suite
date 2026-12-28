@@ -77,10 +77,6 @@ func FirstRunning(path string) (uint32, error) {
 	return pids[0], nil
 }
 
-// accImage es el ejecutable de ACC (no el acc.exe de la raíz, que solo lo
-// arranca). ACC no está en el catálogo: no hay ruta a mano que lo cambie.
-const accImage = "AC2-Win64-Shipping.exe"
-
 // LMUOpen dice si LMU está abierto. Es lo que dispara «al abrir LMU»; para
 // saber si hay un juego abierto, sea cual sea, está GameOpen.
 func LMUOpen(document Document) (bool, error) {
@@ -98,12 +94,16 @@ func AnyGameOpen() bool {
 
 // RunningGames mira solo los nombres de imagen: un vistazo a la lista de
 // procesos, sin abrir ninguno ni buscar la instalación. Con una ruta de LMU
-// puesta a mano manda el nombre de ese ejecutable.
+// puesta a mano manda el nombre de ese ejecutable. El de ACC es el juego, no el
+// acc.exe de la raíz, que solo lo arranca.
 func RunningGames(document Document) (lmu, acc bool, err error) {
-	name := "Le Mans Ultimate.exe"
-	if app := document.app("lmu"); app != nil && app.Executable != nil {
-		name = filepath.Base(*app.Executable)
+	image := func(id string) string {
+		if app := document.app(id); app != nil && app.Executable != nil {
+			return filepath.Base(*app.Executable)
+		}
+		return catalogApp(id).Executables[0]
 	}
+	lmuImage, accImage := image("lmu"), image("acc")
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return false, false, fmt.Errorf("enumerar procesos: %w", err)
@@ -111,9 +111,9 @@ func RunningGames(document Document) (lmu, acc bool, err error) {
 	defer windows.CloseHandle(snapshot)
 	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
 	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
-		image := windows.UTF16ToString(entry.ExeFile[:])
-		lmu = lmu || strings.EqualFold(image, name)
-		acc = acc || strings.EqualFold(image, accImage)
+		running := windows.UTF16ToString(entry.ExeFile[:])
+		lmu = lmu || strings.EqualFold(running, lmuImage)
+		acc = acc || strings.EqualFold(running, accImage)
 	}
 	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
 		return false, false, fmt.Errorf("enumerar procesos: %w", err)

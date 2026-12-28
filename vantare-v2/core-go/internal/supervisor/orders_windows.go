@@ -307,7 +307,7 @@ func (r *resident) prepareRehearsal(req ipc.RehearseChecked) (*launcher.Chain, i
 	}
 	var selected []int
 	for i, step := range profile.Steps {
-		if step.AppID != "lmu" {
+		if !launcher.IsGame(step.AppID) {
 			selected = append(selected, i)
 		}
 	}

@@ -327,6 +327,11 @@ func DocumentFromBytes(data []byte) (Document, error) {
 	if err := strict.Unmarshal(data, &document); err != nil {
 		return Document{}, fmt.Errorf("Launcher inválido: %w", err)
 	}
+	// Los documentos de antes de ACC no lo traen.
+	if document.app("acc") == nil {
+		at := min(1, len(document.Apps))
+		document.Apps = slices.Insert(document.Apps, at, App{ID: "acc", Name: catalogApp("acc").Name})
+	}
 	if err := document.Validate(); err != nil {
 		return Document{}, err
 	}
@@ -334,6 +339,21 @@ func DocumentFromBytes(data []byte) (Document, error) {
 		document.markImported(document.WailsImport.Launcher["launcherProfiles"])
 	}
 	return document, nil
+}
+
+// stored es lo que se guarda: ACC sin tocar no se escribe, y así quien no lo
+// usa puede volver a una versión de Vantare que no lo conoce.
+func (d *Document) stored() *Document {
+	used := slices.ContainsFunc(d.Profiles, func(p Profile) bool {
+		return slices.ContainsFunc(p.Steps, func(s Step) bool { return s.AppID == "acc" })
+	})
+	app := d.app("acc")
+	if used || app == nil || app.Executable != nil || len(app.Args) > 0 || app.Favorite {
+		return d
+	}
+	out := *d
+	out.Apps = slices.DeleteFunc(slices.Clone(d.Apps), func(a App) bool { return a.ID == "acc" })
+	return &out
 }
 
 // markImported marca los perfiles que nombra el histórico, elemento a elemento:
@@ -357,7 +377,7 @@ func (d *Document) markImported(history json.RawMessage) {
 
 // Bytes es el documento tal como se guarda (to_vec_pretty).
 func (d *Document) Bytes() ([]byte, error) {
-	compact, err := jsonx.Marshal(d)
+	compact, err := jsonx.Marshal(d.stored())
 	if err != nil {
 		return nil, fmt.Errorf("serializar Launcher: %w", err)
 	}

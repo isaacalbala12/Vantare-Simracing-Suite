@@ -293,6 +293,12 @@ func TestCatalogMatchesTheHubFixture(t *testing.T) {
 		slices.SortFunc(apps, func(a, b catalogApp) int { return strings.Compare(a.ID, b.ID) })
 		return marshal(t, apps)
 	}
+	// El fixture lo comparte el anfitrión antiguo en Rust, que no conoce ACC.
+	isAcc := func(app catalogApp) bool { return app.ID == "acc" }
+	if !slices.ContainsFunc(observed.Apps, isAcc) {
+		t.Error("el catálogo no trae ACC")
+	}
+	observed.Apps = slices.DeleteFunc(observed.Apps, isAcc)
 	if sorted(observed.Apps) != sorted(want.Apps) || observed.Scanning {
 		t.Errorf("%s\n%s", sorted(observed.Apps), sorted(want.Apps))
 	}

@@ -14,6 +14,7 @@ type CatalogApp struct {
 // Catalog conserva los IDs, ejecutables y AppID de Steam de siempre.
 var Catalog = []CatalogApp{
 	{ID: "lmu", Name: "Le Mans Ultimate", Category: "Simulador", Executables: []string{"Le Mans Ultimate.exe", "LMU.exe"}, Matchers: []string{"le mans ultimate"}, SteamID: 2_399_420},
+	{ID: "acc", Name: "Assetto Corsa Competizione", Category: "Simulador", Executables: []string{"AC2-Win64-Shipping.exe"}, Matchers: []string{"assetto corsa competizione"}, SteamID: 805_550},
 	{ID: "obs", Name: "OBS Studio", Category: "Streaming", Executables: []string{"obs64.exe", "obs32.exe"}, Matchers: []string{"obs studio"}, Paths: []string{`%PROGRAMFILES%\obs-studio\bin\64bit`, `%PROGRAMFILES(X86)%\obs-studio\bin\64bit`}},
 	{ID: "crewchief", Name: "CrewChief", Category: "Utilidad", Executables: []string{"CrewChiefV4.exe", "CrewChief.exe"}, Matchers: []string{"crewchief", "crew chief"}, Paths: []string{`%LOCALAPPDATA%\CrewChief`}},
 	{ID: "discord", Name: "Discord", Category: "Utilidad", Executables: []string{"Discord.exe", "Update.exe"}, Matchers: []string{"discord"}, Paths: []string{`%LOCALAPPDATA%\Discord`, `%PROGRAMFILES%\Discord`}},
@@ -21,6 +22,9 @@ var Catalog = []CatalogApp{
 	{ID: "motec", Name: "MoTeC", Category: "Telemetría", Executables: []string{"app.exe", "i2.exe", "MoTeC.exe"}, Matchers: []string{"motec"}, Paths: []string{`%PROGRAMFILES%\MoTeC`, `%PROGRAMFILES(X86)%\MoTeC`}},
 	{ID: "simhub", Name: "SimHub", Category: "Telemetría", Executables: []string{"SimHubWPF.exe", "SimHub.exe"}, Matchers: []string{"simhub"}, Paths: []string{`%PROGRAMFILES%\SimHub`, `%PROGRAMFILES(X86)%\SimHub`, `%LOCALAPPDATA%\SimHub`}},
 }
+
+// IsGame: el ensayo de un perfil no abre juegos.
+func IsGame(id string) bool { return id == "lmu" || id == "acc" }
 
 func catalogApp(id string) *CatalogApp {
 	for i := range Catalog {

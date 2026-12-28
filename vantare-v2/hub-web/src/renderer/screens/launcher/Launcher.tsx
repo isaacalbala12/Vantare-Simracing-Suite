@@ -1,5 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type {
   LauncherProfile,
   ResidentRemoveTarget,
@@ -35,6 +41,7 @@ import {
   useLauncherSnapshot,
 } from "./state";
 import { useCardSteps } from "./useCardSteps";
+import { useProfileDelays } from "./useProfileDelays";
 
 function failureText(failure: unknown): string {
   if (failure instanceof InvalidHostResponse) return text.invalidResponse;
@@ -55,7 +62,10 @@ export function Launcher({
   removal,
   status,
   summary = false,
+  recent,
 }: {
+  /** Lo último que se lanzó, debajo de los carriles del resumen. */
+  recent?: ReactNode;
   /** Las tarjetas de todos los perfiles en vez de la ficha de uno. */
   summary?: boolean;
   status?: ResidentView;
@@ -87,6 +97,7 @@ export function Launcher({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const [accepted, setAccepted] = useState(false);
+  const [sent, setSent] = useState<string>();
   // The acknowledgment is transient, not a synthesized resident state. A chain
   // may finish between two 500 ms status samples without producing a transition.
   useEffect(() => {
@@ -150,6 +161,12 @@ export function Launcher({
     shown,
     !!view?.running || !!view?.protected || !!control?.busy,
     status,
+    summary,
+  );
+  // Con un borrador abierto no se lee ningún perfil: sus claves son las buenas.
+  const delays = useProfileDelays(
+    view,
+    summary && !editor.value && !pending && !action.pending,
   );
   // Elegir otro perfil con cambios pregunta antes; si se descartan, se cambia.
   const next = useRef<string>(undefined);
@@ -335,8 +352,6 @@ export function Launcher({
     select(id);
     editor.setTab("profiles");
   }
-  const favorite =
-    view.profiles.find((item) => item.favorite) ?? view.profiles[0];
   const feedback = (
     <>
       {action.failure && (
@@ -387,21 +402,17 @@ export function Launcher({
               {view.protected && <Callout tone="warn" title={text.protected} />}
             </>
           }
-          launch={
-            favorite && {
-              profile: favorite,
-              disabled:
-                !!control?.busy ||
-                !favorite.launchable ||
-                view.protected ||
-                view.running ||
-                pending,
-              run: () => {
-                open(favorite.id);
-                void launch(favorite);
-              },
-            }
+          control={control}
+          delays={delays}
+          launchBlocked={
+            !!control?.busy || pending || accepted || launchRequest.pending
           }
+          sent={accepted ? sent : undefined}
+          recent={recent}
+          onLaunch={(profile) => {
+            setSent(profile.id);
+            void launch(profile);
+          }}
           onOpen={open}
           onAction={profileAction}
           onNew={() => void openEditor(null)}

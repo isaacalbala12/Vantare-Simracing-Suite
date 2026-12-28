@@ -457,81 +457,192 @@
   content: "⠿";
 }
 
-/* resumen: una tarjeta con foto por perfil */
-.v-launcher-summary {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
+/* resumen: un carril por perfil, todos del mismo tamaño */
+.v-launcher-lanes {
+  flex: none;
+  container-type: inline-size;
+}
+.h .v-launcher-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.v-launcher-summary li {
+.v-launcher-lane {
   position: relative;
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr) 144px;
+  align-items: center;
+  gap: 24px;
+  min-height: 128px;
+  padding: 20px 24px;
+  border-radius: var(--h-radius-panel);
+  background: var(--h-card);
+  box-shadow: var(--h-lift);
+}
+.v-launcher-lane-name {
   min-width: 0;
 }
-.h .v-launcher-summary-open {
-  display: block;
-  width: 100%;
+.h .v-launcher-lane-name h2 {
+  font-size: 18px;
+  font-weight: 600;
+}
+/* El botón del nombre ocupa todo el carril; «Lanzar» queda por encima. */
+.h .v-launcher-lane-open {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
   padding: 0;
   border: 0;
   background: none;
   color: inherit;
   font: inherit;
   text-align: left;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  cursor: pointer;
 }
-.v-launcher-summary-photo {
-  position: relative;
-  isolation: isolate;
-  display: block;
-  height: clamp(84px, 12vh, 120px);
-  margin-bottom: 10px;
-}
-.v-launcher-summary-photo .h-foto {
+.v-launcher-lane-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
   border-radius: var(--h-radius-panel);
 }
-.v-launcher-summary-photo .h-foto-velo {
-  display: none;
+.h .v-launcher-lane-open:focus-visible {
+  outline: none;
 }
-/* Sin foto, el perfil se reconoce por el color y el dibujo de su programa. */
-.v-launcher-summary-photo[data-tint] .h-foto {
-  --h-foto-color: var(--app-color);
+.v-launcher-lane-open:focus-visible::after {
+  outline: 2px solid var(--h-focus);
+  outline-offset: 2px;
 }
-.v-launcher-summary-photo .v-launcher-watermark {
-  z-index: 1;
-  left: 18px;
-  bottom: 16px;
-  height: 40px;
-}
-.v-launcher-summary-photo:has(img) .v-launcher-watermark {
-  display: none;
-}
-.v-launcher-summary b {
-  display: block;
-  font-size: 15px;
-  font-weight: 550;
-  overflow-wrap: anywhere;
-}
-.v-launcher-summary small {
-  display: block;
+.h .v-launcher-lane-state {
+  margin-top: 2px;
   color: var(--h-text-2);
 }
-.h .v-launcher-summary-star {
+.h .v-launcher-lane-state[data-warn] {
+  color: var(--h-warn);
+}
+.h .v-launcher-line {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.v-launcher-line li {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px;
+  font-size: 12px;
+  text-align: center;
+}
+.v-launcher-line li + li::before {
+  content: "";
   position: absolute;
-  top: 10px;
-  right: 10px;
-  display: grid;
-  place-items: center;
+  top: 15px;
+  right: calc(50% + 22px);
+  width: calc(100% - 44px);
+  height: 2px;
+  background: var(--h-border-strong);
+}
+.v-launcher-line .v-launcher-app-mark {
   width: 32px;
   height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: 16px;
-  background: color-mix(in srgb, black 58%, transparent);
-  color: white;
+  border-radius: 9px;
+  font-size: 13px;
 }
-.v-launcher-summary-star[aria-pressed="true"] svg {
-  fill: currentColor;
+.v-launcher-line .v-launcher-app-mark svg {
+  width: 18px;
+  height: 18px;
+}
+.v-launcher-line-name {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.v-launcher-line small {
+  color: var(--h-text-2);
+}
+.v-launcher-line li[data-state="missing"] small,
+.v-launcher-line li[data-state="failed"] small {
+  color: var(--h-warn);
+}
+.v-launcher-line li[data-state="ready"] small {
+  color: var(--h-ok);
+}
+.h .v-launcher-lane > .v-button {
+  position: relative;
+  justify-self: end;
+  white-space: nowrap;
+}
+.v-launcher-lane kbd {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, black 30%, transparent);
+  font: 600 11px var(--font-sans);
+}
+@container (max-width: 640px) {
+  .v-launcher-lane {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 16px;
+  }
+  .h .v-launcher-line {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+.v-launcher-recent {
+  flex: none;
+  padding: 8px 8px 0;
+}
+.h .v-launcher-recent h2 {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--h-hair);
+  font-size: var(--h-heading);
+  font-weight: 600;
+}
+.v-launcher-recent ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.h .v-launcher-recent button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 0;
+  border: 0;
+  border-bottom: 1px solid var(--h-hair);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.v-launcher-recent b {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.v-launcher-recent span {
+  flex: none;
+  color: var(--h-text-2);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Arrastrando, las demás filas se apartan y dejan el hueco. */

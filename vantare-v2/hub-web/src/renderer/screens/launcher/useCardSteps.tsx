@@ -25,6 +25,8 @@ export function useCardSteps(
   profile: LauncherProfile | undefined,
   locked: boolean,
   status?: ResidentView,
+  /** En el resumen la ficha no se ve: sus pasos no se piden. */
+  hidden = false,
 ) {
   const { client } = useHost();
   const editor = useProfileEditorState();
@@ -37,6 +39,7 @@ export function useCardSteps(
     enabled:
       !!client &&
       !!profile &&
+      !hidden &&
       !view?.protected &&
       !own &&
       // Con el editor entero abierto, la ficha no se ve.

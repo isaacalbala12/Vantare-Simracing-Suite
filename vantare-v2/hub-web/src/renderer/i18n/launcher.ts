@@ -75,4 +75,20 @@ export const launcherText = {
   loading: "Cargando perfiles…",
   missing: (names: string[]) =>
     `${names.join(", ")} no ${names.length === 1 ? "aparece" : "aparecen"} en este equipo.`,
+  // Carriles del resumen
+  ready: (count: number) =>
+    count === 1 ? "1 programa, listo" : `${count} programas, listos`,
+  lacks: (names: string[]) =>
+    `${names.length === 1 ? "Falta" : "Faltan"} ${names.join(", ")}`,
+  noSteps: "Sin programas",
+  review: "Revisa sus programas",
+  openingStep: (done: number, total: number) => `Abriendo, ${done} de ${total}`,
+  appOpened: "Abierto",
+  appFailed: "No se abrió",
+  stopAction: "Parar",
+  stopProfile: (name: string) => `Parar ${name}`,
+  stepsOf: (name: string) => `Programas de ${name}, en orden`,
+  stepWait: (seconds: number) => `+${seconds} s`,
+  moreApps: (count: number) => `+${count}`,
+  moreNames: (names: string[]) => `y además ${names.join(", ")}`,
 } as const;

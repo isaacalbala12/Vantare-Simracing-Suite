@@ -12,12 +12,13 @@ import {
   useProfileEditorState,
 } from "./editor-state";
 import { Launcher } from "./Launcher";
-import { Recent } from "./Recent";
+import { Recent, RecentLaunches } from "./Recent";
 import { useResident } from "./resident";
 import { useResidentAnswer } from "./resident-answer";
 import { useResidentControl } from "./resident-control";
 import { useResidentRemoval } from "./resident-removal";
 import { useResidentReview } from "./resident-review";
+import { runningRun } from "./running";
 import { launcherSelectionKey, useLauncherSnapshot } from "./state";
 export default function LauncherEntry() {
   return (
@@ -38,6 +39,13 @@ function LauncherContent() {
   const full = !!editor.value && !editor.value.inline;
   const { view } = useLauncherSnapshot();
   const activeTab = full ? "profiles" : editor.tab;
+  const openProfile = (id: string) => {
+    query.setQueryData(launcherSelectionKey, id);
+    editor.setTab("profiles");
+  };
+  // En el resumen, «Parar» está en el carril que se abre: no se repite arriba.
+  const stopInLane =
+    activeTab === "summary" && !!control.cancelTarget && !!runningRun(control);
   return (
     <>
       <SectionChrome
@@ -60,25 +68,22 @@ function LauncherContent() {
       <SectionPanel activeTab={activeTab}>
         <ResidentControlNotice
           control={control}
-          showCancel={activeTab !== "profiles" || full || !control.hasProfiles}
+          showCancel={
+            !stopInLane &&
+            (activeTab !== "profiles" || full || !control.hasProfiles)
+          }
         />
         {activeTab === "applications" ? (
           <Applications catalog={catalog} setCatalog={setCatalog} />
         ) : activeTab === "recent" ? (
-          <Recent
-            view={view}
-            control={control}
-            onOpen={(id) => {
-              query.setQueryData(launcherSelectionKey, id);
-              editor.setTab("profiles");
-            }}
-          />
+          <Recent view={view} control={control} onOpen={openProfile} />
         ) : (
           <Launcher
             control={control}
             removal={removal}
             status={resident}
             summary={activeTab === "summary"}
+            recent={<RecentLaunches control={control} onOpen={openProfile} />}
           />
         )}
       </SectionPanel>

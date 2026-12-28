@@ -4,6 +4,7 @@ import {
   launcherPickPathMax,
   profileLimits,
 } from "./generated/contract";
+import { fitsApps } from "./launcher-validation";
 import { exact, integer, record } from "./validation-common";
 
 const text = (value: unknown, max: number): value is string =>
@@ -73,7 +74,7 @@ export function isCatalog(value: unknown): boolean {
     typeof value.scanning === "boolean" &&
     isScanSummary(value.lastScan) &&
     Array.isArray(value.apps) &&
-    value.apps.length <= launcherLimits.apps &&
+    fitsApps(value.apps) &&
     value.apps.every(
       (app) =>
         record(app) &&

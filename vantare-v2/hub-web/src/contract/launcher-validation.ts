@@ -9,6 +9,11 @@ function id(value: unknown): value is string {
     !value.includes("\0")
   );
 }
+/** El tope no cuenta ACC: el núcleo lo añade también a un documento ya lleno. */
+export function fitsApps(apps: readonly unknown[]): boolean {
+  const acc = apps.some((app) => record(app) && app.id === "acc");
+  return apps.length - Number(acc) <= launcherLimits.apps;
+}
 export function isLauncherLaunch(value: Record<string, unknown>): boolean {
   return (
     exact(value, ["method", "profile", "baseRevision"]) &&
@@ -45,7 +50,7 @@ export function isLauncher(value: unknown): boolean {
     ) ||
     !(value.lmuTrigger === null || id(value.lmuTrigger)) ||
     !Array.isArray(value.apps) ||
-    value.apps.length > launcherLimits.apps ||
+    !fitsApps(value.apps) ||
     !Array.isArray(value.profiles) ||
     value.profiles.length > launcherLimits.profiles
   )

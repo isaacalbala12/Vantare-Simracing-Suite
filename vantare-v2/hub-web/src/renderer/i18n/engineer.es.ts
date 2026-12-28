@@ -57,9 +57,9 @@ export const engineer = {
   muteKeyName: "Tecla para callarlo",
   muteKeyHelp: "Con una tecla, en pista",
   noKey: "Poner una",
-  keyTaken: "Con el juego abierto, esta tecla deja de llegarle al juego.",
+  keyTaken: "Con el juego abierto, esta tecla deja de llegarle.",
   keyListening:
-    "Con el juego abierto, esta tecla deja de llegarle al juego. Supr la quita; Esc la deja.",
+    "Con el juego abierto, esta tecla deja de llegarle. Supr la quita; Esc la deja.",
   keyNeeds: "Vale F1 a F11, o Ctrl o Alt con una letra o un número.",
   keyF12: "F12 es de Windows. Pulsa otra.",
   keyProfile: (keys: string, name: string) =>

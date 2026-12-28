@@ -12,6 +12,7 @@ import (
 
 	"vantare/core/internal/adapter"
 	"vantare/core/internal/domain"
+	"vantare/core/internal/guard"
 )
 
 const (
@@ -60,7 +61,7 @@ func dial(port uint16) (*socket, error) {
 		return nil, err
 	}
 	s := &socket{conn: conn, received: make(chan datagram, maxPerPoll), done: make(chan struct{})}
-	go s.read()
+	guard.Go("UDP de ACC", s.read)
 	return s, nil
 }
 

@@ -12,15 +12,25 @@ autenticado confirma. No es una segunda llamada a otro modelo.
 El texto se envía y se guarda solo en nuestro servidor; nunca va a una IA. Manda
 [tools/triage/README.md](../../../tools/triage/README.md) sobre lo que sigue.
 
-## Borrado a los 90 días · 28/12/2026
+## Borrado del texto · 90 y 180 días · 28/12/2026
 
-Desde `20261228010000_texto_del_tester_90_dias.sql`, la purga también vacía lo
-que escribe el tester: `title` y `body` (y la copia del título que guarda
-«arreglado» en `testing_report_followup`) pasan a «Texto borrado a los 90
-días». Mismas fechas que los adjuntos y el resumen: 90 días desde que una
-persona decide el informe, o el 31/01/2027 para los enviados del 19/10 al
-30/11. Un informe de otras fechas sin decidir no se borra nunca. No toca las
-copias de seguridad ni la nota y la propuesta de la revisión.
+La purga (`private.testing_contribution_purge_evidence()`,
+`20261228010000` y `20261228020000`) vacía lo que escribe el tester: `title`,
+`body`, la copia del título que guarda «arreglado» en
+`testing_report_followup`, los adjuntos y el resumen de telemetría. El registro
+(cuenta, canal, estado, fechas, contexto y revisión) queda para contar.
+
+| Informe | Se borra | Frase que queda |
+| --- | --- | --- |
+| Decidido antes del día 180 | 90 días después de decidir | Texto borrado a los 90 días |
+| Sin decidir a los 180 días (recibido o en curso) | el día 180 | Texto borrado a los 180 días |
+| Aceptado, rechazado, spam o arreglado sin fecha de decisión (importados) | el día 180 | Texto borrado a los 180 días |
+| Enviado del 19/10 al 30/11 | como tarde el 31/01/2027 | Texto borrado a los 90 días |
+
+«Decidido» es tener fila en `testing_contribution_reviews`, que da la única
+fecha de decisión. Decidir después de borrar funciona y no devuelve el texto.
+No toca las copias de seguridad, el archivo privado de informes antiguos ni la
+nota y la propuesta de la revisión.
 
 **La función no la programa nadie.** Al encender el envío
 (`reportSendingAvailable`), con OK de Isaac, ejecutar en el SQL editor de

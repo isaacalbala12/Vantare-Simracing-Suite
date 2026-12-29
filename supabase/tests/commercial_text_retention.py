@@ -1,10 +1,12 @@
-"""El texto del tester se borra a los 90 días de decidir el informe.
+"""El texto del tester se borra a los 90 días de decidir el informe, o a los
+180 de recibirlo si sigue sin decidir.
 
 Lo llaman run-commercial-local.py (CI) y run-report-with-log-local.py.
 Nunca recibe una conexión de fuera.
 """
 import json
 import uuid
+from types import SimpleNamespace
 
 from commercial_report_with_log import changed, combined
 
@@ -12,9 +14,12 @@ STEM = '20261228010000_texto_del_tester_90_dias'
 GONE = 'Texto borrado a los 90 días'
 ISSUER = 'https://report-retention.clerk.invalid'
 PURGE = 'select private.testing_contribution_purge_evidence()'
+STEM_180 = '20261228020000_texto_sin_decidir_180_dias'
+GONE_180 = 'Texto borrado a los 180 días'
 
 
-def run_text_retention(conn, run, migrated=True):
+def fixtures(conn, run):
+    """Cuentas, envíos y lecturas que comparten los dos plazos."""
     def sql(statement):
         return run('psql', *conn, '-q', '-c', statement).strip()
 
@@ -53,8 +58,6 @@ insert into public.account_identities(issuer,subject,account_id,user_event_at)
     def intact(body):
         return {'title': body['title'], 'body': body['body'], 'adjuntos': 1}
 
-    purged = {'title': GONE, 'body': GONE, 'adjuntos': 0}
-
     def tables_with(mark):
         """Todas las tablas propias donde aparece el texto, sea cual sea la columna."""
         return sql(f"""create temp table halladas(t text);
@@ -77,6 +80,15 @@ select coalesce(string_agg(t,',' order by t),'') from halladas""")
     owner, _ = person()
     sql(f"""insert into public.operational_access_assignments(user_id,role,status,policy_version,granted_at,granted_by,grant_reason,correlation_id)
  values('{owner}','owner','active',1,now(),'fixture','fixture',gen_random_uuid())""")
+    return SimpleNamespace(sql=sql, same=same, person=person, send=send, decide=decide, text=text,
+                           intact=intact, tables_with=tables_with, versions=versions, owner=owner)
+
+
+def run_text_retention(conn, run, migrated=True):
+    f = fixtures(conn, run)
+    sql, same, person, send, decide = f.sql, f.same, f.person, f.send, f.decide
+    text, intact, tables_with, versions, owner = f.text, f.intact, f.tables_with, f.versions, f.owner
+    purged = {'title': GONE, 'body': GONE, 'adjuntos': 0}
     tester, subject = person('tester')
     neighbour, _ = person('tester')
 
@@ -141,3 +153,103 @@ select coalesce(string_agg(t,',' order by t),'') from halladas""")
     sql(f"select private.native_admin_review_report('{owner}','{late['report_id']}','fixed','1.2.4',null)")
     same(sql(f"""select reviewed_title from public.testing_report_followup
  where contribution_id='{late['report_id']}'"""), GONE, 'arreglar después no resucita nada')
+
+
+def run_undecided_retention(conn, run, migrated=True):
+    f = fixtures(conn, run)
+    sql, same, person, send, decide = f.sql, f.same, f.person, f.send, f.decide
+    text, intact, owner = f.text, f.intact, f.owner
+    purged = {'title': GONE_180, 'body': GONE_180, 'adjuntos': 0}
+    marks = []
+
+    def report(age, state=None, decided_ago=None):
+        """Un informe recibido hace `age` días, de una cuenta propia."""
+        marks.append('PLAZO-' + uuid.uuid4().hex)
+        body, statement = send(person('tester')[0], marks[-1])
+        sql(statement)
+        key = body['report_id']
+        sql(f"""update public.testing_contributions
+ set created_at=clock_timestamp()-interval '{age} days' where id='{key}'""")
+        if state:
+            # La importación antigua escribió estados sin pasar por la revisión.
+            sql(f"""alter table public.testing_contributions disable trigger testing_report_status;
+update public.testing_contributions set state='{state}' where id='{key}';
+alter table public.testing_contributions enable trigger testing_report_status""")
+        if decided_ago is not None:
+            decide(body, decided_ago)
+        return body
+
+    def campaign(age):
+        """Los enviados del 19/10 al 30/11 caducan antes, el 31/01/2027."""
+        return sql(f"""select clock_timestamp()-interval '{age} days' >= '2026-10-19+00'
+ and clock_timestamp()-interval '{age} days' < '2026-12-01+00' and clock_timestamp() >= '2027-01-31+00'""") == 't'
+
+    young = [(report(179), 179, 'día 179 recibido'), (report(179, 'reviewing'), 179, 'día 179 en curso'),
+             (report(179, 'accepted'), 179, 'día 179 aceptado sin fecha'),
+             (report(181, decided_ago=2), 181, 'decidido el día 179'),
+             (report(181, decided_ago=89), 181, 'decidido hace 89 días')]
+    late = [(report(181), 'día 181 recibido'), (report(181, 'reviewing'), 'día 181 en curso'),
+            # Los importados del sistema antiguo no traen fecha de decisión.
+            (report(181, 'accepted'), 'día 181 aceptado sin fecha'),
+            (report(181, 'declined'), 'día 181 rechazado sin fecha'),
+            (report(181, 'spam'), 'día 181 spam sin fecha'),
+            (report(181, 'fixed'), 'día 181 arreglado sin fecha'),
+            (report(182, decided_ago=1), 'decidido el día 181, después del plazo')]
+    early = report(200, decided_ago=190)
+    reopened = report(181)
+    for status in ('in_review', 'submitted'):
+        sql(f"select private.native_admin_review_report('{owner}','{reopened['report_id']}','{status}',null,null)")
+    late.append((reopened, 'día 181 puesto en curso y devuelto a recibido'))
+    already = report(181)
+    # chr(237): en Windows una tilde en la orden de psql no llega en UTF-8.
+    ascii_gone = GONE.replace('í', "'||chr(237)||'").join("''")
+    sql(f"""update public.testing_contributions set title={ascii_gone}, body={ascii_gone}
+ where id='{already['report_id']}'""")
+
+    sql(PURGE)
+    if not migrated:
+        for body, name in late:
+            same(text(body)['title'], body['title'], f'sin la migración sigue: {name}')
+        return
+
+    for body, age, name in young:
+        if not campaign(age):
+            same(text(body), intact(body), f'se conserva: {name}')
+    for body, name in late:
+        same(text(body), purged, f'se borra: {name}')
+        same(f.tables_with(body['title'].split()[0]), '', f'sin rastro: {name}')
+    same(text(early), {'title': GONE, 'body': GONE, 'adjuntos': 0}, 'decidido el día 10: plazo de 90 días')
+    same((text(already)['title'], text(already)['body']), (GONE, GONE), 'lo ya borrado no cambia de frase')
+    same(sql(f"""select count(*) from public.testing_contributions c join public.testing_report_followup f
+ on f.contribution_id=c.id where c.id='{late[0][0]['report_id']}'"""), '1', 'el registro queda para contar')
+
+    before = f.versions()
+    sql(PURGE)
+    same(f.versions(), before, 'repetir la purga no cambia nada')
+
+    for role in ('anon', 'authenticated', 'service_role', 'vantare_triage'):
+        same(sql(f"""select has_function_privilege('{role}',
+ 'private.testing_contribution_purge_evidence()','execute')"""), 'f', f'{role} no puede purgar')
+
+    def review(body, status, version='null', note="'nota'"):
+        sql(f"select private.native_admin_review_report('{owner}','{body['report_id']}','{status}',{version},{note})")
+
+    def item(body):
+        row = json.loads(sql(f"select item from private.native_admin_reports('{ISSUER}') "
+                             f"where item->>'report_id'='{body['report_id']}'"))
+        return row['status'], row['title'], row['action_text']
+
+    # Decidir un informe ya borrado funciona y no resucita ni reescribe nada.
+    one, two = late[0][0], late[1][0]
+    review(one, 'validated')
+    review(one, 'fixed', "'1.2.5'")
+    review(two, 'rejected')
+    same(item(one), ('fixed', GONE_180, GONE_180), 'se puede aceptar y arreglar; el panel lo dice')
+    same(item(two), ('rejected', GONE_180, GONE_180), 'se puede rechazar')
+    same(sql(f"""select reviewed_title||'|'||reviewed_summary from public.testing_report_followup
+ where contribution_id='{one['report_id']}'"""), f'{GONE_180}|{GONE_180}', '«arreglado» copia la frase')
+    sql(f"""update public.testing_contribution_reviews set decided_at=clock_timestamp()-interval '0 days'
+ where contribution_id='{two['report_id']}'""")
+    before = f.versions()
+    sql(PURGE)
+    same(f.versions(), before, 'purgar después de decidir no cambia nada')

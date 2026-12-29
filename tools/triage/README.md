@@ -3,8 +3,9 @@
 Lo que escribe el tester se envía, **solo a nuestro servidor y nunca a una IA**.
 Sustituye en eso a F7=C (14/10/2026), que lo dejaba en su PC. Se guarda en
 `testing_contributions` (título 120 caracteres, cuerpo 1000), lo leen el dueño y
-su autor, y se borra con la cuenta o a los 90 días desde que se decide el
-informe (28/12/2026; `20261228010000_texto_del_tester_90_dias.sql`).
+su autor, y se borra con la cuenta, a los 90 días desde que se decide el
+informe o a los 180 de recibirlo si sigue sin decidir (28/12/2026;
+`20261228020000_texto_sin_decidir_180_dias.sql`).
 
 Sigue prohibido:
 

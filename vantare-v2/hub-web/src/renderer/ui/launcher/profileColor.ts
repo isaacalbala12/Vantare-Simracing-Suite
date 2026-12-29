@@ -1,9 +1,9 @@
 import "./generated/profile-color.css";
 
-const game = "lmu";
+const games = new Set(["lmu", "acc"]);
 /** Las aplicaciones con color propio en su icono; OBS es gris y no cuenta. */
 const colored = new Set([
-  game,
+  ...games,
   "crewchief",
   "simhub",
   "spotify",
@@ -17,8 +17,8 @@ const colored = new Set([
  */
 export function colorApp(apps: readonly string[]): string | undefined {
   return (
-    apps.find((id) => id !== game && colored.has(id)) ??
-    apps.find((id) => id === game)
+    apps.find((id) => !games.has(id) && colored.has(id)) ??
+    apps.find((id) => games.has(id))
   );
 }
 /** Para `data-tint`; sin color propio, el perfil se queda neutro. */

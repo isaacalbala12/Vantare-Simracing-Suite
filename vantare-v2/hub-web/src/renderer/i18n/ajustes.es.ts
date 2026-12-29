@@ -201,7 +201,7 @@ export const help = {
   searching: "Buscando…",
   available: (v: string) => `Hay una versión nueva, la ${v}`,
   availableHelp: (mb: number) =>
-    `Son ${mb} MB. Se baja sola cuando cierres LMU.`,
+    `Son ${mb} MB. Se baja sola cuando cierres el juego.`,
   download: "Bajarla ahora",
   downloading: (v: string) => `Bajando la ${v}`,
   progress: (done: number, total: number) => `${done} de ${total} MB`,
@@ -211,7 +211,8 @@ export const help = {
   restart: "Reiniciar e instalar",
   restarting: "Reiniciando…",
   restartVeto: "Tienes cambios sin guardar. Guárdalos y reinicia.",
-  restartFailed: "No se ha podido reiniciar. Si LMU está abierto, ciérralo.",
+  restartFailed:
+    "No se ha podido reiniciar. Si hay un juego abierto, ciérralo.",
   failed: "No se ha podido buscar o bajar la versión nueva",
   failedHelp: "La que tienes sigue funcionando.",
   again: "Volver a intentarlo",

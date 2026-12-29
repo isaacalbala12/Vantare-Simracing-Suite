@@ -318,8 +318,8 @@ func (s *state) rehearse(observation *ipc.AccountObservation, target *ProfileTar
 		return none, err
 	case profile == nil:
 		return none, rejectedOrder(ipc.OrderRejectionDocumentUnavailable)
-	case !slices.ContainsFunc(profile.Steps, func(step engine.Step) bool { return step.AppID != "lmu" }):
-		// El ensayo no abre el juego.
+	case !slices.ContainsFunc(profile.Steps, func(step engine.Step) bool { return !engine.IsGame(step.AppID) }):
+		// El ensayo no abre juegos.
 		return none, rejectedOrder(ipc.OrderRejectionNoSteps)
 	}
 	return s.enqueue(func(id ipc.RequestID) ipc.LauncherRequest {

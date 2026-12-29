@@ -1001,7 +1001,7 @@ it("keeps «En vivo» off and says why until the simulator is open", async () =>
   expect(liveButton().hasAttribute("disabled")).toBe(true);
   expect(
     liveButton().closest("fieldset.v-studio-disabled-hint"),
-  ).toHaveProperty("ariaLabel", "Abre Le Mans Ultimate para ver tus datos");
+  ).toHaveProperty("ariaLabel", "Abre el juego para ver tus datos");
   expect(livePhotos()).toHaveLength(0);
   simOpen = true;
   await pass(2000);

@@ -74,7 +74,7 @@ func TestOnboardingAcc(t *testing.T) {
 	} {
 		file(t, root, "segunda/steamapps/appmanifest_805550.acf", manifest)
 		found := Scan(DefaultDocument().Apps, sources)
-		if found.OnboardingAccInstalled != want || found.App("acc") != nil {
+		if found.OnboardingAccInstalled != want || found.App("acc").Availability.Installed != want {
 			t.Error(manifest)
 		}
 	}

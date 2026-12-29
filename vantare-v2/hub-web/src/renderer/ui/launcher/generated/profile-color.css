@@ -2,6 +2,9 @@
 [data-tint="lmu"] {
   --app-color: #2f6ad8;
 }
+[data-tint="acc"] {
+  --app-color: #1b9a9e;
+}
 [data-tint="crewchief"] {
   --app-color: #e9852a;
 }

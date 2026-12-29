@@ -18,10 +18,12 @@ var pageNames = [3]string{`Local\acpmf_physics`, `Local\acpmf_graphics`, `Local\
 func NewAcc() *Acc {
 	return newLive(func(kind int) (pageSource, error) {
 		return openPage(pageNames[kind], pageSizes[kind])
-	}, configPath)
+	}, ConfigPath)
 }
 
-func configPath() (string, error) {
+// ConfigPath es broadcasting.json dentro de la carpeta Documentos real de
+// Windows (OneDrive la mueve).
+func ConfigPath() (string, error) {
 	documents, err := windows.KnownFolderPath(windows.FOLDERID_Documents, 0)
 	if err != nil {
 		return "", invalid("no se pudo localizar Documentos")

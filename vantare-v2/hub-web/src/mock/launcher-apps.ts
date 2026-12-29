@@ -10,11 +10,19 @@ import { launcherLimits } from "../contract/generated/contract";
 
 /** Local QA data only. No executable paths are kept in the simulated document. */
 export function createLauncherAppsMock(view: LauncherView, scene: string) {
+  // Las escenas `acc-…` tienen además ACC en el catálogo.
   const applicationsScene =
+    scene.startsWith("acc-") ||
     scene.startsWith("launcher-aplicaciones") ||
     scene === "launcher-escaneando" ||
     scene === "launcher-borrar-app";
   const catalog = structuredClone(fixture) as CatalogView;
+  if (scene.startsWith("acc-"))
+    catalog.apps.splice(1, 0, {
+      ...catalog.apps[0],
+      id: "acc",
+      name: "Assetto Corsa Competizione",
+    });
   if (applicationsScene) {
     view.apps = catalog.apps.map((app) => ({
       id: app.id,

@@ -9,6 +9,8 @@ it("manda la primera aplicación que no es el juego; si solo hay juego, el juego
   expect(colorApp(["lmu", "crewchief", "discord"])).toBe("crewchief");
   expect(colorApp(["spotify", "lmu"])).toBe("spotify");
   expect(colorApp(["lmu"])).toBe("lmu");
+  expect(colorApp(["acc"])).toBe("acc");
+  expect(colorApp(["acc", "crewchief"])).toBe("crewchief");
   expect(colorApp([])).toBeUndefined();
 });
 it("un icono gris o desconocido cede a la siguiente con color", () => {
@@ -27,7 +29,7 @@ it("el color de cada perfil es el del icono que ya se enseña", () => {
       /\[data-tint="([^"]+)"\] \{\s*--app-color: (#\w+);/g,
     ),
   ];
-  expect(tints).toHaveLength(6);
+  expect(tints).toHaveLength(7);
   for (const [, app, color] of tints)
     expect(icons).toContain(
       `[data-app="${app}"] {\n  background: linear-gradient(135deg, ${color},`,

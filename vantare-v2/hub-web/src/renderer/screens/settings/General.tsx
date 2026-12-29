@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { coreKey, offline, useHost } from "../../app/Host";
 import { holdsTesting } from "../../app/navigation";
 import { general as text } from "../../i18n/ajustes.es";
+import { Acc } from "../../ui/ajustes/Acc";
 import { Ajuste, Aviso } from "../../ui/ajustes/Ajuste";
 import { EstadoAjustes, Hoja } from "../../ui/ajustes/Hoja";
 import { useAjustes } from "../../ui/ajustes/useAjustes";
@@ -134,6 +135,7 @@ export function General() {
           {toggle("launcher", text.launcher, view.general.launcher)}
         </Ajuste>
       </Apartado>
+      <Acc />
       {holdsTesting(core.access) && (
         <Apartado title={text.beta}>
           <Ajuste

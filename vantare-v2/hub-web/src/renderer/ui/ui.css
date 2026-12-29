@@ -1239,3 +1239,8 @@ textarea.v-input:read-only {
 .v-preview-stage > header {
   z-index: 3;
 }
+.v-acc-note {
+  margin: 0;
+  font-size: var(--text-meta);
+  color: var(--text-2);
+}

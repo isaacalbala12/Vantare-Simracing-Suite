@@ -142,7 +142,7 @@ fn modelo(c: &Contenido, pausa: bool, a: &Ajustes, zoom: f32) -> Value {
     };
     let esperando = !a.vertical && matches!(vm.status, Status::Missing | Status::Disconnected);
     let espera = if esperando {
-        a.prefs.dice("Esperando a LMU", "Waiting for LMU")
+        a.prefs.dice("Esperando al juego", "Waiting for the game")
     } else {
         ""
     };

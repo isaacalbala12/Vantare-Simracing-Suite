@@ -38,6 +38,7 @@ import "./lanzador.css";
 
 const glyphs: Record<string, IconName> = {
   lmu: "v-helmet",
+  acc: "v-helmet",
   obs: "v-camera",
   spotify: "v-music",
   crewchief: "headset",

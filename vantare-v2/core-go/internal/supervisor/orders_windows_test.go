@@ -527,7 +527,7 @@ func rehearsal(t *testing.T, apps ...string) (*residentFixture, ipc.RehearseChec
 }
 
 func TestRehearsalSelectsEveryStepButTheGameFromTheVerifiedSnapshot(t *testing.T) {
-	f, req := rehearsal(t, "lmu", "obs", "lmu", "obs")
+	f, req := rehearsal(t, "lmu", "obs", "acc", "obs")
 	release := f.hold()
 	f.r.observe = func() (*ipc.AccountObservation, error) {
 		f.write([]byte("{edited-after-snapshot"))
@@ -657,7 +657,7 @@ func TestRehearsalRejections(t *testing.T) {
 
 // finished is a rehearsal of steps 1 and 3 whose two steps failed.
 func finished(t *testing.T) (*residentFixture, ipc.RetryChecked) {
-	f, req := rehearsal(t, "lmu", "obs", "lmu", "obs")
+	f, req := rehearsal(t, "lmu", "obs", "acc", "obs")
 	f.r.rehearseChecked(req)
 	run := f.accepted()
 	f.finishRun()

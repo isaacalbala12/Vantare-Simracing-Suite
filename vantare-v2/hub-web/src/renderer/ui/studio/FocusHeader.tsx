@@ -3,7 +3,9 @@ import type {
   StudioView,
 } from "../../../contract/generated/contract";
 import { Icon } from "../../assets/icons/Icon";
+import { acc } from "../../i18n/acc.es";
 import { studioText as t } from "../../i18n/studio";
+import { AccNote } from "../AccNote";
 import { Button } from "../Button";
 import { CanvasViewSwitch } from "./CanvasViewSwitch";
 import { DisabledHint } from "./DisabledHint";
@@ -46,6 +48,8 @@ export function FocusHeader({
           )}
         </h1>
         {item && <p>{t.stageSize(item.size.width, item.size.height)}</p>}
+        {item?.kind.startsWith("car-damage") && <AccNote text={acc.noDamage} />}
+        {item?.kind === "fuel-strategy" && <AccNote text={acc.noFuel} />}
       </div>
       <div className="v-focus-actions">
         <CanvasViewSwitch />

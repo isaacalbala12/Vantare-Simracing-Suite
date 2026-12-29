@@ -43,7 +43,7 @@ func TestACCCountsAsAnOpenGameButDoesNotTriggerLMU(t *testing.T) {
 	if AnyGameOpen() {
 		t.Fatal("sin juego")
 	}
-	stop := fakeGame(t, accImage)
+	stop := fakeGame(t, catalogApp("acc").Executables[0])
 	if lmu, acc, err := RunningGames(DefaultDocument()); err != nil || lmu || !acc {
 		t.Fatal(lmu, acc, err)
 	}
@@ -56,5 +56,21 @@ func TestACCCountsAsAnOpenGameButDoesNotTriggerLMU(t *testing.T) {
 	stop()
 	if AnyGameOpen() {
 		t.Fatal("cerrado sigue contando")
+	}
+}
+
+func TestACCWithAManualPathStillSeesTheGameItself(t *testing.T) {
+	if lmu, acc, err := RunningGames(DefaultDocument()); err != nil || lmu || acc {
+		t.Skip("hay un juego abierto en el equipo", lmu, acc, err)
+	}
+	document := DefaultDocument()
+	manual := filepath.Join(t.TempDir(), "acc.exe")
+	document.app("acc").Executable = &manual
+	for _, image := range []string{catalogApp("acc").Executables[0], "acc.exe"} {
+		stop := fakeGame(t, image)
+		if _, acc, err := RunningGames(document); err != nil || !acc {
+			t.Fatal(image, "abierto no se detecta", err)
+		}
+		stop()
 	}
 }

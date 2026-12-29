@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { useAcc } from "../../app/AccState";
 import { coreKey, offline, useHost } from "../../app/Host";
 import { useUi } from "../../app/UiState";
 import { useUpdates } from "../../app/UpdatesState";
 import type { GlyphName } from "../../assets/icons/Glyph";
+import { acc as accText } from "../../i18n/acc.es";
 import { homeText } from "../../i18n/home";
 import { useToastManager } from "../../ui/Layers";
 import {
@@ -58,6 +60,8 @@ export function useAttention(): Attention[] {
   const toast = useToastManager();
   const navigate = useUi((state) => state.navigate);
   const updates = useUpdates();
+  const { view: acc } = useAcc();
+  const openSettings = useUi((state) => state.openSettings);
   const { view: launcher } = useLauncherSnapshot();
   const { data: core = offline } = useQuery({
     queryKey: coreKey,
@@ -136,5 +140,21 @@ export function useAttention(): Attention[] {
       });
     }
   }
+  // Quien tiene ACC instalado y no lo usa no tiene nada pendiente con él.
+  const usesAcc =
+    acc?.gameOpen ||
+    launcher?.profiles.some((profile) => profile.apps.includes("acc"));
+  if (acc?.state === "off" && usesAcc)
+    items.push({
+      id: "acc",
+      icon: "triangle-alert",
+      title: accText.attention,
+      detail: accText.attentionDetail,
+      needs: false,
+      action: {
+        label: homeText.actions.review,
+        run: () => openSettings("general", "acc"),
+      },
+    });
   return items.sort((a, b) => Number(b.needs) - Number(a.needs));
 }

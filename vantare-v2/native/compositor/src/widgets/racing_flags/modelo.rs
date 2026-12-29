@@ -153,7 +153,7 @@ fn letrero(c: &Contenido, es: bool) -> Letrero {
     if c.esperando {
         return l(
             "espera",
-            ("ESPERANDO A LMU", "WAITING FOR LMU"),
+            ("ESPERANDO AL JUEGO", "WAITING FOR THE GAME"),
             (
                 "Las banderas aparecen al entrar en pista",
                 "Flags appear when you enter the track",

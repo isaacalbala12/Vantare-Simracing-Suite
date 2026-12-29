@@ -146,9 +146,9 @@ fn sin_rival_lo_dice_y_no_ensena_la_de_otro() {
         casos.push((f, "SIN RIVAL"));
     }
     for estado in [SourceState::Lost, SourceState::Waiting, SourceState::Stale] {
-        casos.push((con_estado(&buena, estado), "ESPERANDO A LMU"));
+        casos.push((con_estado(&buena, estado), "ESPERANDO AL JUEGO"));
     }
-    casos.push((Snapshot::default(), "ESPERANDO A LMU"));
+    casos.push((Snapshot::default(), "ESPERANDO AL JUEGO"));
     for (f, dice) in casos {
         let mut w = widget(&Ajuste::default());
         w.modelo(&buena, en(0.0));

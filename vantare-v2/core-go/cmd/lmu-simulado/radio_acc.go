@@ -2,11 +2,12 @@ package main
 
 // El guion al estilo ACC se escribe como una captura sintética del formato de
 // vantare-grabar-acc y entra por acc.OpenReplay: memoria compartida y UDP, con
-// los datos que ACC no da (litros, daños) y sus banderas.
+// los datos que ACC no da (daños) y sus banderas.
 
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/binary"
@@ -32,6 +33,21 @@ type escenaACC struct {
 	// udpCada son los pasos entre actualizaciones de los coches por UDP; la
 	// memoria compartida llega en todos. 0 = en todos.
 	udpCada int
+	// Depósito en litros; 0 = sin dato, como hasta que llega la página.
+	deposito, carga, gasto float64
+	// repostado entra a mitad del primer intervalo de enBoxes.
+	repostado float64
+	// carrera es su duración en segundos; 0 = una hora.
+	carrera float64
+}
+
+// nivel es lo que queda en el depósito en el segundo t, con el coche en s.
+func (e *escenaACC) nivel(t, s, salida float64) float64 {
+	litros := e.carga - e.gasto*(s-salida)/radioVueltaM
+	if len(e.enBoxes) > 0 && t >= (e.enBoxes[0].de+e.enBoxes[0].a)/2 {
+		litros += e.repostado
+	}
+	return max(0, litros)
 }
 
 func guionACC() *guion {
@@ -166,6 +182,7 @@ func escribirACC(g *guion, e *escenaACC, semilla uint64) *captura {
 	ancho(estatica, 134, "Vantare Simulado")
 	ancho(estatica, 200, "Piloto")
 	ancho(estatica, 266, "Simulado")
+	escribirF32(estatica, 416, e.deposito)
 	registro := accMensaje{1}
 	registro.i32(1)
 	registro.u8(1)
@@ -220,6 +237,9 @@ func escribirACC(g *guion, e *escenaACC, semilla uint64) *captura {
 		}
 		escribirF32(fisica, 288, 22)
 		escribirF32(fisica, 292, 30)
+		if e.deposito > 0 {
+			escribirF32(fisica, 12, e.nivel(t, s, g.piloto.salida))
+		}
 		c.pagina(0, at, fisica)
 		graficos := make([]byte, 1588)
 		escribirI32(graficos, 0, paquete)
@@ -230,6 +250,9 @@ func escribirACC(g *guion, e *escenaACC, semilla uint64) *captura {
 		escribirI32(graficos, 140, reloj)
 		escribirI32(graficos, 144, 60_000)
 		escribirI32(graficos, 148, 60_000)
+		if e.carrera > 0 { // manda sobre el reloj del UDP
+			escribirF32(graficos, 152, max(0, e.carrera-t)*1000)
+		}
 		if dentro(t, e.enBoxes) {
 			escribirI32(graficos, 1236, 1)
 		}
@@ -246,6 +269,10 @@ func escribirACC(g *guion, e *escenaACC, semilla uint64) *captura {
 		}
 		escribirF32(graficos, 1284, 3.1)                    // litros por vuelta
 		escribirF32(graficos, 1412, max(0.5, 3-t/g.dura*3)) // se queda sin gasolina y nadie lo dice
+		if e.deposito > 0 {
+			escribirF32(graficos, 1284, e.gasto)
+			escribirF32(graficos, 1412, e.nivel(t, s, g.piloto.salida)/e.gasto)
+		}
 		if dentro(t, e.amarilla) {
 			escribirI32(graficos, 1500, 1)
 		}
@@ -282,7 +309,7 @@ func escribirACC(g *guion, e *escenaACC, semilla uint64) *captura {
 		sesion.u8(10) // carrera
 		sesion.u8(5)  // en marcha
 		sesion.f32(t * 1000)
-		sesion.f32((3600 - t) * 1000)
+		sesion.f32(max(0, cmp.Or(e.carrera, 3600)-t) * 1000)
 		sesion.i32(0)
 		for range 3 {
 			sesion.text("x")
@@ -328,8 +355,12 @@ func escribirACC(g *guion, e *escenaACC, semilla uint64) *captura {
 			}
 			coche.u8(lugar)
 			coche.u16(int(v * 3.6))
-			coche.u16(5 + i)
-			coche.u16(5 + i)
+			puesto := 5 + i
+			if e.carrera > 0 { // hace falta un líder: el coche 1, con el piloto último
+				puesto = 1 + (i+accCoches-1)%accCoches
+			}
+			coche.u16(puesto)
+			coche.u16(puesto)
 			coche.u16(0)
 			coche.f32(spline)
 			coche.u16(vueltas)

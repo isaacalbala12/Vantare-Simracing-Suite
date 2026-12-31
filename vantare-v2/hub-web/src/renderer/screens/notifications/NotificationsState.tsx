@@ -28,7 +28,8 @@ interface State extends Center {
   setFilter: (filter: Filter) => void;
   add: (input: NoticeInput, at?: number, muted?: boolean) => void;
   read: (id?: string) => void;
-  clear: () => void;
+  /** Devuelve cómo deshacerlo. */
+  clear: () => () => void;
   resetReports: () => void;
   /** A status read whose reply must not publish the cleanup notice. */
   quietStatus: (id: number) => void;
@@ -55,15 +56,32 @@ export function createNotifications() {
         ),
       })),
     clear: () => {
-      for (const record of get().records) {
+      const cleared = get().records;
+      const added: string[] = [];
+      for (const record of cleared) {
         if (
           record.source === "report" ||
           record.source === "updater" ||
           record.dedupeKey.startsWith("analysis.prune.")
         )
-          dismissed.add(record.dedupeKey);
+          if (!dismissed.has(record.dedupeKey)) {
+            dismissed.add(record.dedupeKey);
+            added.push(record.dedupeKey);
+          }
       }
       set({ records: [] });
+      return () => {
+        for (const key of added) dismissed.delete(key);
+        // Lo llegado después se queda; lo repetido no se duplica.
+        set(({ records }) => ({
+          records: [
+            ...records,
+            ...cleared.filter((old) =>
+              records.every((now) => now.dedupeKey !== old.dedupeKey),
+            ),
+          ],
+        }));
+      };
     },
     resetReports: () => {
       for (const key of dismissed)

@@ -214,6 +214,7 @@ export function ToastViewport({
           <BaseToast.Content>
             <BaseToast.Title />
             <BaseToast.Description />
+            <BaseToast.Action className="v-button" />
             <BaseToast.Close
               aria-label={closeLabel}
               className="v-button v-button--ghost"

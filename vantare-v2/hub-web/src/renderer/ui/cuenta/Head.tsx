@@ -7,11 +7,13 @@ import { usePilot } from "../../app/PilotState";
 import { Glyph } from "../../assets/icons/Glyph";
 import { cuentaText as text } from "../../i18n/account.es";
 import { t } from "../../i18n/es";
+import { undoText } from "../../i18n/undo.es";
 import { Button } from "../Button";
 import { initials } from "../initials";
 import { MenuButton, type MenuEntry } from "../kit/Menu";
 import { shake } from "../kit/motion";
 import { PilotCropper } from "../PilotCropper";
+import { useUndo } from "../undo";
 import { WindowDialog as Dialog } from "../WindowDialog";
 
 export const photoUrl = (fields?: PilotFields) =>
@@ -35,6 +37,7 @@ export function Head({
   onChangeEmail?: () => void;
 }) {
   const pilot = usePilot();
+  const offerUndo = useUndo();
   const [editing, setEditing] = useState<string>();
   const [wrong, setWrong] = useState(false);
   const [shown, setShown] = useState(false);
@@ -63,7 +66,10 @@ export function Head({
     {
       id: "remove",
       label: text.photoRemove,
-      onSelect: () => void pilot.save({ photo: null }),
+      onSelect: () =>
+        void pilot.removePhoto().then((undo) => {
+          if (undo) offerUndo({ title: undoText.photo, undo });
+        }),
     },
   ];
   const face = photo ? (

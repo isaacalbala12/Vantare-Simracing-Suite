@@ -11,6 +11,7 @@ import type {
 import { useHost } from "../../app/Host";
 import { HostFailure } from "../../bridge/client";
 import { appText as text } from "../../i18n/launcher-apps";
+import { undoText } from "../../i18n/undo.es";
 import { Button } from "../../ui/Button";
 import { Callout, Skeleton } from "../../ui/Data";
 import { useToastManager } from "../../ui/Layers";
@@ -19,8 +20,8 @@ import {
   ApplicationCatalog,
   ApplicationEditorDrawer,
   ApplicationFields,
-  ApplicationRemoval,
 } from "../../ui/launcher/Applications";
+import { useDelayedRemoval } from "../../ui/undo";
 import { launcherKey, useLauncherSnapshot } from "./state";
 
 type Mutation = Extract<
@@ -47,7 +48,6 @@ export function Applications({
   const [query, setQuery] = useState("");
   const [editor, setEditor] = useState<AppEditor>();
   const [selected, setSelected] = useState<PickedApp | null>(null);
-  const [removal, setRemoval] = useState<CatalogApp | null>(null);
   const [pending, setPending] = useState(false);
   const [argumentReset, setArgumentReset] = useState<{
     revision: string;
@@ -58,6 +58,7 @@ export function Applications({
     undefined,
   );
   const busy = useRef(false);
+  const removals = useDelayedRemoval(cache);
   const editorOrigin = useRef<HTMLElement | null>(null);
   const alive = useRef(true);
   useEffect(() => {
@@ -160,7 +161,6 @@ export function Applications({
         cache.setQueryData(launcherKey, result.value);
         setEditor(undefined);
         setSelected(null);
-        setRemoval(null);
         retry.current = undefined;
       }
     } catch (failure) {
@@ -319,6 +319,35 @@ export function Applications({
     setSelected(null);
     setError(undefined);
   };
+  // Fuera de la lista al momento; se borra de verdad al pasar «Deshacer».
+  function remove(app: CatalogApp) {
+    if (!client) return;
+    setError(undefined);
+    if (profiles?.some((profile) => profile.apps.includes(app.id)))
+      return setError(text.inUse);
+    document
+      .querySelector<HTMLElement>(
+        '.v-launcher-applications input[type="search"]',
+      )
+      ?.focus();
+    removals.remove(app.id, undoText.app(app.name), async () => {
+      try {
+        const fresh = await client.request({ method: "launcher.catalog" });
+        if (fresh.method !== "launcher.catalog") throw new Error("catalog");
+        const result = await client.request({
+          method: "launcher.app.remove",
+          id: app.id,
+          baseRevision: fresh.value.revision,
+        });
+        if (result.method !== "launcher.app.remove") throw new Error("remove");
+        cache.setQueryData(launcherKey, result.value);
+        const next = await client.request({ method: "launcher.catalog" });
+        if (next.method === "launcher.catalog") setCatalog(next.value);
+      } catch {
+        toast.add({ title: text.failed, type: "err" });
+      }
+    });
+  }
   if (!catalog)
     return error ? (
       <Callout
@@ -374,7 +403,10 @@ export function Applications({
         </ApplicationEditorDrawer>
       ) : null}
       <ApplicationCatalog
-        value={catalog}
+        value={{
+          ...catalog,
+          apps: catalog.apps.filter((app) => !removals.hidden.has(app.id)),
+        }}
         profiles={profiles}
         query={query}
         onQuery={setQuery}
@@ -391,7 +423,7 @@ export function Applications({
             baseRevision: catalog.revision,
           })
         }
-        onRemove={setRemoval}
+        onRemove={remove}
         onRetry={again}
         onDiscard={discard}
       />
@@ -403,19 +435,6 @@ export function Applications({
           const confirmed = argumentReset;
           setArgumentReset(undefined);
           if (confirmed) save(confirmed.revision, true, confirmed.source);
-        }}
-      />
-      <ApplicationRemoval
-        app={removal}
-        pending={pending}
-        onCancel={() => setRemoval(null)}
-        onConfirm={() => {
-          if (removal)
-            void mutate({
-              method: "launcher.app.remove",
-              id: removal.id,
-              baseRevision: catalog.revision,
-            });
         }}
       />
     </>

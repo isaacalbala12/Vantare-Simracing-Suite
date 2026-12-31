@@ -13,6 +13,7 @@ import { reportText as text } from "../src/renderer/i18n/testing-report";
 import { testingTriageText } from "../src/renderer/i18n/testing-triage";
 import { testingText } from "../src/renderer/screens/testing/es";
 import { pruebasText as ui } from "../src/renderer/screens/testing/pruebas.es";
+import { undoMs } from "../src/renderer/ui/undo";
 import {
   box,
   button,
@@ -230,6 +231,19 @@ it("keeps actions blocked while the initial host draft is pending", async () => 
   );
   await waitFor(() => expect(box(ui.field).readOnly).toBe(false));
 });
+// Quitar la captura la esconde al momento; se borra al pasar «Deshacer».
+async function removeShotForReal(meanwhile: () => void) {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    fireEvent.click(button(ui.removeShot(1)));
+    expect(screen.queryByRole("img", { name: ui.oldShot(1) })).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(undoMs - 500));
+    meanwhile();
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+  } finally {
+    vi.useRealTimers();
+  }
+}
 it("keeps a legacy image on failure, then removes it once with the current local fields", async () => {
   const original = Client.prototype.request;
   const fields = {
@@ -287,7 +301,7 @@ it("keeps a legacy image on failure, then removes it once with the current local
     screen.getByRole("img", { name: ui.oldShot(1) }).getAttribute("src"),
   ).toBe("data:image/jpeg;base64,/9j/");
   button(ui.removeShot(1)).focus();
-  fireEvent.click(button(ui.removeShot(1)));
+  await removeShotForReal(() => expect(attempts).toBe(0));
   expect(await screen.findByText(testingText.failed)).toBeTruthy();
   expect(screen.getByRole("img", { name: ui.oldShot(1) })).toBeTruthy();
   const remove = button(testingText.retry);
@@ -418,11 +432,11 @@ it("keeps draft images separate from an original pending preview and revokes it 
   expect(await screen.findByText(text.retryOriginal)).toBeTruthy();
   expect(screen.getByRole("img", { name: ui.oldShot(1) })).toBeTruthy();
   fireEvent.click(screen.getByRole("checkbox", { name: consentLabel }));
-  fireEvent.click(button(ui.removeShot(1)));
+  await removeShotForReal(() => expect(completeRemoval).toBeUndefined());
   await waitFor(() => expect(completeRemoval).toBeTypeOf("function"));
 
   expect(screen.queryByRole("checkbox", { name: consentLabel })).toBeNull();
-  expect(screen.getByRole("img", { name: ui.oldShot(1) })).toBeTruthy();
+  expect(screen.queryByRole("img", { name: ui.oldShot(1) })).toBeNull();
   expect(screen.queryByRole("button", { name: text.send })).toBeNull();
   expect(
     calls.mock.calls.some(([request]) => request.method === "report.send"),

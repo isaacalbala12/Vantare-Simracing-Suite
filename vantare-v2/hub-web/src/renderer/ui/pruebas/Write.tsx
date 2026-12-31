@@ -4,8 +4,10 @@ import {
   reportModules,
 } from "../../../contract/generated/contract";
 import { isReportFields } from "../../../contract/testing-validation";
+import { useHost } from "../../app/Host";
 import { draftConflictText, reportText } from "../../i18n/testing-report";
 import { testingTriageText } from "../../i18n/testing-triage";
+import { undoText } from "../../i18n/undo.es";
 import { testingText } from "../../screens/testing/es";
 import { LocalDiagnostic } from "../../screens/testing/LocalDiagnostic";
 import { pruebasText as text } from "../../screens/testing/pruebas.es";
@@ -22,6 +24,7 @@ import { Button } from "../Button";
 import { Callout } from "../Data";
 import { DiscardReportDialog } from "../DiscardReportDialog";
 import { Checkbox, Segmented, Select, Switch, Textarea } from "../Forms";
+import { useDelayedRemoval } from "../undo";
 
 /** El registro sin los dos campos del texto, que se enseña aparte. */
 function logOnly(payload: string) {
@@ -148,12 +151,18 @@ export function Write() {
     if (panel) review.current?.focus();
   }, [panel, preview]);
   // Al quitar una captura desaparece su botón: el foco vuelve al texto.
-  const shots = useRef(state.screenshots.length);
+  // La captura quitada se borra de verdad al pasar el plazo de «Deshacer».
+  const { client } = useHost();
+  const removals = useDelayedRemoval(client ?? document);
+  const visibleShots = state.screenshots.filter(
+    (shot) => !removals.hidden.has(shot.id),
+  );
+  const shots = useRef(visibleShots.length);
   useEffect(() => {
-    if (state.screenshots.length < shots.current)
+    if (visibleShots.length < shots.current)
       form.current?.querySelector("textarea")?.focus();
-    shots.current = state.screenshots.length;
-  }, [state.screenshots.length]);
+    shots.current = visibleShots.length;
+  }, [visibleShots.length]);
   // El consentimiento no sobrevive a salir de la pantalla.
   const consent = useRef(state.setConsent);
   consent.current = state.setConsent;
@@ -337,9 +346,9 @@ export function Write() {
           <p className="h-pruebas-problem">{reportText.kindLimit}</p>
         )}
         <OldNotes />
-        {state.screenshots.length > 0 && (
+        {visibleShots.length > 0 && (
           <div className="h-pruebas-shots">
-            {state.screenshots.map((shot, index) => (
+            {visibleShots.map((shot, index) => (
               <figure key={shot.id}>
                 <img
                   src={`data:image/jpeg;base64,${shot.jpeg}`}
@@ -350,7 +359,10 @@ export function Write() {
                   disabled={reading || blocked}
                   onClick={() => {
                     setPanel(false);
-                    run(() => state.removeScreenshot(shot.id));
+                    state.setConsent(false);
+                    removals.remove(shot.id, undoText.shot, () =>
+                      state.removeScreenshot(shot.id),
+                    );
                   }}
                 >
                   {text.removeShot(index + 1)}

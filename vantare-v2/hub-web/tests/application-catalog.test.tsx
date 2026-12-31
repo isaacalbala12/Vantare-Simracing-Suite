@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+
 import { CSPProvider } from "@base-ui/react/csp-provider";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -24,6 +25,7 @@ import type { CatalogView } from "../src/contract/generated/contract";
 import { HostProvider } from "../src/renderer/app/Host";
 import { Client, HostFailure } from "../src/renderer/bridge/client";
 import { appText as text } from "../src/renderer/i18n/launcher-apps";
+import { undoText } from "../src/renderer/i18n/undo.es";
 import { Applications } from "../src/renderer/screens/launcher/Applications";
 import { ProfileEditorProvider } from "../src/renderer/screens/launcher/editor-state";
 import {
@@ -31,6 +33,7 @@ import {
   ToastViewport,
   TooltipProvider,
 } from "../src/renderer/ui/Layers";
+import { undoMs } from "../src/renderer/ui/undo";
 
 import { WindowDialogProvider } from "../src/renderer/ui/WindowDialog";
 
@@ -350,29 +353,43 @@ describe("application catalog", () => {
     await screen.findByRole("button", { name: /^Editar Último cambio QA/ });
     expect(screen.queryByRole("dialog", { name: text.editor })).toBeNull();
   });
-  it("asks before removing a custom app and leaves official apps without a delete action", async () => {
+  it("removes a custom app at once, offers Undo and leaves official apps without a delete action", async () => {
     mount();
+    const requests = vi.spyOn(Client.prototype, "request");
     await screen.findByRole("button", { name: /^Editar Vantare Overlay/ });
     expect(
       screen.queryByRole("button", { name: "Eliminar Le Mans Ultimate" }),
     ).toBeNull();
+    const row = () =>
+      screen.queryByRole("button", { name: /^Editar Vantare Overlay/ });
+    const sent = () =>
+      requests.mock.calls.filter(([r]) => r.method === "launcher.app.remove");
     fireEvent.click(
       screen.getByRole("button", { name: "Eliminar Vantare Overlay" }),
     );
-    const drawer = await screen.findByRole("dialog");
-    expect(
-      within(drawer).getByText(text.removeMessage("Vantare Overlay")),
-    ).toBeTruthy();
-    fireEvent.click(within(drawer).getByRole("button", { name: text.cancel }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(
-      screen.getByRole("button", { name: /^Editar Vantare Overlay/ }),
-    ).toBeTruthy();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Eliminar Vantare Overlay" }),
-    );
-    const confirm = await screen.findByRole("dialog");
-    fireEvent.click(within(confirm).getByRole("button", { name: text.remove }));
+    expect(row()).toBeNull();
+    fireEvent.click(await screen.findByText(undoText.undo));
+    expect(row()).toBeTruthy();
+    expect(sent()).toHaveLength(0);
+  });
+  it("removes the app for real only when the Undo time is over", async () => {
+    mount();
+    const requests = vi.spyOn(Client.prototype, "request");
+    const remove = await screen.findByRole("button", {
+      name: "Eliminar Vantare Overlay",
+    });
+    const sent = () =>
+      requests.mock.calls.filter(([r]) => r.method === "launcher.app.remove");
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      fireEvent.click(remove);
+      await act(() => vi.advanceTimersByTimeAsync(undoMs - 500));
+      expect(sent()).toHaveLength(0);
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+    } finally {
+      vi.useRealTimers();
+    }
+    await waitFor(() => expect(sent()).toHaveLength(1));
     await waitFor(() =>
       expect(
         screen.queryByRole("button", { name: /^Editar Vantare Overlay/ }),

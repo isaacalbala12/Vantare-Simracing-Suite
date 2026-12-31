@@ -31,6 +31,9 @@ const (
 	// limitador: con un coche que entra y sale, repetir al instante sería cortarla
 	// otra vez.
 	calm = time.Second
+	// spotterGrace: recién empezado no se ha entendido nada (40 ms son canal
+	// abierto) y un coche al lado sí se corta por otro. Después se deja acabar.
+	spotterGrace = 200 * time.Millisecond
 )
 
 // DefaultSettings son los ajustes sin documento: apagado.
@@ -82,6 +85,8 @@ type Radio struct {
 	besideAt        time.Duration // la última vez que hubo alguien al lado
 	beside          bool          // y si lo ha habido
 	marks           marks
+	race            raceWatch
+	heard           heard       // lo último oído de los lados
 	trace           func(Trace) // solo para carreras simuladas; nil = nadie mira
 	sounding        Message     // el que suena, mientras activeDelivery != 0
 }
@@ -237,6 +242,18 @@ func (r *Radio) requeue(now time.Duration) {
 // seguridad sale siempre.
 func (r *Radio) allows(m *Message, now time.Duration) bool {
 	class := intents[m.Intent].class
+	// Si un aviso de lado está esperando la foto, nada se le cuela (ni seguridad,
+	// ni gasolina, ni boxes): lo cortaría a los 50 ms. La espera dura lo que se
+	// aguante el hueco, spotterClear, más las fotos que falten: se han medido
+	// 715 ms. Luego, o vuelve el coche o ese aviso se cae.
+	if !m.Intent.spotter() && r.families.seenAt < r.latestAt && r.queue.waitingSide() {
+		return false
+	}
+	// Un coche que acaba de desaparecer cuenta como presente medio segundo, para
+	// no rearmar el aviso; pero empezar a decirlo entonces sería decir algo falso.
+	if m.Intent.spotter() && r.families.seenAt < r.latestAt {
+		return false
+	}
 	if class == classSafety {
 		return !m.onceClear || r.families.side == IntentNone && (!r.beside || now-r.besideAt >= calm)
 	}
@@ -303,11 +320,22 @@ func (r *Radio) shortest(m *Message) {
 func (r *Radio) current(m Message, snapshot *domain.Snapshot, sounding bool) bool {
 	switch {
 	case m.Intent.spotter():
-		return m.same(snapshot) && r.families.side == m.Intent
+		return m.same(snapshot) && (r.families.side == m.Intent || sounding && r.finishing(m))
 	case m.Intent.fuel() && !sounding:
 		return m.same(snapshot) && r.families.fuelNow == m.Intent
 	}
 	return m.isCurrent(snapshot)
+}
+
+// finishing dice si el aviso de coche al lado que suena se acaba aunque el lado
+// haya cambiado: sigue habiendo alguien, ya se le estaba entendiendo y lo nuevo
+// sale justo detrás.
+func (r *Radio) finishing(m Message) bool {
+	return r.families.side != IntentNone && r.hearing(m.Intent) && r.latestAt-r.soundingAt >= spotterGrace
+}
+
+func (r *Radio) hearing(intent Intent) bool {
+	return r.activeDelivery != 0 && r.sounding.Intent == intent
 }
 
 // Configure aplica ajustes nuevos retirando antes la cola y la voz anteriores.
@@ -341,6 +369,7 @@ func (r *Radio) Clear() error {
 	r.families.reset()
 	r.straight.cut()
 	r.momentFloor, r.fighting, r.onBrake = classCompany, false, false
+	r.heard = heard{}
 	r.presentation = nil
 	r.connection, r.telemetryPlayer = ipc.EngineerConnectionDisconnected, false
 	r.spotter = ipc.SpotterDisabled
@@ -363,6 +392,12 @@ func (r *Radio) finishAudio(outcome ipc.AudioOutcome) {
 func (r *Radio) cancelAudio(why TraceReason) error {
 	if err := r.voice.stop(); err != nil {
 		return err
+	}
+	// Cortado, por tarde que sea, no cuenta como oído ni como dicho: repetir es
+	// aceptable, callar un coche no.
+	if r.activeDelivery != 0 && r.sounding.Intent.spotter() {
+		r.heard.forget()
+		r.families.spotter = IntentNone
 	}
 	if r.activeDelivery != 0 {
 		r.traceActive(TraceCut, why)
@@ -474,6 +509,7 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 			r.straight.cut()
 		}
 		r.straight.observe(snapshot, now)
+		r.race.see(snapshot, now)
 		if on := braking(snapshot); on != r.onBrake {
 			r.onBrake, r.brakeSince = on, now
 		}
@@ -489,11 +525,15 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 		applied = &late
 	}
 	messages, reset := r.families.evaluate(snapshot, applied, r.locale, now)
+	r.heard.see(r.families.raw, now)
 	if r.families.side != IntentNone {
 		r.besideAt, r.beside = now, true
 	}
 	if reset {
 		r.queue.clear()
+		// Solo lo oído: los tiempos de cada lado siguen, o el primer parpadeo
+		// contaría como medio segundo libre.
+		r.heard.forget()
 	}
 	if reset || r.presentation != nil && !r.current(*r.presentation, snapshot, true) {
 		why := TraceOutdated
@@ -535,6 +575,17 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 			message.Intent != PitEntry && message.Intent != PitExit && r.queue.has(message.Intent, message.subject) {
 			continue
 		}
+		// Lo que se está diciendo no se encola otra vez, y no se da por dicho: si
+		// se corta, vuelve. Lo oído entero que sigue siendo verdad no se repite.
+		if message.Intent.spotter() {
+			if r.hearing(message.Intent) {
+				continue
+			}
+			if r.heard.still(message.Intent) {
+				r.families.started(&message)
+				continue
+			}
+		}
 		if !r.queue.submit(message) {
 			if _, err := io.WriteString(output, `{"version":"vantare.radio.status.v1","radio":"saturated"}`+"\n"); err != nil {
 				return err
@@ -574,6 +625,9 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 	}
 	if finished {
 		r.traceActive(TraceEnded, "")
+		if r.activeDelivery != 0 && r.sounding.Intent.spotter() {
+			r.heard.say(r.sounding.Intent, r.soundingAt)
+		}
 		r.finishAudio(ipc.AudioOutcomeFinished)
 		r.queue.finish()
 	}
@@ -645,10 +699,19 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 			r.decks.spend(message.Intent, message.Variant)
 		}
 		r.families.started(&message) // Confirmación visual, no acústica.
+		// Sin voz, salir escrito es todo lo que se va a oír.
+		if message.Intent.spotter() && audio != ipc.AudioOutcomeStarted {
+			r.heard.say(message.Intent, now)
+		}
 		r.record(&message, audio)
 		r.presentation = &message
 		r.traceMessage(TraceStarted, message, "")
 		if audio == ipc.AudioOutcomeStarted {
+			// Lo que empieza a sonar de un lado deja viejo lo que se sabía: hasta
+			// que acabe entero no hay nada oído.
+			if message.Intent.spotter() {
+				r.heard.forget()
+			}
 			r.sounding, r.soundingAt, r.soundingFor = message, now, message.length
 			if intents[message.Intent].class == classSafety && !message.Intent.spotter() {
 				// Solo el que suena: para saber si un coche al lado lo pisa antes de entenderse.

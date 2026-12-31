@@ -51,6 +51,8 @@ const (
 	ThreeWide
 	EngageLimiter
 	DisengageLimiter
+	// RadioCheck es la prueba de voz que pide el Hub: no es un aviso de carrera.
+	RadioCheck
 )
 
 type subject struct {
@@ -162,6 +164,10 @@ func (q *Queue) has(intent Intent, about subject) bool {
 	return false
 }
 
+func (q *Queue) waitingSide() bool {
+	return slices.ContainsFunc(q.pending, func(m Message) bool { return m.Intent.spotter() })
+}
+
 func (q *Queue) submit(message Message) bool {
 	for i := range q.pending {
 		if p := &q.pending[i]; p.Intent == message.Intent && p.subject == message.subject {
@@ -258,6 +264,8 @@ type families struct {
 	// side es la ocupación que se da por cierta y seenAt cuándo se vio entera.
 	side   Intent
 	seenAt time.Duration
+	// raw es lo que dice la foto, sin aguantar huecos.
+	raw Intent
 	// Reutilizados en cada foto: un aviso retenido no reserva memoria.
 	found []Intent
 	out   []Message
@@ -358,10 +366,11 @@ const spotterClear = 500 * time.Millisecond
 // mirar (boxes, parado, sin señal), nada.
 func (f *families) sideState(snapshot *domain.Snapshot, now time.Duration) Intent {
 	if spotterAvailability(snapshot) != ipc.SpotterReady {
-		f.side = IntentNone
+		f.side, f.raw = IntentNone, IntentNone
 		return IntentNone
 	}
 	seen := evaluateSpotter(snapshot, f.side)
+	f.raw = seen
 	lost := seen != f.side && (seen == IntentNone || f.side == ThreeWide)
 	if !lost {
 		f.side, f.seenAt = seen, now

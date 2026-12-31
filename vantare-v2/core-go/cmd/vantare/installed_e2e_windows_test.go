@@ -55,7 +55,7 @@ func shippedVoice(t *testing.T, version string) map[string][]byte {
 }
 
 // voiceInstalled exige en la generación activa la voz de su paquete, sin restos,
-// y que el anfitrión instalado la dé por completa sin voz del usuario.
+// y que el Ingeniero instalado la dé por completa sin voz del usuario.
 func (i *installed) voiceInstalled(version string) {
 	t := i.t
 	t.Helper()
@@ -77,8 +77,42 @@ func (i *installed) voiceInstalled(version string) {
 	if err != nil || found != len(want) {
 		t.Fatalf("%s: %d archivos de voz instalados de %d: %v", version, found, len(want), err)
 	}
-	if answer := string(i.answers()["engineer.get"]); !strings.Contains(answer, `"missingVoices":["en","it","pt-BR"]`) {
-		t.Errorf("%s: el Hub instalado no encuentra la voz: %s", version, answer)
+	i.engineerFindsVoice(version)
+}
+
+// engineerFindsVoice arranca el Ingeniero instalado, sin núcleo y con datos de
+// usuario vacíos, y lee qué voz publica. Sin licencia no habla, pero lo dice igual.
+func (i *installed) engineerFindsVoice(version string) {
+	t := i.t
+	t.Helper()
+	data := t.TempDir()
+	cmd := i.command(filepath.Join(i.bin, "vantare-engineer.exe"), "--pipe", "--cursor", filepath.Join(data, "cursor"),
+		"--settings", filepath.Join(data, "engineer.json"), "--pipe-name", `\\.\pipe\vantare-voz-`+filepath.Base(i.base))
+	cmd.Env = append(slices.Clone(cmd.Env), "VANTARE_NATIVE_DATA_ROOT="+data)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var status []byte
+	for deadline := time.Now().Add(20 * time.Second); !bytes.Contains(status, []byte(`"es": true`)) && time.Now().Before(deadline); {
+		time.Sleep(100 * time.Millisecond)
+		status, _ = os.ReadFile(filepath.Join(data, "engineer-status.json"))
+	}
+	_ = stdin.Close() // así lo para su supervisor
+	stopped := make(chan error, 1)
+	go func() { stopped <- cmd.Wait() }()
+	select {
+	case <-stopped:
+	case <-time.After(20 * time.Second):
+		_ = cmd.Process.Kill()
+		<-stopped
+		t.Errorf("%s: el Ingeniero instalado no paró", version)
+	}
+	if !bytes.Contains(status, []byte(`"es": true`)) {
+		t.Errorf("%s: el Ingeniero instalado no encuentra la voz: %s", version, status)
 	}
 }
 
@@ -350,14 +384,13 @@ func (i *installed) close(p *process) {
 
 func TestTheUserInstallsOpensUpdatesAndGoesBack(t *testing.T) {
 	i := newInstalled(t)
-	hub := []step{corpusRequest(t, "core.get"), corpusRequest(t, "engineer.get")}
+	hub := []step{corpusRequest(t, "core.get")}
 
 	// Instalar y abrir: el Hub contesta y cerrar lo cierra todo.
 	i.runSetup("1.2.3")
 	i.plan(hub)
-	p := i.open()
 	i.voiceInstalled("1.2.3")
-	i.close(p)
+	i.close(i.open())
 	mine := []byte("lo que hizo el usuario")
 	i.file(filepath.Join(i.hubDir, "mio.bin"), mine)
 	kept := func(when string) {
@@ -372,8 +405,8 @@ func TestTheUserInstallsOpensUpdatesAndGoesBack(t *testing.T) {
 	i.update("1.2.4", false)
 	kept("actualizada")
 	i.launcherIs("1.2.3")
-	p = i.open()
 	i.voiceInstalled("1.2.4")
+	p := i.open()
 	for deadline := time.Now().Add(time.Minute); ; time.Sleep(200 * time.Millisecond) {
 		if doc := i.ledger(); doc.Generations[doc.Active].Status == "confirmed" {
 			break

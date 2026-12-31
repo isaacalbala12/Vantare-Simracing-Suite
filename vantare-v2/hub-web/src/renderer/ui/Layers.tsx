@@ -9,11 +9,11 @@ import {
   useId,
 } from "react";
 import { Icon } from "../assets/icons/Icon";
+import type { UndoHold } from "./undo";
 import {
   WindowAlertDialog as BaseAlertDialog,
   WindowDialog as BaseDialog,
 } from "./WindowDialog";
-import type { UndoHold } from "./undo";
 export function Tooltip({
   id,
   label,
@@ -228,8 +228,7 @@ export function ToastViewport({
           onPointerEnter={() => held(toast.data)?.hold("pointer", true)}
           onPointerLeave={() => held(toast.data)?.hold("pointer", false)}
           onFocus={(event) => {
-            if (byKeyboard(event.target))
-              held(toast.data)?.hold("focus", true);
+            if (byKeyboard(event.target)) held(toast.data)?.hold("focus", true);
           }}
           onBlur={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget))

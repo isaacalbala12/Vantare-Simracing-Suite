@@ -360,8 +360,8 @@ export class Client {
         }
       const work = reason === "live" ? this.closeWork() : undefined;
       if (!work) this.finishClose(true, sequence, reason);
+      // Salir a pista no espera: lo que no quepa en el plazo se queda.
       else
-        // Salir a pista no espera: lo que no quepa en el plazo se queda.
         void Promise.race([
           work,
           new Promise((done) => setTimeout(done, liveWorkMs)),

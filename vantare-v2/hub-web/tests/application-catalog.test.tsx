@@ -133,8 +133,7 @@ describe("el plazo de «Deshacer»", () => {
     act(() => client.closeWindow());
     const answer = () =>
       sends.mock.calls.findIndex(
-        ([message]) =>
-          (message as { kind: string }).kind === "closeAnswer",
+        ([message]) => (message as { kind: string }).kind === "closeAnswer",
       );
     await waitFor(() => expect(answer()).toBeGreaterThan(-1));
     expect(sends.mock.calls[answer()]?.[0]).toMatchObject({ allow: true });

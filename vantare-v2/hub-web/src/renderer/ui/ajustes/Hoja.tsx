@@ -14,10 +14,9 @@ export function Hoja({ children }: { children: ReactNode }) {
 export function EstadoAjustes({
   state,
 }: {
-  state: Pick<
-    Ajustes,
-    "view" | "error" | "pending" | "retry" | "discard"
-  > & { failed?: Ajustes["failed"] };
+  state: Pick<Ajustes, "view" | "error" | "pending" | "retry" | "discard"> & {
+    failed?: Ajustes["failed"];
+  };
 }) {
   if (state.view?.protected)
     return (

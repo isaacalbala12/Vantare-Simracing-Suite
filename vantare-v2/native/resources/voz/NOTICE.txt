@@ -1,0 +1,4 @@
+Built with Fish Audio
+
+Los audios de esta voz se generaron con el modelo Fish Audio Drama 3. Este
+paquete no incluye el modelo ni su software.

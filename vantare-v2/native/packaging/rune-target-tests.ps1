@@ -36,6 +36,7 @@ function Invoke-RuneCargoHome($Directory,[scriptblock]$Action){& $Action}
 function Assert-RuneLock {'hash'}
 function Assert-RuneNoSubmodules {}
 function Assert-PublicBins {}
+function Copy-PayloadVoice {}
 function Get-NativeDumpbin {'dumpbin'}
 function Assert-NativeStaticCrt {}
 function Get-PublicArtifact($Name){$Name}

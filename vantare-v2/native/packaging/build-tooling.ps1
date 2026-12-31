@@ -212,6 +212,25 @@ function Assert-RuneLock([string]$Path,[string]$ExpectedHash) {
     $hash
 }
 
+# La voz del Ingeniero viaja junto al programa (bin/voz): el aviso de licencia
+# suelto y un zip por idioma, que arma Go (cmd/vantare-voz) con bytes fijos. La
+# carpeta de clips es la única lista.
+$script:BuildVoiceSource=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../resources/voz'))
+function Get-VoiceMembers([string]$Source=$script:BuildVoiceSource) {
+    $source=Assert-BuildPath $Source
+    'NOTICE.txt'
+    Get-ChildItem -LiteralPath $source -Directory -Force|ForEach-Object {"$($_.Name).zip"}
+}
+function Copy-PayloadVoice([string]$Payload,[string]$Source=$script:BuildVoiceSource) {
+    $source=Assert-BuildPath $Source
+    $destination=Assert-BuildPath (Join-Path $Payload 'bin/voz')
+    Push-Location (Join-Path $PSScriptRoot '../../core-go')
+    try{
+        & go run ./cmd/vantare-voz $source $destination | Out-Host
+        if($LASTEXITCODE){throw 'No se pudo empaquetar la voz'}
+    }finally{Pop-Location}
+}
+
 function Assert-PublicInventory([string]$Payload,[object]$Inventory,$HubFiles=@()) {
     $null=Assert-PublicExternalBins $Inventory
     $listed=@($Inventory.executables)
@@ -224,6 +243,7 @@ function Assert-PublicInventory([string]$Payload,[object]$Inventory,$HubFiles=@(
     $expected=@('README.md','licenses/OFL-Inter.txt','licenses/OFL-Rajdhani.txt','licenses/OFL-SpaceMono.txt','dependencies.json','licenses/hub-web-notices.txt')
     $expected+=@($listed|ForEach-Object {"bin/$_";"bin/$_.sha256"})
     $expected+=@($Inventory.resources|ForEach-Object {"bin/fixtures/$_"})
+    $expected+=@(Get-VoiceMembers|ForEach-Object {"bin/voz/$_"})
     if(@($HubFiles).Count){
         Assert-SealedFiles (Join-Path $Payload 'hub-ui') $HubFiles
         $expected+=@($HubFiles|ForEach-Object {'hub-ui/'+$_.path})

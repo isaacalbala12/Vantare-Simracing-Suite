@@ -21,3 +21,6 @@ native/engineer/testdata/go-reference/*.txt -text
 
 # Archived scripts are inert and keep source bytes.
 native/retirement/legacy-evidence/**/*.txt -text
+
+# Voz del Ingeniero.
+*.wav binary

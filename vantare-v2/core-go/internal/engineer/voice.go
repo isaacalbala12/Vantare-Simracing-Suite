@@ -4,12 +4,12 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -36,9 +36,14 @@ func errorKind(err error) string {
 	return "Other"
 }
 
-var errBadWav = clipError{"InvalidData", "clip requiere WAV PCM16 canónico, 16–48 kHz, mono/estéreo, máximo 8 s"}
+var (
+	errBadWav    = clipError{"InvalidData", "clip requiere WAV PCM16 canónico, 16–48 kHz, mono/estéreo, máximo 8 s"}
+	errIrregular = clipError{"InvalidInput", "clip fuera de carpeta o irregular"}
+	errClipSize  = clipError{"InvalidData", "clip vacío o mayor que 4 MiB"}
+)
 
-// DefaultCacheRoot es la carpeta de la voz del producto; "" si no hay dónde.
+// DefaultCacheRoot es la carpeta de la voz del usuario; "" si no hay dónde.
+// Cuando falta o está incompleta suena la instalada (Packs).
 func DefaultCacheRoot() string {
 	root, ok := os.LookupEnv("VANTARE_NATIVE_DATA_ROOT")
 	if !ok {
@@ -50,6 +55,16 @@ func DefaultCacheRoot() string {
 	return filepath.Join(root, "Vantare", "Ingeniero", "voz")
 }
 
+// installedVoiceRoot es la voz que instala el paquete, junto al ejecutable: la
+// radio y el anfitrión del Hub viven en la misma carpeta bin.
+var installedVoiceRoot = func() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(exe), "voz")
+}
+
 // clipName es el clip de una variante, relativo a la carpeta: es/<aviso>-<n>.wav.
 // Solo el español tiene voz grabada.
 func clipName(locale Locale, intent Intent, variant uint8) (string, bool) {
@@ -59,50 +74,72 @@ func clipName(locale Locale, intent Intent, variant uint8) (string, bool) {
 	return filepath.Join(locale.Code(), intent.Key()+"-"+strconv.Itoa(int(variant))+".wav"), true
 }
 
-// resolveClip no admite clips que salgan de la carpeta ni medios irregulares.
-// Devuelve además sus bytes, ya validados: son los que suenan.
+// resolveClip devuelve los bytes de un clip ya validados: son los que suenan.
 func resolveClip(root string, locale Locale, intent Intent, variant uint8) ([]byte, time.Duration, error) {
 	name, ok := clipName(locale, intent, variant)
 	if !ok {
 		return nil, 0, clipError{"NotFound", "sin voz para ese aviso"}
 	}
-	dir, err := os.OpenRoot(root)
+	clip, err := openClip(root, locale, name)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer dir.Close()
-	info, err := dir.Stat(name)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return nil, 0, clipError{"NotFound", "clip ausente: " + name}
-	case err != nil && strings.Contains(err.Error(), "escapes"):
-		return nil, 0, clipError{"InvalidInput", "clip fuera de carpeta o irregular"}
-	case err != nil:
-		return nil, 0, err
-	case !info.Mode().IsRegular():
-		return nil, 0, clipError{"InvalidInput", "clip fuera de carpeta o irregular"}
-	case info.Size() == 0 || info.Size() > maxClipBytes:
-		return nil, 0, clipError{"InvalidData", "clip vacío o mayor que 4 MiB"}
-	}
-	file, err := dir.Open(name)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxClipBytes+1))
+	defer clip.close()
+	data, err := io.ReadAll(io.LimitReader(clip, maxClipBytes+1))
 	if err != nil {
 		return nil, 0, err
 	}
 	if len(data) > maxClipBytes {
 		return nil, 0, errBadWav
 	}
+	if clip.crc != nil && crc32.ChecksumIEEE(data) != *clip.crc {
+		return nil, 0, errPack
+	}
 	duration, err := pcmDuration(data)
 	return data, duration, err
 }
 
+// clipLength valida y mide un clip leyendo solo su cabecera: la radio no carga
+// el sonido hasta que va a sonar.
+func clipLength(root string, locale Locale, intent Intent, variant uint8) (time.Duration, error) {
+	name, ok := clipName(locale, intent, variant)
+	if !ok {
+		return 0, clipError{"NotFound", "sin voz para ese aviso"}
+	}
+	clip, err := openClip(root, locale, name)
+	if err != nil {
+		return 0, err
+	}
+	return measure(clip)
+}
+
+// measure lee la cabecera de un clip abierto y lo cierra. Un archivo corto es un
+// WAV malo; un fallo de lectura se devuelve tal cual.
+func measure(clip voiceClip) (time.Duration, error) {
+	defer clip.close()
+	header := make([]byte, wavHeader)
+	switch _, err := io.ReadFull(clip, header); {
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return 0, errBadWav
+	case err != nil:
+		return 0, err
+	}
+	return wavDuration(header, clip.size)
+}
+
+const wavHeader = 44
+
 // pcmDuration exige RIFF/WAVE PCM de 16 bits con cabecera canónica de 44 bytes.
 func pcmDuration(b []byte) (time.Duration, error) {
-	if len(b) < 44 || string(b[:4]) != "RIFF" || string(b[8:16]) != "WAVEfmt " || string(b[36:40]) != "data" {
+	if len(b) < wavHeader {
+		return 0, errBadWav
+	}
+	return wavDuration(b[:wavHeader], int64(len(b)))
+}
+
+// wavDuration es pcmDuration con la cabecera y el tamaño total por separado.
+func wavDuration(b []byte, total int64) (time.Duration, error) {
+	if string(b[:4]) != "RIFF" || string(b[8:16]) != "WAVEfmt " || string(b[36:40]) != "data" {
 		return 0, errBadWav
 	}
 	u16, u32 := binary.LittleEndian.Uint16, binary.LittleEndian.Uint32
@@ -114,7 +151,7 @@ func pcmDuration(b []byte) (time.Duration, error) {
 	block := uint32(channels) * 2
 	if u32(b[16:]) != 16 || u16(b[20:]) != 1 || channels < 1 || channels > 2 || rate < 16000 || rate > 48000 ||
 		uint32(u16(b[32:])) != block || u32(b[28:]) != rate*block || size == 0 ||
-		size%block != 0 || uint64(size)+44 != uint64(len(b)) || uint64(u32(b[4:]))+8 != uint64(len(b)) {
+		size%block != 0 || uint64(size)+wavHeader != uint64(total) || uint64(u32(b[4:]))+8 != uint64(total) {
 		return 0, errBadWav
 	}
 	duration := time.Duration(float64(size) / float64(rate*block) * float64(time.Second))
@@ -151,21 +188,36 @@ type speaker interface {
 // cachedVoice reproduce clips ya grabados con WinMM: quien la use debe fijar la
 // goroutine con runtime.LockOSThread.
 type cachedVoice struct {
-	root    string
+	root    string // carpeta pedida; "" desactiva la voz
+	packs   Packs
+	scanAt  time.Time
 	playing bool
 	until   time.Duration
 	stopper func() error
 }
 
 func newVoice(root string) (*cachedVoice, error) {
-	if info, err := os.Stat(root); root != "" && err == nil && !info.IsDir() {
+	packs := NewPacks(root)
+	if info, err := os.Stat(root); root != "" && err == nil && !info.IsDir() && !isDir(packs.installed) {
 		return nil, errors.New("clips necesita carpeta local")
 	}
-	return &cachedVoice{root: root}, nil
+	return &cachedVoice{root: root, packs: packs}, nil
+}
+
+// dir es la carpeta de la que suena un idioma; mira cambios una vez por segundo.
+func (v *cachedVoice) dir(locale Locale) string {
+	if v.packs.installed == "" {
+		return v.root
+	}
+	if time.Since(v.scanAt) >= time.Second {
+		v.packs.Scan()
+		v.scanAt = time.Now()
+	}
+	return v.packs.Root(locale)
 }
 
 func (v *cachedVoice) clip(locale Locale, intent Intent, variant uint8) (time.Duration, error) {
-	_, duration, err := resolveClip(v.root, locale, intent, variant)
+	duration, err := clipLength(v.dir(locale), locale, intent, variant)
 	if err != nil {
 		return 0, err
 	}
@@ -178,7 +230,7 @@ func (v *cachedVoice) play(locale Locale, intent Intent, variant, volume, noise 
 		return false, nil
 	}
 	calledAt := time.Now()
-	wav, _, err := resolveClip(v.root, locale, intent, variant)
+	wav, _, err := resolveClip(v.dir(locale), locale, intent, variant)
 	if err != nil {
 		return false, err
 	}

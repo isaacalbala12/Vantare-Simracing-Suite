@@ -26,7 +26,101 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"vantare/core/internal/engineer"
 )
+
+// shippedVoice es la voz que mete en el paquete build-candidate.ps1, armada con
+// el mismo empaquetador. version cambia una grabación por versión.
+func shippedVoice(t *testing.T, version string) map[string][]byte {
+	t.Helper()
+	source, packed := t.TempDir(), t.TempDir()
+	err := os.CopyFS(source, os.DirFS("../../../native/resources/voz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clip := filepath.Join(source, "es", "flags.blue-1.wav")
+	data, err := os.ReadFile(clip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data[len(data)-1] ^= version[len(version)-1]
+	if err := os.WriteFile(clip, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := engineer.PackVoice(source, packed); err != nil {
+		t.Fatal(err)
+	}
+	members := map[string][]byte{}
+	for _, name := range []string{"NOTICE.txt", "es.zip"} {
+		if members["bin/voz/"+name], err = os.ReadFile(filepath.Join(packed, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return members
+}
+
+// voiceInstalled exige en la generación activa la voz de su paquete, sin restos,
+// y que el Ingeniero instalado la dé por completa sin voz del usuario.
+func (i *installed) voiceInstalled(version string) {
+	t := i.t
+	t.Helper()
+	want := shippedVoice(t, version)
+	root := filepath.Join(i.bin, "voz")
+	found := 0
+	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		name, _ := filepath.Rel(i.generation, path)
+		got, err := os.ReadFile(path)
+		if err == nil && !bytes.Equal(got, want[filepath.ToSlash(name)]) {
+			t.Errorf("%s: %s no es el de su paquete", version, name)
+		}
+		found++
+		return err
+	})
+	if err != nil || found != len(want) {
+		t.Fatalf("%s: %d archivos de voz instalados de %d: %v", version, found, len(want), err)
+	}
+	i.engineerFindsVoice(version)
+}
+
+// engineerFindsVoice arranca el Ingeniero instalado, sin núcleo y con datos de
+// usuario vacíos, y lee qué voz publica. Sin licencia no habla, pero lo dice igual.
+func (i *installed) engineerFindsVoice(version string) {
+	t := i.t
+	t.Helper()
+	data := t.TempDir()
+	cmd := i.command(filepath.Join(i.bin, "vantare-engineer.exe"), "--pipe", "--cursor", filepath.Join(data, "cursor"),
+		"--settings", filepath.Join(data, "engineer.json"), "--pipe-name", `\\.\pipe\vantare-voz-`+filepath.Base(i.base))
+	cmd.Env = append(slices.Clone(cmd.Env), "VANTARE_NATIVE_DATA_ROOT="+data)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var status []byte
+	for deadline := time.Now().Add(20 * time.Second); !bytes.Contains(status, []byte(`"es": true`)) && time.Now().Before(deadline); {
+		time.Sleep(100 * time.Millisecond)
+		status, _ = os.ReadFile(filepath.Join(data, "engineer-status.json"))
+	}
+	_ = stdin.Close() // así lo para su supervisor
+	stopped := make(chan error, 1)
+	go func() { stopped <- cmd.Wait() }()
+	select {
+	case <-stopped:
+	case <-time.After(20 * time.Second):
+		_ = cmd.Process.Kill()
+		<-stopped
+		t.Errorf("%s: el Ingeniero instalado no paró", version)
+	}
+	if !bytes.Contains(status, []byte(`"es": true`)) {
+		t.Errorf("%s: el Ingeniero instalado no encuentra la voz: %s", version, status)
+	}
+}
 
 const (
 	rootLauncher = "Vantare.exe"
@@ -149,6 +243,7 @@ func (i *installed) pack(version string, broken bool) (archive, sha string) {
 		members[name] = raw
 		members[name+".sha256"] = fmt.Appendf(nil, "%x  %s\n", sha256.Sum256(raw), filepath.Base(name))
 	}
+	maps.Copy(members, shippedVoice(t, version))
 	if broken {
 		members["hub-ui/resources/"+brokenUI] = []byte("x")
 	}
@@ -300,6 +395,7 @@ func TestTheUserInstallsOpensUpdatesAndGoesBack(t *testing.T) {
 	// Instalar y abrir: el Hub contesta y cerrar lo cierra todo.
 	i.runSetup("1.2.3")
 	i.plan(hub)
+	i.voiceInstalled("1.2.3")
 	i.close(i.open())
 	mine := []byte("lo que hizo el usuario")
 	i.file(filepath.Join(i.hubDir, "mio.bin"), mine)
@@ -315,6 +411,7 @@ func TestTheUserInstallsOpensUpdatesAndGoesBack(t *testing.T) {
 	i.update("1.2.4", false)
 	kept("actualizada")
 	i.launcherIs("1.2.3")
+	i.voiceInstalled("1.2.4")
 	p := i.open()
 	for deadline := time.Now().Add(time.Minute); ; time.Sleep(200 * time.Millisecond) {
 		if doc := i.ledger(); doc.Generations[doc.Active].Status == "confirmed" {

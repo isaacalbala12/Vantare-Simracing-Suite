@@ -475,3 +475,41 @@ it("removes the photo at once and Undo saves it again", async () => {
   await user.click(await screen.findByText(undoText.undo));
   await waitFor(() => expect(saves).toEqual([null, photo]));
 });
+
+it("does not switch buttons off while it checks the account, and keeps the press", async () => {
+  const original = Client.prototype.request;
+  let finish: (() => void) | undefined;
+  const sent: string[] = [];
+  vi.spyOn(Client.prototype, "request").mockImplementation(async function (
+    this: Client,
+    ...args: Parameters<typeof original>
+  ) {
+    sent.push(args[0].method);
+    if (args[0].method === "account.refresh")
+      await new Promise<void>((done) => {
+        finish = done;
+      });
+    return original.apply(this, args);
+  });
+  window.history.replaceState(null, "", "/?escena=cuenta-tester");
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <HostProvider>
+        <CSPProvider disableStyleElements>
+          <TooltipProvider>
+            <ToastProvider>
+              <Content />
+            </ToastProvider>
+          </TooltipProvider>
+        </CSPProvider>
+      </HostProvider>
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(finish).toBeDefined());
+  const password = (await button(text.changePassword)) as HTMLButtonElement;
+  expect(password.disabled).toBe(false);
+  fireEvent.click(password);
+  expect(sent).not.toContain("account.portal");
+  await act(async () => finish?.());
+  await waitFor(() => expect(sent).toContain("account.portal"));
+});

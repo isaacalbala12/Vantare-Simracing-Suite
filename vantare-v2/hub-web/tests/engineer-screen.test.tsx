@@ -382,6 +382,108 @@ it("keeps the laps line in an old session that has them", async () => {
   expect(button(/^Vueltas/).textContent).toContain("1");
 });
 
+it("turns off at once and saves it", async () => {
+  const host = mount("encendido");
+  await ready(text.on);
+  fireEvent.click(button(text.turnOff));
+  await ready(text.offVoice);
+  await waitFor(() => expect(host.saves()).toMatchObject([{ enabled: false }]));
+  expect(maybe(text.test)).toBeNull();
+});
+
+it("is off with one message and one button until someone turns it on", async () => {
+  const host = mount("apagado");
+  // Sin voces en el PC no promete hablar.
+  await ready(text.offWritten);
+  const panel = document.querySelector(".h-eng");
+  expect(panel?.querySelectorAll("button")).toHaveLength(1);
+  expect(panel?.querySelectorAll("p")).toHaveLength(1);
+  expect(host.saves()).toEqual([]);
+  fireEvent.click(button(text.turnOn));
+  // Nunca «No arranca» antes de haberlo intentado.
+  await ready(text.starting);
+  await waitFor(() => expect(host.saves()).toMatchObject([{ enabled: true }]));
+  await ready(text.writtenOnly);
+});
+
+it("says it is starting and can be turned off meanwhile", async () => {
+  mount("arrancando");
+  await ready(text.starting);
+  expect(maybe(text.restart)).toBeNull();
+  expect(maybe(text.test)).toBeNull();
+  expect(button(text.turnOff)).toBeTruthy();
+});
+
+it("tries again when it does not start", async () => {
+  mount("parado");
+  await ready(text.notRunning);
+  fireEvent.click(button(text.restart));
+  await ready(text.starting);
+});
+
+it("without any voice says it only writes and offers nothing that sounds", async () => {
+  mount("soloescrito");
+  await ready(text.writtenOnly);
+  for (const name of [
+    text.test,
+    text.useSpanish,
+    text.hearName(text.families.spotter[0]),
+    new RegExp(`^${text.muteKeyName}`),
+  ])
+    expect(maybe(name)).toBeNull();
+  expect(screen.queryByRole("slider")).toBeNull();
+  expect(button(text.turnOff)).toBeTruthy();
+});
+
+it("says so when the account loses its right", async () => {
+  mount("sinderecho");
+  await ready(text.noAccess);
+  expect(button(text.account)).toBeTruthy();
+  expect(maybe(text.turnOn)).toBeNull();
+});
+
+it("undoes and says so when it cannot be saved", async () => {
+  mount("nosave");
+  await ready(text.on);
+  fireEvent.click(button(text.turnOff));
+  await screen.findByText(text.notSaved);
+  expect(big()).toBe(text.on);
+});
+
+it("says it is not running and offers nothing that needs it", async () => {
+  mount("parado");
+  await ready(text.notRunning);
+  expect(maybe(text.test)).toBeNull();
+  expect(button(text.turnOff)).toBeTruthy();
+});
+
+it("offers Spanish when the chosen voice is not installed", async () => {
+  const host = mount("sinvoz");
+  await ready(text.writtenOnly);
+  fireEvent.click(button(text.useSpanish));
+  await waitFor(() => expect(host.saves()).toMatchObject([{ locale: "es" }]));
+});
+
+it("picks a lone function key, warns about F12 and keeps the old one if taken", async () => {
+  const host = mount("encendido");
+  await ready(text.on);
+  const key = () => button(new RegExp(`^${text.muteKeyName}`));
+  fireEvent.click(key());
+  press("F12");
+  expect(screen.getByRole("alert").textContent).toBe(text.keyF12);
+  press("F9");
+  await screen.findByText(text.keyProfile("F9", "Carrera"));
+  expect(host.saves()).toMatchObject([{ muteKey: "f9" }]);
+  expect(key().textContent).toBe("F8");
+});
+
+it("does not send to a key that only works with the game open", async () => {
+  mount("callado");
+  await ready(text.muted);
+  expect(screen.getByText(text.mutedWaiting)).toBeTruthy();
+  expect(screen.queryByText(text.mutedHelp("F8"))).toBeNull();
+});
+
 it("lists what it said, filtered by kind", async () => {
   mount("encendido");
   await ready(text.on);

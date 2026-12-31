@@ -28,9 +28,13 @@ const cases = [
   ["volumen-cero", "ingeniero-volumencero", undefined],
   ["sin-voz-italiano", "ingeniero-sinvoz", undefined],
   ["sin-voz", "ingeniero-soloescrito", undefined],
+  ["callado", "ingeniero-callado", undefined],
+  ["tecla-ocupada", "ingeniero-teclaocupada", undefined],
+  ["ajustes-ilegibles", "ingeniero-roto", undefined],
+  ["primera-vez", "ingeniero-primera", undefined],
 ] as const;
 
-/** Nada se corta ni se sale de lado, y axe no encuentra fallos. */
+/** Nada se corta, se sale de lado ni pide barra, y axe no encuentra fallos. */
 async function review(page: Page, root: string, label: string) {
   assert.deepEqual(
     await page.evaluate(() => {
@@ -49,6 +53,15 @@ async function review(page: Page, root: string, label: string) {
     { wide: 0, cut: [] },
     `${label}: ancho`,
   );
+  // La pantalla del Ingeniero cabe entera también a 1280×720.
+  if (root === ".h-eng")
+    assert.equal(
+      await page
+        .locator(".v-shell-main")
+        .evaluate((main) => Math.max(0, main.scrollHeight - main.clientHeight)),
+      0,
+      `${label}: alto`,
+    );
   const report = await new AxeBuilder({ page }).include(root).analyze();
   assert.deepEqual(
     report.violations.map((item) => `${item.id} ${item.nodes[0]?.target}`),

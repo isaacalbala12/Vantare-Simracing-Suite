@@ -2,14 +2,15 @@
 .h-eng {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  /* A 1280×720 tiene que caber entero, sin barra. */
+  gap: 12px;
 }
 .h-eng-hero {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
   gap: 20px 32px;
-  padding: 28px 24px;
+  padding: 16px 24px;
   border: 1px solid var(--h-border);
   border-radius: var(--h-radius-panel);
   background: var(--h-card);

@@ -6,6 +6,7 @@
     "locale": "es",
     "volume": 70,
     "radioNoise": 30,
+    "chatter": "normal",
     "muteKey": "f8",
     "spotter": true,
     "flags": true,
@@ -30,11 +31,6 @@
       "family": "pitstops",
       "intent": "pitstops.engage_limiter",
       "text": "Activa el limitador de velocidad"
-    },
-    {
-      "family": "laps",
-      "intent": "laps.completed",
-      "text": "Vuelta completada"
     }
   ]
 }

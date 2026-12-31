@@ -7,10 +7,11 @@ import {
 } from "@tanstack/react-query";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { createStore, type StoreApi } from "zustand/vanilla";
-import type {
-  EngineerKeyRejection,
-  EngineerPrefs,
-  EngineerView,
+import {
+  type EngineerKeyRejection,
+  type EngineerPrefs,
+  type EngineerView,
+  engineerFamilies,
 } from "../../../contract/generated/contract";
 import { useDrafts } from "../../app/drafts";
 import { useHost } from "../../app/Host";
@@ -18,6 +19,14 @@ import { HostFailure } from "../../bridge/client";
 import { engineer as text } from "../../i18n/engineer.es";
 
 const key = ["engineer"] as const;
+
+/**
+ * Los tipos de aviso que se eligen. «Vuelta completada» ya no existe: `laps`
+ * sigue en el contrato para leer lo guardado y el historial de antes.
+ */
+export const shownFamilies = engineerFamilies.filter(
+  (family) => family !== "laps",
+);
 
 type Change = {
   patch: Partial<EngineerPrefs>;

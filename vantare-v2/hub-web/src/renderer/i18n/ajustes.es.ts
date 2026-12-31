@@ -295,6 +295,15 @@ export const help = {
   seeAll: (n: number) => `Ver los ${n}`,
 } as const;
 
+// Texto literal de la Fish Audio Community License 1.0, sección IV(a): no se
+// traduce. https://huggingface.co/fishaudio/drama-3/blob/main/LICENSE
+export const credits = {
+  title: "Créditos",
+  built: "Built with Fish Audio",
+  notice:
+    "These Fish Audio Materials are licensed under the Fish Audio Community License, Version 1.0. Copyright © 39 AI, INC. All Rights Reserved.",
+} as const;
+
 /** Cada ajuste por su nombre, para Ctrl K. */
 export const ajustesIndex: readonly {
   page: keyof typeof ajustes;

@@ -1,13 +1,12 @@
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
-  type EngineerFamily,
   type EngineerKeyRejection,
   type EngineerPreviewResult,
   type EngineerView,
-  engineerFamilies,
   engineerLocales,
 } from "../../../contract/generated/contract";
+import { discordSupportUrl } from "../../../shared/support";
 import { useAcc } from "../../app/AccState";
 import { useHost } from "../../app/Host";
 import { Glyph } from "../../assets/icons/Glyph";
@@ -26,27 +25,28 @@ import {
 } from "../hub-shortcuts";
 import { Apartado, Fila } from "../kit/Apartado";
 import { shake } from "../kit/motion";
-import { mmss, type useEngineer, useRace, useRaces } from "./data";
+import {
+  mmss,
+  shownFamilies,
+  type useEngineer,
+  useRace,
+  useRaces,
+} from "./data";
 
 type State = ReturnType<typeof useEngineer> & { view: EngineerView };
 
-const levels: Record<"danger" | "normal" | "all", EngineerFamily[]> = {
-  danger: ["spotter", "flags"],
-  normal: ["spotter", "flags", "fuel", "pitstops"],
-  all: [...engineerFamilies],
-};
-// Tantos como tipos de aviso: las dos tarjetas acaban a la vez.
-const latest = engineerFamilies.length;
+// Tantos como filas tiene la otra tarjeta: las dos acaban a la vez.
+const latest = shownFamilies.length + 1;
 
-/** La frase que se acaba de probar, mientras suena, y lo que contestó. */
+/** Si la prueba está sonando y, si no sonó, por qué. */
 function usePreview() {
   const { client } = useHost();
-  const [sounding, setSounding] = useState<string>();
+  const [sounding, setSounding] = useState(false);
   const [result, setResult] = useState<EngineerPreviewResult>();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const mutation = useMutation({
-    mutationFn: async (phrase: { intent: string; text: string }) => {
+    mutationFn: async (phrase: { intent: string }) => {
       const reply = await client?.request({
         method: "engineer.preview",
         intent: phrase.intent,
@@ -57,13 +57,14 @@ function usePreview() {
     },
     onMutate: () => {
       clearTimeout(timer.current);
-      setSounding(undefined);
+      setSounding(false);
       setResult(undefined);
     },
-    onSuccess: (answer, phrase) => {
+    // El núcleo elige la variante y no dice cuál: no se escribe ninguna frase.
+    onSuccess: (answer) => {
       if (answer !== "played") return setResult(answer);
-      setSounding(phrase.text);
-      timer.current = setTimeout(() => setSounding(undefined), 1800);
+      setSounding(true);
+      timer.current = setTimeout(() => setSounding(false), 1800);
     },
     onError: () => setResult("failed"),
   });
@@ -85,12 +86,6 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
   const { view } = state;
   const { settings } = view;
   const preview = usePreview();
-  const families = engineerFamilies.filter((family) => settings[family]);
-  const level = Object.entries(levels).find(
-    ([, list]) =>
-      list.length === families.length &&
-      list.every((family) => settings[family]),
-  )?.[0];
   const key = settings.muteKey ? shown(settings.muteKey) : "";
   const missing = view.missingVoices.includes(settings.locale);
   const warning =
@@ -100,6 +95,16 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
       : view.unreadable
         ? text.unreadable
         : undefined);
+  const test = view.phrases.find((phrase) => phrase.family === "spotter");
+  const silent = settings.volume === 0;
+  // Recién encendido desde aquí: en cuanto responde, suena una vez.
+  const hello = useRef(false);
+  const play = preview.play;
+  useEffect(() => {
+    if (!hello.current || !view.running || !settings.enabled || !test) return;
+    hello.current = false;
+    if (!missing && !silent) play(test);
+  }, [view.running, settings.enabled, missing, silent, test, play]);
   if (!settings.enabled)
     return (
       <Alone
@@ -109,7 +114,10 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
         <Button
           variant="primary"
           busy={state.saving}
-          onClick={() => state.change({ enabled: true })}
+          onClick={() => {
+            hello.current = true;
+            state.change({ enabled: true });
+          }}
         >
           <Glyph name="headphones" />
           {text.turnOn}
@@ -121,9 +129,15 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
       ? [text.starting]
       : [text.notRunning, text.notRunningHelp]
     : missing
-      ? [text.writtenOnly, text.missingVoice(text.voices[settings.locale])]
+      ? [
+          text.writtenOnly,
+          // Solo el español tiene voz: de los demás no se promete ninguna.
+          (settings.locale === "es" ? text.missingVoice : text.textOnly)(
+            text.voices[settings.locale],
+          ),
+        ]
       : preview.sounding
-        ? [`«${preview.sounding}»`, text.soundsSo]
+        ? [text.testingVoice, text.soundsSo]
         : view.muted
           ? [
               text.muted,
@@ -132,9 +146,8 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
                 ? text.mutedWaiting
                 : text.mutedHelp(key),
             ]
-          : [text.on, settings.volume === 0 ? text.volumeZero : text.onHelp];
+          : [text.on, silent ? text.volumeZero : text.onHelp];
   const canHear = view.running && !preview.pending;
-  const test = view.phrases.find((phrase) => phrase.family === "spotter");
   return (
     <>
       <section className="h-eng-hero" aria-label={text.title}>
@@ -153,36 +166,60 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
             </p>
           )}
           <div className="h-eng-actions">
-            {!view.running
-              ? !view.starting && (
-                  <Button
-                    variant="primary"
-                    busy={state.restarting}
-                    onClick={state.restart}
-                  >
-                    {text.restart}
-                  </Button>
-                )
-              : missing
-                ? !view.missingVoices.includes("es") && (
-                    <Button
-                      variant="primary"
-                      onClick={() => state.change({ locale: "es" })}
-                    >
-                      {text.useSpanish}
-                    </Button>
-                  )
-                : test && (
-                    <Button
-                      variant="primary"
-                      busy={preview.pending}
-                      onClick={() => preview.play(test)}
-                    >
-                      <Glyph name="play" />
-                      {preview.sounding ? text.testing : text.test}
-                    </Button>
-                  )}
-            <Button onClick={() => state.change({ enabled: false })}>
+            {!view.running ? (
+              !view.starting && (
+                <Button
+                  variant="primary"
+                  busy={state.restarting}
+                  onClick={state.restart}
+                >
+                  {text.restart}
+                </Button>
+              )
+            ) : missing ? (
+              // Sin la voz en español no hay nada que arreglar desde aquí.
+              view.missingVoices.includes("es") ? (
+                <a
+                  className="v-button v-button--primary"
+                  href={discordSupportUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {text.support}
+                </a>
+              ) : (
+                <Button
+                  variant="primary"
+                  onClick={() => state.change({ locale: "es" })}
+                >
+                  {text.useSpanish}
+                </Button>
+              )
+            ) : silent ? (
+              <Button
+                variant="primary"
+                onClick={() => state.change({ volume: 100 })}
+              >
+                {text.raiseVolume}
+              </Button>
+            ) : (
+              test && (
+                <Button
+                  variant="primary"
+                  busy={preview.pending}
+                  onClick={() => preview.play(test)}
+                >
+                  <Glyph name="play" />
+                  {preview.sounding ? text.testing : text.test}
+                </Button>
+              )
+            )}
+            <Button
+              onClick={() => {
+                hello.current = false;
+                state.change({ enabled: false });
+              }}
+            >
               {text.turnOff}
             </Button>
           </div>
@@ -190,31 +227,30 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
         <Sound state={state} missing={missing} />
       </section>
       <div className="h-eng-low">
-        <Apartado
-          title={text.about}
-          action={
+        <Apartado title={text.about}>
+          <Fila
+            title={text.level}
+            detail={
+              <>
+                <span className="h-eng-line">{text.levelHelp.low}</span>
+                <span className="h-eng-line">{text.levelHelp.normal}</span>
+              </>
+            }
+          >
             <Segmented
               label={text.level}
-              value={level ?? ""}
-              options={(["danger", "normal", "all"] as const).map((value) => ({
+              // «Mucho» de un archivo se ve como Normal y no se toca.
+              value={settings.chatter === "low" ? "low" : "normal"}
+              options={(["low", "normal"] as const).map((value) => ({
                 value,
                 label: text.levels[value],
               }))}
-              onChange={(value) => {
-                const list = levels[value as keyof typeof levels];
-                state.change(
-                  Object.fromEntries(
-                    engineerFamilies.map((family) => [
-                      family,
-                      list.includes(family),
-                    ]),
-                  ),
-                );
-              }}
+              onChange={(value) =>
+                state.change({ chatter: value as "low" | "normal" })
+              }
             />
-          }
-        >
-          {engineerFamilies.map((family) => {
+          </Fila>
+          {shownFamilies.map((family) => {
             const [title, detail] = text.families[family];
             const phrase = view.phrases.find((item) => item.family === family);
             return (
@@ -247,7 +283,7 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
             );
           })}
         </Apartado>
-        <Last said={said} missing={missing} />
+        <Last said={said} missing={missing} locale={settings.locale} />
       </div>
     </>
   );
@@ -317,7 +353,10 @@ function Sound({ state, missing }: { state: State; missing: boolean }) {
   return (
     <div className="h-eng-sound">
       {!missing && <h2>{text.sound}</h2>}
-      <Fila title={missing ? text.writtenIn : text.voice}>
+      <Fila
+        title={missing ? text.writtenIn : text.voice}
+        detail={missing ? undefined : text.voiceOnly}
+      >
         <Segmented
           label={missing ? text.writtenIn : text.voice}
           value={settings.locale}
@@ -422,7 +461,15 @@ function Sound({ state, missing }: { state: State; missing: boolean }) {
 }
 
 /** Lo último que dijo o, si aún no ha dicho nada, cómo es. */
-function Last({ said, missing }: { said: () => void; missing: boolean }) {
+function Last({
+  said,
+  missing,
+  locale,
+}: {
+  said: () => void;
+  missing: boolean;
+  locale: string;
+}) {
   const races = useRaces();
   const last = races.data?.[0];
   const race = useRace(last?.id);
@@ -436,7 +483,7 @@ function Last({ said, missing }: { said: () => void; missing: boolean }) {
     return (
       <Apartado title={text.how}>
         <Fila
-          title={text.howPhrases}
+          title={!missing && locale === "es" ? text.howVaried : text.howPhrases}
           detail={missing ? text.howWritten : text.howVoice}
         />
         {text.howRows.map(([title, detail]) => (

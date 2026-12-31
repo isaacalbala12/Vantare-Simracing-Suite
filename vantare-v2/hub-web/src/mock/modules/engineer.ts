@@ -66,6 +66,11 @@ export function create(context: MockContext): MockHandler {
   view.keyState = "waiting";
   if (scene.startsWith("apagado")) view.settings.enabled = false;
   if (scene === "callado") view.muted = true;
+  if (scene === "poco") view.settings.chatter = "low";
+  if (scene === "mucho") view.settings.chatter = "high";
+  // Un archivo de antes, con «Vuelta completada» encendida.
+  if (scene === "vueltas") view.settings.laps = true;
+  if (scene === "volumencero") view.settings.volume = 0;
   if (scene === "sinvoz") {
     view.settings.locale = "it";
     view.missingVoices = ["it"];

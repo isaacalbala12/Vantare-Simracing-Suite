@@ -21,6 +21,7 @@ import { UiProvider } from "../src/renderer/app/UiState";
 import { Client } from "../src/renderer/bridge/client";
 import { engineer as text } from "../src/renderer/i18n/engineer.es";
 import Engineer from "../src/renderer/ui/engineer/Engineer";
+import { discordSupportUrl } from "../src/shared/support";
 import { drafts, GrabDrafts } from "./drafts-grab";
 
 afterEach(() => {
@@ -55,6 +56,10 @@ function mount(scene: string) {
     cache,
     leave: () => ui.rerender(tree(false)),
     back: () => ui.rerender(tree(true)),
+    previews: () =>
+      sent.mock.calls.flatMap(([request]) =>
+        request.method === "engineer.preview" ? [request.intent] : [],
+      ),
     saves: () =>
       sent.mock.calls.flatMap(([request]) =>
         request.method === "engineer.save" ? [request.settings] : [],
@@ -68,11 +73,102 @@ const ready = (title: string) => waitFor(() => expect(big()).toBe(title));
 const press = (key: string, extra: KeyboardEventInit = {}) =>
   fireEvent.keyDown(window, { key, code: key, ...extra });
 
-it("shows the phrase it is playing, the one the core says", async () => {
+// El núcleo elige la variante que suena y no la dice: no se escribe ninguna.
+it("says it is testing the voice without quoting a phrase", async () => {
   mount("encendido");
   await ready(text.on);
   fireEvent.click(button(text.test));
-  await ready("«Coche a la izquierda»");
+  await ready(text.testingVoice);
+  expect(screen.queryByText(/Coche a la izquierda/)).toBeNull();
+});
+
+it("tests the voice once, by itself, after being turned on", async () => {
+  const host = mount("apagadovoz");
+  await ready(text.offVoice);
+  expect(host.previews()).toEqual([]);
+  fireEvent.click(button(text.turnOn));
+  await ready(text.testingVoice);
+  expect(host.previews()).toEqual(["spotter.car_left"]);
+});
+
+it("does not test the voice just by opening the screen", async () => {
+  const host = mount("encendido");
+  await ready(text.on);
+  await act(() => new Promise((done) => setTimeout(done, 100)));
+  expect(host.previews()).toEqual([]);
+});
+
+it("says the volume is at zero and raises it with one button", async () => {
+  const host = mount("volumencero");
+  await ready(text.on);
+  expect(screen.getByText(text.volumeZero)).toBeTruthy();
+  expect(maybe(text.test)).toBeNull();
+  fireEvent.click(button(text.raiseVolume));
+  await waitFor(() => expect(host.saves()).toMatchObject([{ volume: 100 }]));
+});
+
+it("offers support when not even the Spanish voice is installed", async () => {
+  mount("soloescrito");
+  await ready(text.writtenOnly);
+  expect(
+    screen.getByRole("link", { name: text.support }).getAttribute("href"),
+  ).toBe(discordSupportUrl);
+});
+
+it("does not promise a voice in the languages that only have text", async () => {
+  mount("sinvoz");
+  await ready(text.writtenOnly);
+  expect(screen.getByText(text.textOnly("Italiano"))).toBeTruthy();
+  cleanup();
+  mount("encendido");
+  await ready(text.on);
+  expect(screen.getByText(text.voiceOnly)).toBeTruthy();
+});
+
+it("offers only little and normal, and says what changes", async () => {
+  const host = mount("encendido");
+  await ready(text.on);
+  const group = screen.getByRole("group", { name: text.level });
+  expect(
+    [...group.querySelectorAll("button")].map((item) => item.textContent),
+  ).toEqual(["Poco", "Normal"]);
+  expect(screen.getByText(text.levelHelp.low)).toBeTruthy();
+  expect(screen.getByText(text.levelHelp.normal)).toBeTruthy();
+  fireEvent.click(button("Poco"));
+  expect(button("Poco").getAttribute("aria-pressed")).toBe("true");
+  await waitFor(() => expect(host.saves()).toMatchObject([{ chatter: "low" }]));
+});
+
+it("shows a saved high level as normal and keeps it", async () => {
+  const host = mount("mucho");
+  await ready(text.on);
+  expect(button("Normal").getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(button("Normal"));
+  fireEvent.click(screen.getByRole("switch", { name: "Banderas" }));
+  await waitFor(() =>
+    expect(host.saves()).toMatchObject([{ chatter: "high", flags: false }]),
+  );
+  expect(host.saves()).toHaveLength(1);
+});
+
+it("has no switch for completed laps and keeps what was saved", async () => {
+  const host = mount("vueltas");
+  await ready(text.on);
+  expect(screen.queryByRole("switch", { name: "Vueltas" })).toBeNull();
+  expect(screen.getAllByRole("switch")).toHaveLength(4);
+  fireEvent.click(screen.getByRole("switch", { name: "Banderas" }));
+  await waitFor(() => expect(host.saves()).toMatchObject([{ laps: true }]));
+  fireEvent.click(screen.getByRole("tab", { name: text.saidTab }));
+  await screen.findByRole("heading", { name: "Carrera, Spa-Francorchamps" });
+  expect(maybe(/^Vueltas/)).toBeNull();
+});
+
+it("says what it does by itself", async () => {
+  mount("encendido");
+  await ready(text.on);
+  const help = screen.getByText(text.onHelp).textContent;
+  for (const word of ["frenada", "pelea", "frase"])
+    expect(help).toContain(word);
 });
 
 it("turns off at once and saves it", async () => {
@@ -177,17 +273,6 @@ it("does not send to a key that only works with the game open", async () => {
   expect(screen.queryByText(text.mutedHelp("F8"))).toBeNull();
 });
 
-it("sets the level with one press", async () => {
-  const host = mount("encendido");
-  await ready(text.on);
-  fireEvent.click(button(text.levels.danger));
-  await waitFor(() =>
-    expect(host.saves()).toMatchObject([
-      { spotter: true, flags: true, fuel: false, pitstops: false, laps: false },
-    ]),
-  );
-});
-
 it("lists what it said, filtered by kind", async () => {
   mount("encendido");
   await ready(text.on);
@@ -203,7 +288,7 @@ it("lists what it said, filtered by kind", async () => {
 it("says there is nothing yet before the first race", async () => {
   mount("primera");
   await ready(text.on);
-  await screen.findByText(text.howPhrases);
+  await screen.findByText(text.howVaried);
   fireEvent.click(screen.getByRole("tab", { name: text.saidTab }));
   await screen.findByText(text.emptyTitle);
 });

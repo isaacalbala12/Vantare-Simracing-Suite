@@ -92,6 +92,9 @@
 .h-eng-low .h-apartado > header {
   min-height: 36px;
 }
+.h-eng-line {
+  display: block;
+}
 .h-eng-alert {
   display: grid;
   grid-template-columns: 64px minmax(0, 1fr) auto;

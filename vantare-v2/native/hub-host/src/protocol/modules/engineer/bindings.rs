@@ -1,7 +1,7 @@
 use crate::engineer::{
-    EngineerAlert, EngineerFamily, EngineerGap, EngineerKeyRejection, EngineerKeyState,
-    EngineerLocale, EngineerPhrase, EngineerPrefs, EngineerPreviewResult, EngineerRace,
-    EngineerRaceDetail, EngineerRaceKind, EngineerSound, EngineerView,
+    EngineerAlert, EngineerChatter, EngineerFamily, EngineerGap, EngineerKeyRejection,
+    EngineerKeyState, EngineerLocale, EngineerPhrase, EngineerPrefs, EngineerPreviewResult,
+    EngineerRace, EngineerRaceDetail, EngineerRaceKind, EngineerSound, EngineerView,
 };
 use crate::protocol::bindings::{constants, declare};
 use crate::protocol::{Event, HostError, HostToUi, Reply, Request, Topic, UiToHost};
@@ -11,6 +11,7 @@ pub(crate) fn typescript() -> String {
     let mut text = String::new();
     declare::<EngineerLocale>(&mut text);
     declare::<EngineerFamily>(&mut text);
+    declare::<EngineerChatter>(&mut text);
     declare::<EngineerPrefs>(&mut text);
     declare::<EngineerKeyState>(&mut text);
     declare::<EngineerPhrase>(&mut text);
@@ -25,6 +26,7 @@ pub(crate) fn typescript() -> String {
     declare::<EngineerRaceDetail>(&mut text);
     constants!(&mut text, "engineerLocales", EngineerLocale::ALL);
     constants!(&mut text, "engineerFamilies", EngineerFamily::ALL);
+    constants!(&mut text, "engineerChatters", EngineerChatter::ALL);
     constants!(
         &mut text,
         "engineerKeyStates",

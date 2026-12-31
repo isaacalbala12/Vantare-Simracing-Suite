@@ -10,11 +10,14 @@ import { SlidingMark } from "./SlidingMark";
 /** Barra de arriba: menú, atrás y adelante; estado, campana y ventana. */
 export function TitleBar({
   navigation,
+  notice,
   status,
   actions,
   controls,
 }: {
   navigation?: ReactNode;
+  /** Avisos de la ventana: en el hueco de la barra, sin mover la página. */
+  notice?: ReactNode;
   status?: ReactNode;
   actions?: ReactNode;
   controls?: ReactNode;
@@ -23,6 +26,7 @@ export function TitleBar({
     <header className="h v-titlebar">
       <Mark />
       {navigation && <div className="v-titlebar-navigation">{navigation}</div>}
+      {notice && <div className="v-titlebar-notice">{notice}</div>}
       <div className="v-titlebar-actions">
         {status}
         {actions}

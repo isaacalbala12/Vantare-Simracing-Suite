@@ -40,6 +40,47 @@
   gap: 4px;
   -webkit-app-region: no-drag;
 }
+/* Un aviso cada vez, en una línea; el siguiente sale al resolver este. */
+.v-titlebar-notice {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 8px;
+}
+.v-titlebar-notice > * ~ * {
+  display: none;
+}
+.v-titlebar-notice .v-callout {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  height: 36px;
+  padding: 0 4px 0 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--h-small);
+  -webkit-app-region: no-drag;
+}
+.v-titlebar-notice .v-callout > strong,
+.v-titlebar-notice .v-callout > div:not(.v-actions) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+/* La explicación cede sitio antes que el título y los botones. */
+.v-titlebar-notice .v-callout > div:not(.v-actions) {
+  flex-shrink: 100;
+  color: var(--h-text-2);
+}
+.v-titlebar-notice .v-actions {
+  flex: none;
+}
+.v-titlebar-notice .v-button {
+  min-height: 28px;
+}
 .v-titlebar-actions {
   margin-left: auto;
   display: flex;

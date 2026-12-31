@@ -500,6 +500,14 @@ function ShellContent() {
       header={
         <TitleBar
           controls={<WindowControls />}
+          notice={
+            <>
+              {ui.section !== "settings" && (
+                <SaveWarnings onSettings={() => ui.navigate("settings")} />
+              )}
+              <RecordingStoppedNotice hidden={section === "studio"} />
+            </>
+          }
           navigation={
             <>
               <IconButton
@@ -841,11 +849,6 @@ function ShellContent() {
       }
     >
       <ContentStack>
-        {ui.section !== "settings" && (
-          <SaveWarnings onSettings={() => ui.navigate("settings")} />
-        )}
-        {/* Studio fills a fixed height that cannot scroll past a banner. */}
-        <RecordingStoppedNotice hidden={section === "studio"} />
         {(section === "calendar" ||
           section === "analysis" ||
           (section === "strategy" && reason === "beta")) &&

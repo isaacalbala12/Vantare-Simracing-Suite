@@ -67,7 +67,7 @@ export function RecordingStoppedNotice({ hidden }: { hidden?: boolean }) {
             size="sm"
             onClick={(event) => {
               // The button disappears: keep the keyboard on the screen.
-              event.currentTarget.closest("main")?.focus();
+              document.querySelector<HTMLElement>("main")?.focus();
               rememberDismissedStops(data);
               setDismissed(data);
             }}

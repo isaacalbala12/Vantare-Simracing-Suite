@@ -515,7 +515,7 @@ it.each([
   ["with Vantare still open", () => status("degraded", "writerDown")],
   ["after a restart", () => restarted()],
 ])(
-  "is part of the Hub's frame, keeps out of Studio and returns the focus (%s)",
+  "sits in the title bar without pushing the page, keeps out of Studio and returns the focus (%s)",
   async (_, value) => {
     host.status = value();
     const cache = newCache();
@@ -547,7 +547,8 @@ it.each([
     // navigation below never races them.
     await screen.findByRole("button", { name: "Ver datos" }, { timeout: 5000 });
     const main = screen.getByRole("main");
-    expect(main.contains(text)).toBe(true);
+    expect(main.contains(text)).toBe(false);
+    expect(document.querySelector(".v-titlebar")?.contains(text)).toBe(true);
     const sidebar = within(screen.getByRole("navigation"));
     fireEvent.click(sidebar.getByRole("button", { name: /Studio/ }));
     expect(notices()).toHaveLength(0);

@@ -89,16 +89,6 @@
   min-width: 0;
   white-space: normal;
 }
-.v-titlebar-notice .v-callout > div:not(.v-actions) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-/* La explicación cede sitio antes que el título y los botones. */
-.v-titlebar-notice .v-callout > div:not(.v-actions) {
-  flex-shrink: 100;
-  color: var(--h-text-2);
-}
 .v-titlebar-notice .v-actions {
   flex: none;
 }

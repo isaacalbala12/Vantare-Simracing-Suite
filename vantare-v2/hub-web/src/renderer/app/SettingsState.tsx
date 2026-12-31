@@ -101,17 +101,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       if ("patch" in action) failed.current = action.patch;
       if (failure.detail.kind === "conflict")
         cache.setQueryData(settingsKey, failure.detail.current);
+      // Lo enseñan la barra de título y, dentro de Ajustes, su página.
       setError(failure);
-      toast.add({
-        title: t(
-          failure.detail.kind === "conflict"
-            ? "settings.conflict"
-            : failure.detail.kind === "protected"
-              ? "settings.protected"
-              : "settings.failed",
-        ),
-        type: "err",
-      });
     },
   });
   useEffect(() => {

@@ -43,6 +43,8 @@ export function KeptScroll({ section }: { section: string }) {
     };
     // En cuanto la persona toca algo, manda ella.
     const touched = () => pending.clear();
+    // Lo que no ha vuelto en unos segundos ya no vuelve: no se busca más.
+    const given = setTimeout(touched, 5000);
     const scrolled = (event: Event) => {
       const element = event.target;
       if (!(element instanceof Element) || !root.contains(element)) return;
@@ -59,6 +61,7 @@ export function KeptScroll({ section }: { section: string }) {
     observer.observe(root, { childList: true, subtree: true });
     restore();
     return () => {
+      clearTimeout(given);
       observer.disconnect();
       for (const type of interactions)
         root.removeEventListener(type, touched, true);

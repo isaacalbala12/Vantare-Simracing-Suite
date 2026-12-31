@@ -56,7 +56,7 @@ var intents = [...]intentSpec{
 		[Variants]string{"Uno a cada lado", "Uno a cada lado", "Vas en medio", "Vas en medio", "Coches a los dos lados"},
 		[3]string{"Three wide", "Tre auto affiancate", "Três carros lado a lado"}},
 	EngageLimiter: {"pitstops.engage_limiter", 2, classSafety, 10 * time.Second,
-		[Variants]string{"Pon el limitador", "Pon el limitador", "El limitador", "Dale al limitador", "No llevas el limitador"},
+		[Variants]string{"Pon el limitador", "Dale al limitador", "Dale al limitador", "No llevas el limitador", "No llevas el limitador"},
 		[3]string{"Engage the pit limiter", "Attiva il limitatore di velocità", "Ative o limitador de velocidade"}},
 	DisengageLimiter: {"pitstops.disengage_limiter", 2, classSafety, 10 * time.Second,
 		[Variants]string{"Quita el limitador", "Quita el limitador", "Llevas el limitador puesto", "Sigues con el limitador", "Te has dejado el limitador puesto"},

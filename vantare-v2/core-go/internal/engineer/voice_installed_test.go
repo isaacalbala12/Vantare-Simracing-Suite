@@ -15,7 +15,14 @@ const repoVoice = "../../../native/resources/voz"
 // Un aviso o una variante nuevos sin su clip, una clave mal escrita o la voz sin
 // su licencia rompen aquí. Regrabar es cambiar el .wav.
 func TestShippedVoiceCoversTheCatalogue(t *testing.T) {
-	check(t, PackVoice(repoVoice, t.TempDir()))
+	packed := t.TempDir()
+	check(t, PackVoice(repoVoice, packed))
+	// La prueba de radio no es obligatoria para un paquete, pero este la lleva.
+	for variant := uint8(1); variant <= Variants; variant++ {
+		if _, _, err := resolveClip(packed, LocaleEs, RadioCheck, variant); err != nil {
+			t.Error("es.zip sin radio.check:", variant, err)
+		}
+	}
 	for i := range intents {
 		for variant := uint8(1); variant <= Variants; variant++ {
 			name, _ := clipName(LocaleEs, Intent(i), variant)

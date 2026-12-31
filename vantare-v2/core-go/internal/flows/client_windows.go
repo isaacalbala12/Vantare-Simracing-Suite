@@ -110,7 +110,6 @@ func (c *EventClient) session(name string, cursor **Cursor, accept func(pipe.Pee
 	// Cabecera y cuerpo llegan en una lectura, no en dos.
 	input := bufio.NewReader(conn)
 	var buffer frameBuffer
-	resumed := true
 	for !c.stop.IsSet() {
 		frame, err := buffer.read(input)
 		if err != nil {
@@ -120,7 +119,6 @@ func (c *EventClient) session(name string, cursor **Cursor, accept func(pipe.Pee
 			return err
 		}
 		expected := frame.Cursor()
-		frame.Resumed, resumed = resumed, false
 		select {
 		case c.frames <- frame:
 		case <-c.stopped:

@@ -70,8 +70,8 @@ func guionACC() *guion {
 		{en: 195, aviso: engineer.Blue, tras: []engineer.Intent{engineer.Yellow}, que: "la azul espera a la amarilla"},
 		{en: 220, aviso: engineer.Yellow, cortado: true, que: "amarilla que el spotter va a pisar", motivo: engineer.TracePreempted},
 		spotter(220.5, engineer.CarLeft, "coche al lado mientras suena la amarilla"),
-		{en: 220.5, aviso: engineer.Yellow, tras: []engineer.Intent{engineer.CarLeft}, margen: 150 * time.Millisecond, puedeCortarse: true, que: "la amarilla pisada se repite entera"},
 	}
+	g.tirado(224, engineer.Yellow, engineer.TraceOutdated) // como en LMU
 	g.falta = []silencio{
 		{90, engineer.Yellow, "amarilla de sector: el Ingeniero solo mira las de sesión o de coche"},
 	}

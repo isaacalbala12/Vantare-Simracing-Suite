@@ -21,8 +21,8 @@ type Applied struct {
 type Engineer struct {
 	cursor   *flows.Cursor
 	revision *[2]uint64 // época y secuencia de la última foto
-	// seen es la cola al arrancar o reconectar: lo que ya estaba en ella se da
-	// por visto sin decirlo.
+	// seen es la cola al arrancar: lo que ya estaba en ella se da por visto sin
+	// decirlo. Tras una reconexión manda la antigüedad, que mide la radio.
 	seen flows.Cursor
 
 	// Unsaved, si está, hace que un punto de control que no se puede guardar no
@@ -63,7 +63,7 @@ func (e *Engineer) Apply(frame *flows.Frame, checkpoint string) (Applied, error)
 		return result, errors.New("foto retrocede")
 	}
 	seen := e.seen
-	if e.revision == nil || frame.Resumed {
+	if e.revision == nil {
 		seen = frame.Tail
 	}
 	var next flows.Cursor

@@ -26,10 +26,7 @@ const (
 // Frame es un corte coherente: foto, cola del journal y la entrega pendiente.
 // La foto no se modifica.
 type Frame struct {
-	Snapshot *domain.Snapshot
-	// Resumed marca el primer frame de cada conexión. No viaja: lo pone quien
-	// lee, para distinguir lo atrasado de lo que pasa ahora.
-	Resumed    bool
+	Snapshot   *domain.Snapshot
 	Tail       Cursor
 	Durable    Cursor // solo con HasDurable
 	HasDurable bool

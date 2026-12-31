@@ -13,11 +13,6 @@ import (
 // MaxPending es la capacidad de la cola de avisos.
 const MaxPending = 8
 
-// maxFactAge es cuántas fotos puede haber pasado un hecho de boxes para que aún
-// se diga: unos 5 s a las 60 por segundo del núcleo. En marcha llegan con pocas
-// fotos de atraso, y 5 s cubren un tirón sin contar una parada que ya es pasado.
-const maxFactAge = 300
-
 type Locale int
 
 const (
@@ -86,6 +81,9 @@ type Message struct {
 	since   time.Duration
 	// deadline es cuándo caducaba antes de empezar a decirse.
 	deadline time.Duration
+	// repeated: ya es la segunda vez; no hay tercera. onceClear: espera a que no
+	// haya nadie al lado, sin caducar mientras siga siendo verdad.
+	repeated, onceClear bool
 }
 
 // Text es el de la variante elegida.
@@ -303,7 +301,7 @@ func (f *families) evaluate(snapshot *domain.Snapshot, applied *Applied, locale 
 	found := f.found[:0]
 	car := snapshot.State.PlayerCar()
 	if event := applied.Event; event != nil && car != nil && event.Cursor.Epoch == snapshot.Epoch &&
-		event.Sequence <= snapshot.Sequence && snapshot.Sequence-event.Sequence <= maxFactAge && (subject{event.Cursor.Epoch, event.Session, event.Car}) == context &&
+		event.Sequence <= snapshot.Sequence && (subject{event.Cursor.Epoch, event.Session, event.Car}) == context &&
 		car.InPits == domain.Reliable(event.InPits) {
 		if event.InPits {
 			found = append(found, PitEntry)

@@ -27,6 +27,10 @@ const (
 	// stuckBrake es más que cualquier frenada: pasado el plazo de una frase, un
 	// freno pisado tanto seguido es un pie que descansa y no la retiene.
 	stuckBrake = 5 * time.Second
+	// calm es lo que se espera sin nadie al lado para repetir una bandera o el
+	// limitador: con un coche que entra y sale, repetir al instante sería cortarla
+	// otra vez.
+	calm = time.Second
 )
 
 // DefaultSettings son los ajustes sin documento: apagado.
@@ -74,7 +78,10 @@ type Radio struct {
 	soundingAt      time.Duration // cuándo empezó el que suena
 	soundingFor     time.Duration // y lo que dura
 	badClips        map[string]bool
-	badNews         string      // el clip roto recién visto, para el siguiente aviso
+	badNews         string        // el clip roto recién visto, para el siguiente aviso
+	besideAt        time.Duration // la última vez que hubo alguien al lado
+	beside          bool          // y si lo ha habido
+	marks           marks
 	trace           func(Trace) // solo para carreras simuladas; nil = nadie mira
 	sounding        Message     // el que suena, mientras activeDelivery != 0
 }
@@ -205,14 +212,24 @@ func (r *Radio) play(m *Message, now time.Duration) (bool, error) {
 	}
 }
 
-// requeue devuelve a la cola lo que se ha cortado antes de entenderse, con la
-// vida que le quedaba. Un coche al lado no se repite: se vuelve a mirar.
+// requeue devuelve a la cola, una sola vez, lo que se ha cortado antes de
+// entenderse. Gasolina y boxes, con la vida que les quedaba. Banderas y
+// limitador no caducan mientras sigan siendo verdad: suenan al despejarse. Un
+// coche al lado no se repite: se vuelve a mirar.
 func (r *Radio) requeue(now time.Duration) {
 	m := r.sounding
-	if r.activeDelivery == 0 || m.Intent.spotter() || (now-r.soundingAt)*2 >= r.soundingFor || m.deadline <= now {
+	if r.activeDelivery == 0 || m.Intent.spotter() || m.repeated || (now-r.soundingAt)*2 >= r.soundingFor {
 		return
 	}
-	m.ExpiresAt = m.deadline
+	m.repeated = true
+	switch {
+	case intents[m.Intent].class == classSafety:
+		m.onceClear, m.ExpiresAt = true, math.MaxInt64
+	case m.deadline <= now:
+		return
+	default:
+		m.ExpiresAt = m.deadline
+	}
 	r.queue.submit(m)
 }
 
@@ -221,7 +238,7 @@ func (r *Radio) requeue(now time.Duration) {
 func (r *Radio) allows(m *Message, now time.Duration) bool {
 	class := intents[m.Intent].class
 	if class == classSafety {
-		return true
+		return !m.onceClear || r.families.side == IntentNone && (!r.beside || now-r.besideAt >= calm)
 	}
 	switch {
 	case class < levelFloor(r.settings.Chatter):
@@ -433,6 +450,7 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 	revision := [2]uint64{snapshot.Epoch, snapshot.Sequence}
 	fresh := r.revision == nil || *r.revision != revision
 	if fresh {
+		r.marks.see(snapshot)
 		r.revision, r.latestAt, r.sourceStale = &revision, now, false
 		// Una sesión nueva empieza hablando.
 		key := sessionKey{snapshot.Epoch, snapshot.State.Session.ID}
@@ -464,7 +482,16 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 			r.momentFloor, r.fighting = momentFloor(snapshot, r.straight.flying, r.clock.see(snapshot))
 		}
 	}
+	// Un paso por boxes viejo no se dice, venga de donde venga.
+	if event := applied.Event; event != nil && event.Cursor.Epoch == snapshot.Epoch && !r.marks.recent(event.Sequence, snapshot) {
+		late := *applied
+		late.Event = nil
+		applied = &late
+	}
 	messages, reset := r.families.evaluate(snapshot, applied, r.locale, now)
+	if r.families.side != IntentNone {
+		r.besideAt, r.beside = now, true
+	}
 	if reset {
 		r.queue.clear()
 	}
@@ -562,7 +589,10 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		if message.deadline == 0 {
 			message.deadline = message.ExpiresAt
 		}
-		if message.ExpiresAt < math.MaxInt64 {
+		switch {
+		case message.onceClear:
+			message.onceClear, message.ExpiresAt = false, now+message.Intent.TTL()
+		case message.ExpiresAt < math.MaxInt64:
 			message.ExpiresAt = max(message.ExpiresAt, now+message.Intent.TTL())
 		}
 		*r.queue.active = message

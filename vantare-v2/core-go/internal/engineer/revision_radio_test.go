@@ -38,7 +38,6 @@ func TestOldPitStopsAreNotToldOnRestart(t *testing.T) {
 		var out bytes.Buffer
 		for i := 0; ; i++ {
 			f := frame(t, snapshot, journal, consumer)
-			f.Resumed = i == 0
 			applied, err := worker.Apply(f, path)
 			check(t, err)
 			ingest(t, r, f.Snapshot, applied, time.Duration(i)*ms, &out)
@@ -58,29 +57,107 @@ func TestOldPitStopsAreNotToldOnRestart(t *testing.T) {
 		if applied.Event == nil {
 			t.Error(c, "lo nuevo no llega")
 		}
-		// Y tras reconectar, lo que se acumuló mientras, tampoco.
-		consumer.Ack()
-		snapshot = observe(journal, snapshot, c.parked)
-		f = frame(t, snapshot, journal, consumer)
-		f.Resumed = true
-		if applied, err = worker.Apply(f, path); err != nil || applied.Event != nil {
-			t.Error(c, "reconexión", applied.Event, err)
+	}
+}
+
+// Un paso por boxes durante un corte corto de la conexión se dice; uno de hace
+// más de 5 s, no. Se mide en tiempo, no en fotos.
+func TestAPitFactIsAsOldAsItsTimeNotItsPhotos(t *testing.T) {
+	for _, c := range []struct {
+		photos int           // entre el hecho y su entrega
+		apart  time.Duration // entre una foto y otra
+		said   bool
+	}{
+		{1, 2 * time.Second, true}, // reconexión corta
+		{900, 5 * ms, true},        // ACC: 900 fotos son 4,5 s
+		{1400, 5 * ms, false},      // y 1400, 7 s
+		{100, 100 * ms, false},     // pocas fotos y 10 s
+		{1, 30 * time.Second, false},
+	} {
+		path := filepath.Join(t.TempDir(), "cursor.json")
+		journal := flows.NewJournal(flows.Cursor{Epoch: 1})
+		snapshot := photo()
+		worker, err := Resume(path)
+		check(t, err)
+		r := radio(t, LocaleEs, "")
+		var out bytes.Buffer
+		var consumer *flows.Consumer
+		at := time.Duration(0)
+		deliver := func() {
+			f := frame(t, snapshot, journal, consumer)
+			applied, err := worker.Apply(f, path)
+			check(t, err)
+			ingest(t, r, f.Snapshot, applied, at, &out)
+		}
+		deliver()
+		consumer = flows.NewConsumer(*worker.Cursor())
+		// El coche entra en boxes y la radio no recibe nada hasta más tarde.
+		snapshot = observe(journal, snapshot, true)
+		for range c.photos {
+			next := *snapshot
+			next.Sequence++
+			next.Origin.ReceivedAt += c.apart
+			snapshot = &next
+			at += c.apart
+		}
+		deliver()
+		if got := one(spoken(lines(t, &out)), "pitstops.entry"); got != c.said {
+			t.Error(c, got)
 		}
 	}
 }
 
-func TestAPitFactTooOldIsNotTold(t *testing.T) {
-	s := photo()
-	s.State.Cars[0].InPits = domain.Reliable(true)
-	s.Sequence = maxFactAge + 11
-	event := flows.PitEvent{Cursor: flows.Cursor{Epoch: 1, Index: 1}, Sequence: 10, Car: 7, InPits: true}
-	var f families
-	if got := evaluate(&f, s, Applied{Event: &event}, 0); len(got) != 0 {
-		t.Fatal(got)
+// Un coche que entra y sale cada segundo no encadena repeticiones.
+func TestACarComingAndGoingRepeatsEachMessageOnce(t *testing.T) {
+	for _, intent := range []Intent{Yellow, FuelOne} {
+		k := newTalk(t)
+		if intent == Yellow {
+			k.s.State.Flags = domain.Reliable([]domain.Flag{yellow(session)})
+		} else {
+			k.fuel()
+		}
+		k.run(500 * ms)
+		for range 8 {
+			k.car(true)
+			k.run(time.Second)
+			k.car(false)
+			k.run(time.Second)
+		}
+		k.run(8 * time.Second)
+		n := 0
+		for _, i := range k.voice.intents {
+			if i == intent {
+				n++
+			}
+		}
+		if n != 2 {
+			t.Error(intent.Key(), "empieza", n, k.voice.intents)
+		}
 	}
-	event.Sequence = 11
-	if got := evaluate(&f, s, Applied{Event: &event}, 0); !slices.Equal(got, []Intent{PitEntry}) {
-		t.Fatal(got)
+}
+
+// Un coche que se queda al lado más que la vida de la bandera o del limitador no
+// los da por dichos.
+func TestAFlagThatRanOutBesideACarSoundsWhenClear(t *testing.T) {
+	for _, intent := range []Intent{Yellow, DisengageLimiter} {
+		k := newTalk(t)
+		if intent == Yellow {
+			k.s.State.Flags = domain.Reliable([]domain.Flag{yellow(session)})
+		} else {
+			k.s.State.Cars[0].CurrentSector = domain.Reliable(uint8(0))
+			k.s.State.Player.PitLimiterActive = domain.Reliable(true)
+		}
+		k.run(time.Second)
+		k.car(true)
+		k.run(20 * time.Second)
+		if !slices.Equal(k.voice.intents, []Intent{intent, CarLeft}) {
+			t.Fatal("con el coche al lado", k.voice.intents)
+		}
+		k.car(false)
+		k.run(10 * time.Second)
+		if !slices.Equal(k.voice.intents, []Intent{intent, CarLeft, intent}) {
+			t.Fatal("al despejarse", k.voice.intents)
+		}
 	}
 }
 

@@ -242,18 +242,19 @@ func (r *Radio) requeue(now time.Duration) {
 // seguridad sale siempre.
 func (r *Radio) allows(m *Message, now time.Duration) bool {
 	class := intents[m.Intent].class
+	// Si un aviso de lado está esperando la foto, nada se le cuela (ni seguridad,
+	// ni gasolina, ni boxes): lo cortaría a los 50 ms. La espera dura lo que se
+	// aguante el hueco, spotterClear, más las fotos que falten: se han medido
+	// 715 ms. Luego, o vuelve el coche o ese aviso se cae.
+	if !m.Intent.spotter() && r.families.seenAt < r.latestAt && r.queue.waitingSide() {
+		return false
+	}
 	// Un coche que acaba de desaparecer cuenta como presente medio segundo, para
 	// no rearmar el aviso; pero empezar a decirlo entonces sería decir algo falso.
 	if m.Intent.spotter() && r.families.seenAt < r.latestAt {
 		return false
 	}
 	if class == classSafety {
-		// Si un aviso de lado está esperando la foto, nada se le cuela: lo cortaría
-		// a los 50 ms. La espera dura como mucho spotterClear; luego, o vuelve el
-		// coche o ese aviso se cae.
-		if !m.Intent.spotter() && r.families.seenAt < r.latestAt && r.queue.waitingSide() {
-			return false
-		}
 		return !m.onceClear || r.families.side == IntentNone && (!r.beside || now-r.besideAt >= calm)
 	}
 	switch {
@@ -530,7 +531,9 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 	}
 	if reset {
 		r.queue.clear()
-		r.heard = heard{}
+		// Solo lo oído: los tiempos de cada lado siguen, o el primer parpadeo
+		// contaría como medio segundo libre.
+		r.heard.forget()
 	}
 	if reset || r.presentation != nil && !r.current(*r.presentation, snapshot, true) {
 		why := TraceOutdated
@@ -704,6 +707,11 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		r.presentation = &message
 		r.traceMessage(TraceStarted, message, "")
 		if audio == ipc.AudioOutcomeStarted {
+			// Lo que empieza a sonar de un lado deja viejo lo que se sabía: hasta
+			// que acabe entero no hay nada oído.
+			if message.Intent.spotter() {
+				r.heard.forget()
+			}
 			r.sounding, r.soundingAt, r.soundingFor = message, now, message.length
 			if intents[message.Intent].class == classSafety && !message.Intent.spotter() {
 				// Solo el que suena: para saber si un coche al lado lo pisa antes de entenderse.

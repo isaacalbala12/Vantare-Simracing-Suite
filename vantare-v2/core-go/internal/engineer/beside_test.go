@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"vantare/core/internal/domain"
+	"vantare/core/internal/flows"
 	"vantare/core/internal/ipc"
 )
 
@@ -58,6 +59,45 @@ func TestAHeardCarIsNotRepeatedWhileItStays(t *testing.T) {
 	}
 }
 
+// Tras «uno a cada lado», el piloto tiene que saber que un lado quedó libre.
+func TestAfterThreeWideTheRemainingSideIsSaid(t *testing.T) {
+	k := newLane(t)
+	k.run(4*time.Second, true, false)
+	k.run(500*ms, true, true)
+	k.run(20*time.Second, true, false)
+	if !slices.Equal(k.voice.intents, []Intent{CarLeft, ThreeWide, CarLeft}) {
+		t.Fatal(k.voice.intents, k.starts)
+	}
+}
+
+// Ni la gasolina ni los boxes se cuelan en el hueco por delante del aviso de lado
+// que espera: cortados a los 50 ms gastarían su única repetición.
+func TestAGapDoesNotSlipFuelOrPitsAheadOfAWaitingSideCall(t *testing.T) {
+	for _, intent := range []Intent{FuelOne, PitExit} {
+		k := newLane(t)
+		k.run(500*ms, true, false)
+		if intent == FuelOne {
+			k.s.State.Player.Fuel = domain.Fuel{LevelL: domain.Reliable(1.0)}
+		} else {
+			k.s.Sequence++
+			event := flows.PitEvent{Cursor: flows.Cursor{Epoch: 1, Index: 1}, Sequence: k.s.Sequence, Car: 1}
+			ingest(t, k.r, k.s, Applied{Event: &event}, k.at, &k.out)
+		}
+		k.run(time.Second, true, true)
+		k.run(50*ms, true, false)
+		k.run(8*time.Second, true, true)
+		var heard []ipc.AudioOutcome
+		for _, d := range k.r.history {
+			if d.Message.Intent == intent.Key() {
+				heard = append(heard, d.Audio)
+			}
+		}
+		if !slices.Equal(heard, []ipc.AudioOutcome{ipc.AudioOutcomeFinished}) {
+			t.Error(intent.Key(), heard, k.voice.intents)
+		}
+	}
+}
+
 // Un hueco de una foto no cuela la amarilla delante del aviso de lado que espera,
 // y si el coche no vuelve la amarilla tampoco se queda esperando.
 func TestAGapDoesNotSlipAFlagAheadOfAWaitingSideCall(t *testing.T) {
@@ -91,25 +131,48 @@ func TestAGapDoesNotSlipAFlagAheadOfAWaitingSideCall(t *testing.T) {
 	}
 }
 
-// Tráfico al azar con lo que corta avisos en la vida real. Ningún coche que lleve
-// 4 s al lado sigue sin anunciarse; ninguno empieza siendo falso ni repite lo
-// oído entero. Solo cuentan los 4 s en marcha, fuera de boxes y por encima de la
-// velocidad mínima.
-func TestNoCarStaysBesideUnannounced(t *testing.T) {
-	for _, clip := range []time.Duration{800 * ms, 1500 * ms} {
+// Tráfico al azar con lo que corta avisos en la vida real. Con alguien al lado,
+// lo último que el piloto oyó entero no puede llevar más de 4 s siendo falso ni
+// incompleto; ningún aviso de lado empieza siendo falso ni repite lo oído. Solo
+// cuentan los segundos en marcha, fuera de boxes y por encima de la velocidad
+// mínima.
+func TestWhatWasLastHeardMatchesWhoIsBeside(t *testing.T) {
+	// Dos tráficos: con todo lo que corta a la vez cada par de segundos, y uno
+	// tranquilo, con coches que unas veces pasan fugaces y otras se quedan.
+	for _, c := range []struct {
+		clip  time.Duration
+		noise float64
+	}{{800 * ms, 1}, {1500 * ms, 1}, {800 * ms, 0.05}, {1500 * ms, 0.05}} {
+		clip, noise := c.clip, c.noise
 		r, voice := voiced(t, LocaleEs)
 		r.voice = sized{voice, clip}
 		s, out := moving(), &bytes.Buffer{}
 		random := rand.New(rand.NewPCG(7, 3049))
-		chance := func(percent float64) bool { return random.Float64()*100 < percent }
+		chance := func(percent float64) bool { return random.Float64()*100 < percent*noise }
+		dwell := func() int {
+			switch {
+			case noise == 1:
+				return 1 + random.IntN(160)
+			case random.IntN(2) == 0:
+				return 1 + random.IntN(30)
+			}
+			return 80 + random.IntN(320)
+		}
 		var on [2]bool
 		var until [2]int
-		var free, beside [2]int // fotos libre y al lado
-		var announced, counted [2]bool
+		var free [2]int  // fotos libre
+		var knows Intent // lo último que el piloto oyó entero
+		var wrong int    // fotos seguidas en que eso no es lo que hay
+		var counted bool
+		// Lo mismo, pero solo mientras lo que hay no cambia.
+		var held [2]bool // con los huecos de menos de medio segundo tapados
+		var still, stuck, changes int
+		var fewest = 1 << 30
+		var knownSession domain.SessionID
 		var slow, lost, silent int
 		var flagFrom, flagUntil time.Duration
 		var flagWaiting bool
-		var cars, unannounced, falseStarts, repeated int
+		var checked, stale, falseStarts, repeated int
 		var yellowWorst time.Duration
 		var lastHeard Intent
 		var photo [2]bool // lo que dice la última foto entregada
@@ -125,7 +188,7 @@ func TestNoCarStaysBesideUnannounced(t *testing.T) {
 			at := time.Duration(step) * 50 * ms
 			for side := range on {
 				if step >= until[side] {
-					on[side], until[side] = !on[side], step+1+random.IntN(160)
+					on[side], until[side] = !on[side], step+dwell()
 				}
 			}
 			if slow == 0 && chance(0.7) {
@@ -139,7 +202,7 @@ func TestNoCarStaysBesideUnannounced(t *testing.T) {
 			if lost == 0 && chance(0.7) {
 				lost = 1 + random.IntN(15)
 			}
-			if at >= flagUntil && chance(0.2) {
+			if at >= flagUntil && random.IntN(500) == 0 {
 				flagFrom, flagUntil, flagWaiting = at, at+15*time.Second, true
 			}
 			s.Sequence++
@@ -201,14 +264,12 @@ func TestNoCarStaysBesideUnannounced(t *testing.T) {
 				if d.Audio != ipc.AudioOutcomeFinished {
 					lastHeard = IntentNone // cortado: no cuenta como oído
 				} else {
+					knows = intent
 					lastHeard = intent
 					for k, named := range names(intent) {
 						if named && freedAt[k] > startedAt {
 							lastHeard = IntentNone // ya no habla de quien hay
 						}
-					}
-					for k, named := range names(intent) {
-						announced[k] = announced[k] || named
 					}
 				}
 			}
@@ -228,38 +289,75 @@ func TestNoCarStaysBesideUnannounced(t *testing.T) {
 					}
 				}
 			}
-			sounding := [2]bool{}
-			if r.activeDelivery != 0 && r.sounding.Intent.spotter() {
-				sounding = names(r.sounding.Intent)
+			if delivered && s.State.Session.ID != knownSession {
+				knows, knownSession = IntentNone, s.State.Session.ID
 			}
 			for side := range on {
-				if !truth[side] {
-					free[side]++
-					if !audible {
-						beside[side] = 0
-					}
-					if free[side] >= 10 { // medio segundo: quien llegue es otro
-						freedAt[side] = at
-						beside[side], announced[side], counted[side] = 0, false, false
-						if names(lastHeard)[side] {
-							lastHeard = IntentNone
-						}
-					}
+				if truth[side] {
+					free[side] = 0
 					continue
 				}
-				free[side] = 0
-				if beside[side]++; beside[side] == 80 { // 4 s
-					cars++
-					if !announced[side] && !sounding[side] && !counted[side] {
-						unannounced, counted[side] = unannounced+1, true
+				if free[side]++; free[side] >= 10 { // medio segundo: quien llegue es otro
+					freedAt[side] = at
+					if names(lastHeard)[side] {
+						lastHeard = IntentNone
+					}
+					if names(knows)[side] {
+						knows = IntentNone
 					}
 				}
 			}
+			var now [2]bool
+			for side := range now {
+				now[side] = audible && (truth[side] || held[side] && free[side] < 10)
+			}
+			if now != held {
+				held, still = now, 0
+				changes++
+			}
+			switch {
+			case held == [2]bool{} || names(knows) == held:
+				still = 0
+			case r.activeDelivery != 0 && r.sounding.Intent.spotter() && names(r.sounding.Intent) == held:
+			default:
+				if still++; still == 80 {
+					stuck++
+				}
+			}
+			if truth == [2]bool{} || names(knows) == truth {
+				wrong, counted, changes = 0, false, 0
+				continue
+			}
+			sounding := r.activeDelivery != 0 && r.sounding.Intent.spotter() && names(r.sounding.Intent) == truth
+			if wrong++; wrong == 80 { // 4 s
+				checked++
+			}
+			if wrong >= 80 && !counted && !sounding {
+				stale, counted, fewest = stale+1, true, min(fewest, changes)
+			}
 		}
-		t.Logf("clip %v: %d coches de 4 s, %d sin anunciar, %d falsos, %d repetidos, amarilla máx %v",
-			clip, cars, unannounced, falseStarts, repeated, yellowWorst)
-		if cars < 100 || unannounced != 0 || falseStarts != 0 || repeated != 0 {
-			t.Error("tráfico", clip)
+		t.Logf("ruido %v, clip %v: con el estado quieto, %d veces 4 s sin oírlo; cambiando, %d de %d (mínimo %d cambios); %d falsos, %d repetidos, amarilla máx %v",
+			noise, clip, stuck, stale, checked, fewest, falseStarts, repeated, yellowWorst)
+		if falseStarts != 0 || repeated != 0 || stuck != 0 {
+			t.Error("tráfico", noise, clip)
 		}
+	}
+}
+
+// Un reinicio no convierte un parpadeo en «el lado quedó libre»: lo que se oye
+// entero después cuenta, y una foto lenta no lo hace repetir.
+func TestABlinkAfterAResetIsNotAFreeSide(t *testing.T) {
+	k := newLane(t)
+	k.run(3*time.Second, true, true)
+	k.s.State.Session.ID++ // reinicia: se vuelve a decir
+	k.run(50*ms, true, true)
+	k.run(100*ms, true, false) // un parpadeo justo después
+	k.run(2*time.Second, true, true)
+	k.s.State.Player.Telemetry.SpeedMps = domain.Reliable(9.0)
+	k.run(50*ms, true, true)
+	k.s.State.Player.Telemetry.SpeedMps = domain.Reliable(40.0)
+	k.run(2*time.Second, true, true)
+	if !slices.Equal(k.voice.intents, []Intent{ThreeWide, ThreeWide}) {
+		t.Fatal("repite", k.voice.intents, k.starts)
 	}
 }

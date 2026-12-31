@@ -38,6 +38,11 @@ export const calendarHubText = {
     offline: (time: string) => `Sin conexión: horario guardado a las ${time}.`,
     backup: "Horario de respaldo de RaceControl.",
   },
+  check: {
+    working: "Buscando horario…",
+    done: "Horario comprobado",
+    failed: "No se ha podido actualizar",
+  },
   actions: {
     alerts: "Configurar avisos",
     export: "Llevar a mi calendario",

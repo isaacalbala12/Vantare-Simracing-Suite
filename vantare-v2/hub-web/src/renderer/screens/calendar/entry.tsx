@@ -267,6 +267,7 @@ export default function CalendarEntry() {
       health={health}
       now={state.now}
       busy={state.busy}
+      check={state.check}
       canUtc={preferences.canUtc}
       onAlerts={openAlerts}
       onExport={openIcs}

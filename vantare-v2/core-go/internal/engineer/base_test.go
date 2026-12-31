@@ -87,13 +87,24 @@ func TestVariantsAreExhaustedBeforeRepeating(t *testing.T) {
 	if !slices.Equal(got, draw(7)) || slices.Equal(got, draw(8)) {
 		t.Fatal("la semilla manda")
 	}
+	// Cinco grabaciones con texto; si hay más de uno, no suena dos veces seguidas.
 	for _, intent := range Intents {
 		seen := map[string]bool{}
 		for _, text := range intents[intent].es {
 			seen[text] = true
 		}
-		if len(seen) != Variants || seen[""] {
-			t.Error(intent.Key(), "cinco frases distintas")
+		if seen[""] {
+			t.Error(intent.Key(), "variante sin texto")
+		}
+		d, last := newDecks(7), ""
+		for range 200 {
+			v, _ := d.peek(intent, 0)
+			d.spend(intent, v)
+			text := intent.variantText(LocaleEs, v)
+			if len(seen) > 1 && text == last {
+				t.Fatal(intent.Key(), "repite", text)
+			}
+			last = text
 		}
 	}
 }

@@ -25,7 +25,7 @@ export const engineer = {
   noAccess: "Tu cuenta no tiene acceso al Ingeniero",
   unknownAccess: "No se ha podido comprobar tu acceso al Ingeniero",
   onHelp:
-    "Habla en cuanto sales a pista. Lo que puede esperar no te lo suelta en una frenada que ya conoce ni en plena pelea, y va cambiando de frase.",
+    "Habla en cuanto sales a pista. Lo que no corre prisa no empieza mientras frenas. En plena pelea dice solo lo importante, y va cambiando de frase.",
   offVoice: "Te avisa con frases cortas mientras conduces",
   offWritten: "Apunta los avisos de cada sesión para que los repases al acabar",
   notRunningHelp: "El Ingeniero no responde. Tus overlays siguen igual.",

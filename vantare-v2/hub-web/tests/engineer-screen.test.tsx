@@ -167,8 +167,7 @@ it("says what it does by itself", async () => {
   mount("encendido");
   await ready(text.on);
   const help = screen.getByText(text.onHelp).textContent;
-  for (const word of ["frenada", "pelea", "frase"])
-    expect(help).toContain(word);
+  for (const word of ["frenas", "pelea", "frase"]) expect(help).toContain(word);
 });
 
 it("turns off at once and saves it", async () => {

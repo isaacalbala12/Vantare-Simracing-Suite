@@ -214,3 +214,20 @@ it("says in the fuel row what ACC lacks, only with ACC installed", async () => {
     screen.getByText("Medio depósito, 2 litros y 1 litro. En ACC no."),
   ).toBeTruthy();
 });
+
+it("saves the radio noise from its own row, under the volume", async () => {
+  const host = mount("encendido");
+  await ready(text.on);
+  const sliders = screen.getAllByRole("slider");
+  expect(sliders.map((slider) => slider.getAttribute("aria-label"))).toEqual([
+    text.volume,
+    text.radioNoise,
+  ]);
+  const noise = screen.getByRole("slider", { name: text.radioNoise });
+  expect(noise.getAttribute("aria-valuenow")).toBe("30");
+  fireEvent.keyDown(noise, { key: "ArrowRight" });
+  await waitFor(() =>
+    expect(host.saves()).toMatchObject([{ radioNoise: 31, volume: 70 }]),
+  );
+  await waitFor(() => expect(noise.getAttribute("aria-valuenow")).toBe("31"));
+});

@@ -103,6 +103,8 @@ type Engine struct {
 	config       Config
 	stored       Stored
 	fromStored   bool // el último cálculo salió de lo guardado
+	spent        [2]spent
+	unproven     bool // lo guardado aún no se ha contrastado con lo gastado
 	epoch        uint64
 	session      domain.SessionID
 	me           lapTrack
@@ -233,6 +235,20 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 		e.fuel.observe(at, level, fuelOK, pits, 0.05)
 		e.energy.observe(at, energy, energyOK, pits, 0.005)
 	}
+	// Lo guardado es de seco, y nunca puede quedar muy por encima de lo que el
+	// coche gasta de verdad: pudo medirse con el consumo multiplicado.
+	stored, capped := e.stored, false
+	var used, usedVE float64
+	if neutral {
+		e.spent = [2]spent{}
+	} else {
+		used, usedVE = e.spent[0].rate(at, level, fuelOK, 0.05), e.spent[1].rate(at, energy, energyOK, 0.005)
+		capped = limit(&stored.Fuel, &stored.FuelTypical, used)
+		capped = limit(&stored.Energy, &stored.EnergyTypical, usedVE) || capped
+	}
+	if e.wet || damp(&s.Session.Weather) {
+		stored = Stored{}
+	}
 	if !fuelOK {
 		return e.hold("falta nivel o capacidad de combustible", now)
 	}
@@ -277,8 +293,8 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 		}
 		return fuel, ve
 	}
-	fuel, ve := tanks(e.stored)
-	if fuel.rate == 0 {
+	fuel, ve := tanks(stored)
+	if fuel.rate == 0 && !e.fromStored {
 		return e.hold(reasonFewLaps, now)
 	}
 	if hasEnergy && ve.rate == 0 && missing == "" {
@@ -296,24 +312,25 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	}
 	// Lo guardado solo sirve para avisar de que no se llega, y solo si tampoco
 	// se llega con su consumo típico. Si no, se hace lo mismo que sin él.
-	if (fuel.stored || ve.stored) && e.last.Action != Stop && !fuel.short(race) && !ve.short(race) {
+	if (fuel.stored || ve.stored) && (capped || e.last.Action != Stop && !e.fuelShort) && !fuel.short(race) && !ve.short(race) {
 		fuel, ve = tanks(Stored{})
 		if missing != "" {
 			ve = tank{}
 		}
-		if fuel.rate == 0 {
-			return e.hold(reasonFewLaps, now)
-		}
-		if hasEnergy && ve.rate == 0 && missing == "" {
-			missing = reasonNoUse
-		}
 	}
-	// Con la primera vuelta propia lo guardado se olvida, y con ello lo que se
-	// dijo: desde aquí todo es como si no existiera.
+	// Al dejar de usar lo guardado (ya hay vuelta propia, o no se sostiene) se
+	// olvida también lo que se dijo con ello: desde aquí es como si no existiera.
 	if e.fromStored && !fuel.stored && !ve.stored {
 		e.last, e.window, e.finish, e.fuelShort = Advice{}, window{}, steady{}, false
 	}
 	e.fromStored = fuel.stored || ve.stored
+	e.unproven = e.fromStored && used <= 0 && !fuel.urgent() && !ve.urgent()
+	if fuel.rate == 0 {
+		return e.hold(reasonFewLaps, now)
+	}
+	if hasEnergy && ve.rate == 0 && missing == "" {
+		missing = reasonNoUse
+	}
 	if missing != "" {
 		return e.fuelAlone(photo, missing, race, fuel, neutral, now)
 	}
@@ -323,6 +340,7 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	if fuel.stored || ve.stored { // con un consumo tan alto se abriría en falso
 		a.FirstStopLap = 0
 	}
+	e.soften(&a)
 	a.ReserveCut = fuel.cut || ve.cut
 	a.Version, a.ValidUntil = Version, photo.Origin.ReceivedAt+domain.StallLimit
 	few := fuelSamples.count < minSamples || (ve.rate > 0 && energySamples.count < minSamples)
@@ -371,6 +389,14 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	return e.affirm(a, at.laps, now)
 }
 
+// soften quita las prisas a lo que sale de un consumo guardado sin contrastar:
+// dice que no llega y la última vuelta, no «para ya».
+func (e *Engine) soften(a *Advice) {
+	if e.unproven && (a.Alert == AlertNow || a.Alert == AlertSoon) {
+		a.Alert = AlertShort
+	}
+}
+
 // fuelAlone es lo que se puede decir sin saber la energía: que ni la gasolina
 // alcanza. Nunca que llegas, ni cuándo parar: la energía puede acabarse antes.
 func (e *Engine) fuelAlone(photo *domain.Snapshot, missing string, race int, fuel tank, neutral bool, now time.Duration) Advice {
@@ -388,6 +414,7 @@ func (e *Engine) fuelAlone(photo *domain.Snapshot, missing string, race int, fue
 	if held := e.hold(missing, now); held.Held == Stop || !e.fuelShort {
 		return held
 	}
+	e.soften(&a)
 	return Advice{Version: Version, Action: Stop, Reason: missing, Confidence: Indicative, ValidUntil: photo.Origin.ReceivedAt + domain.StallLimit,
 		RaceLaps: race, MarginLaps: min(a.MarginLaps, 0), Fuel: Resource{LapsLeft: a.Fuel.LapsLeft, PerLap: a.Fuel.PerLap, Dispersion: a.Fuel.Dispersion},
 		MinimumStops: -1, Alert: a.Alert}

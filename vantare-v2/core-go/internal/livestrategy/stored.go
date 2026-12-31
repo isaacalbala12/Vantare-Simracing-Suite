@@ -79,6 +79,13 @@ const (
 	leastLapL = 0.25
 )
 
+// damp dice si la pista ya no cuenta como seca.
+func damp(w *domain.Weather) bool {
+	wetness, _ := w.TrackWetness.Current()
+	rain, _ := w.Rain.Current()
+	return max(wetness, rain) >= dryBelow
+}
+
 // Recorder mide las vueltas limpias y secas de una sesión, de cualquier tipo,
 // se pida o no el consejo.
 type Recorder struct {
@@ -92,11 +99,8 @@ func (r *Recorder) Observe(photo *domain.Snapshot) (Lap, bool) {
 	s := &photo.State
 	car := s.PlayerCar()
 	now := photo.Origin.ReceivedAt
-	w := &s.Session.Weather
-	wetness, _ := w.TrackWetness.Current()
-	rain, _ := w.Rain.Current()
 	if car == nil || s.DrivingSituation.OffTrack() || s.SourceState != domain.SourceStateLive ||
-		neutralized(s) || !green(&s.Session) || max(wetness, rain) >= dryBelow {
+		neutralized(s) || !green(&s.Session) || damp(&s.Session.Weather) {
 		r.fuel.interrupt()
 		r.energy.interrupt()
 		return Lap{}, false

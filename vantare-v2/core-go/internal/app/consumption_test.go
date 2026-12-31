@@ -260,7 +260,16 @@ func TestConsumoTopeDeArchivos(t *testing.T) {
 	for i := range consumptionFiles {
 		ours = append(ours, write(fmt.Sprintf("%032x.json", i)))
 	}
+	// Con fecha futura en los demás, el recién guardado tampoco se borra.
+	for _, path := range ours {
+		if err := os.Chtimes(path, old.Add(48*time.Hour), old.Add(48*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	c.run(consumptionJob{livestrategy.Key{Track: "Spa"}, consumptionSession{1, laps(3, 3)}})
+	if locks, _ := filepath.Glob(filepath.Join(c.dir, "*.json.lock")); len(locks) != 0 {
+		t.Errorf("quedan bloqueos: %v", locks)
+	}
 	left := 0
 	for _, path := range ours {
 		if _, err := os.Stat(path); err == nil {
@@ -274,5 +283,53 @@ func TestConsumoTopeDeArchivos(t *testing.T) {
 	}
 	if left != consumptionFiles-1 {
 		t.Errorf("quedan %d antiguos", left)
+	}
+}
+
+// Serve pasa --live al consejo y la rutina de disco guarda lo que le llega.
+func TestConsumoConElNucleo(t *testing.T) {
+	for _, live := range []bool{false, true} {
+		root := t.TempDir()
+		t.Setenv("VANTARE_NATIVE_DATA_ROOT", root)
+		args := Args{Live: live, Simulator: "lmu", Speed: 1, Pipe: fmt.Sprintf("vantare-consumo-%d-%v", os.Getpid(), live)}
+		if !live {
+			args.Replay = "../../../testdata/rust-port/lmu47-high-rate-60s.tar.gz"
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- Serve(ctx, args, nil) }()
+		dir := filepath.Join(root, "Vantare", "native", "consumo")
+		exists := func() bool { _, err := os.Stat(dir); return err == nil }
+		for wait := time.Now().Add(2 * time.Second); !exists() && time.Now().Before(wait); {
+			time.Sleep(20 * time.Millisecond)
+		}
+		if exists() != live {
+			t.Errorf("en vivo %v: carpeta %v", live, exists())
+		}
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("el núcleo no cerró")
+		}
+	}
+}
+
+func TestConsumoRutinaDeDisco(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := watchConsumption(ctx, t.TempDir())
+	key := livestrategy.Key{Track: "Spa"}
+	c.jobs <- consumptionJob{key, consumptionSession{1, laps(3, 3)}}
+	for wait := time.Now().Add(5 * time.Second); c.read.Load() == nil; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(wait) {
+			t.Fatal("no guarda")
+		}
+	}
+	if _, err := os.Stat(c.path(key)); err != nil {
+		t.Fatal(err)
 	}
 }

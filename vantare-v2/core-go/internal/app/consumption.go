@@ -78,6 +78,9 @@ func newConsumption(dir string) *consumption {
 func watchConsumption(ctx context.Context, dir string) *consumption {
 	c := newConsumption(dir)
 	guard.Go("consumo guardado", func() {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			log.Printf("vantare: sin carpeta para el consumo: %v", err)
+		}
 		for {
 			select {
 			case job := <-c.jobs:
@@ -168,12 +171,12 @@ func (c *consumption) run(job consumptionJob) {
 		}
 		data, err := json.Marshal(file)
 		if err == nil {
-			err = files.Save(path, data, files.Replace, files.Options{Limit: consumptionLimit})
+			err = files.Save(path, data, files.Replace, files.Options{Limit: consumptionLimit, SiblingBase: filepath.Join(c.dir, "consumo")})
 		}
 		if err != nil {
 			log.Printf("vantare: consumo sin guardar: %v", err)
 		} else {
-			c.prune()
+			c.prune(path)
 		}
 	}
 	var laps []livestrategy.Lap
@@ -186,15 +189,16 @@ func (c *consumption) run(job consumptionJob) {
 // consumptionName es como se llaman nuestros archivos: ningún otro se borra.
 var consumptionName = regexp.MustCompile(`^[0-9a-f]{32}\.json$`)
 
-// prune borra los archivos más antiguos cuando hay demasiados.
-func (c *consumption) prune() {
+// prune borra los archivos más antiguos cuando hay demasiados; nunca el recién
+// guardado, aunque otros tengan fecha futura.
+func (c *consumption) prune(saved string) {
 	entries, err := os.ReadDir(c.dir)
 	if err != nil {
 		return
 	}
 	var ours []os.FileInfo
 	for _, e := range entries {
-		if !e.Type().IsRegular() || !consumptionName.MatchString(e.Name()) {
+		if !e.Type().IsRegular() || !consumptionName.MatchString(e.Name()) || e.Name() == filepath.Base(saved) {
 			continue
 		}
 		if info, err := e.Info(); err == nil {
@@ -202,7 +206,7 @@ func (c *consumption) prune() {
 		}
 	}
 	slices.SortFunc(ours, func(a, b os.FileInfo) int { return a.ModTime().Compare(b.ModTime()) })
-	for _, info := range ours[:max(0, len(ours)-consumptionFiles)] {
+	for _, info := range ours[:max(0, len(ours)-(consumptionFiles-1))] {
 		if err := os.Remove(filepath.Join(c.dir, info.Name())); err != nil {
 			log.Printf("vantare: consumo antiguo sin borrar: %v", err)
 		}

@@ -101,25 +101,44 @@ func TestGuardadoNoSeDesdice(t *testing.T) {
 	}
 }
 
-// Con gasolina de sobra y pocas vueltas por delante, el guardado acertado no
-// ordena parar más que no tener nada.
+// mezcla es lo guardado tras tantas vueltas normales como con el consumo al
+// doble: el típico queda en el doble.
+func mezcla(r r13Race) Stored {
+	var laps []Lap
+	for i := range 80 {
+		fuel := 90 / r.stint * (.97 + .06*float64(i%7)/6)
+		if i >= 40 {
+			fuel *= 2
+		}
+		laps = append(laps, Lap{Fuel: fuel})
+	}
+	return High(laps)
+}
+
+// Con gasolina de sobra y pocas vueltas por delante, lo guardado no hace parar
+// más que no tener nada: ni acertado, ni un 15 % alto, ni mezclado con sesiones
+// al doble de consumo. El acertado además no lo dice.
 func TestGuardadoSinOrdenesFalsas(t *testing.T) {
 	const seeds = 30
+	stores := []func(r13Race) Stored{
+		func(r13Race) Stored { return Stored{} },
+		func(r r13Race) Stored { return storedFor(r, 1) },
+		func(r r13Race) Stored { return storedFor(r, 1.15) },
+		mezcla,
+	}
 	for _, c := range []struct{ laps, left int }{
 		{4, 4}, {5, 5}, {6, 6}, {8, 8}, {12, 12}, {30, 3}, {30, 4}, {30, 5},
 	} {
 		for _, spare := range []float64{.4, .7, 1, 1.5} {
-			var orders, now [2]int
-			for i, scale := range []float64{0, 1} {
+			var said, now, stops [4]int
+			for i, stored := range stores {
 				for seed := range uint64(seeds) {
 					r := r13Race{seed: seed + 1, laps: c.laps, dur: float64(c.laps) * 100, pace: 100, noise: .03, paceNoise: .01, wet: .88,
 						stint: float64(c.laps) + spare, rivals: []r13Rival{{pace: 101}}}
 					if c.left < c.laps {
 						r.open = float64(c.laps-c.left)/float64(c.laps) + .003
 					}
-					if scale > 0 {
-						r.stored = storedFor(r, scale)
-					}
+					r.stored = stored(r)
 					stop, box := 0, 0
 					r.see = func(_ float64, _ int, _, _ float64, a Advice) {
 						if a.Shown() == Stop {
@@ -129,13 +148,19 @@ func TestGuardadoSinOrdenesFalsas(t *testing.T) {
 							}
 						}
 					}
-					r13Run(r)
-					orders[i], now[i] = orders[i]+stop, now[i]+box
+					s := r13Run(r)
+					said[i], now[i], stops[i] = said[i]+stop, now[i]+box, stops[i]+min(1, s.stops)
 				}
 			}
-			if orders[1] > orders[0] || now[1] > now[0] {
-				t.Errorf("%d vueltas, quedan %d, sobran %.1f: «no llegas» %d y «para ya» %d de %d; sin guardado, %d y %d",
-					c.laps, c.left, spare, orders[1], now[1], seeds, orders[0], now[0])
+			// Con un dato malo se admite un «para ya» suelto al abrir a 3.
+			loose := 0
+			if c.left == 3 && spare < .5 {
+				loose = 1
+			}
+			if said[1] > said[0] || now[1] > now[0] || stops[1] > stops[0] ||
+				now[2] > now[0]+loose || stops[2] > stops[0] || now[3] > now[0]+loose || stops[3] > stops[0] {
+				t.Errorf("%d vueltas, quedan %d, sobran %.1f, de %d (sin, acertado, 15 %% alto, mezcla): «no llegas» %v, «para ya» %v, paradas %v",
+					c.laps, c.left, spare, seeds, said, now, stops)
 			}
 		}
 	}
@@ -169,5 +194,84 @@ func TestGuardadoSeOlvidaConUnaVueltaPropia(t *testing.T) {
 				t.Fatalf("energía %v, foto %d: sin guardado %+v; con él %+v", energy, n, a, b)
 			}
 		}
+	}
+}
+
+// carrera es foto de una carrera de 20 vueltas en la que la gasolina da para
+// gasto de 2 l.
+func carrera(e *Engine, s, level float64, change func(*domain.State)) Advice {
+	p := foto(s, func(st *domain.State) {
+		st.Session.Kind = domain.Reliable(domain.SessionKind{Tag: domain.SessionKindRace})
+		st.Session.LapsTotal = domain.Reliable(uint32(20))
+		st.Cars[0].Position = domain.Reliable(uint32(1))
+		st.Player.Fuel.LevelL = domain.Reliable(level - (s-100)/50)
+		if change != nil {
+			change(st)
+		}
+	})
+	return e.Update(p, p.Origin.ReceivedAt)
+}
+
+// Sin lectura de energía y con el nivel justo, el ruido no hace parpadear.
+func TestGuardadoSinEnergiaNoParpadea(t *testing.T) {
+	e := New(Config{})
+	e.SetStored(Stored{Fuel: 2.05, FuelTypical: 2})
+	changes, prev := 0, Action("")
+	for n := range 896 {
+		s := 120 + float64(n)*.2
+		a := carrera(e, s, 38+.02*float64(1-2*(n%2)), func(st *domain.State) { st.Cars[0].Class = &domain.Class{Name: "LMGT3"} })
+		if n > 0 && a.Shown() != prev {
+			changes++
+		}
+		prev = a.Shown()
+	}
+	if changes > 2 {
+		t.Errorf("%d cambios", changes)
+	}
+}
+
+// Lo guardado es de seco: con lluvia o pista mojada no se usa.
+func TestGuardadoNoEnMojado(t *testing.T) {
+	for name, c := range map[string]struct {
+		change func(*domain.State)
+		want   Action
+	}{
+		"seco":         {nil, Stop},
+		"lluvia":       {func(s *domain.State) { s.Session.Weather.Rain = domain.Reliable(.3) }, ""},
+		"pista húmeda": {func(s *domain.State) { s.Session.Weather.TrackWetness = domain.Reliable(.07) }, ""},
+	} {
+		e := New(Config{})
+		e.SetStored(Stored{Fuel: 2, FuelTypical: 2})
+		var a Advice
+		for s := 120.0; s <= 130; s++ {
+			a = carrera(e, s, 10, c.change)
+		}
+		if a.Shown() != c.want {
+			t.Errorf("%s: %+v", name, a)
+		}
+	}
+}
+
+// Basta con que no alcance la energía, o la reserva del plan.
+func TestGuardadoEnergiaYReserva(t *testing.T) {
+	e := New(Config{})
+	e.SetStored(Stored{Fuel: 2, FuelTypical: 2, Energy: .08, EnergyTypical: .08})
+	var a Advice
+	for s := 120.0; s <= 130; s++ {
+		a = carrera(e, s, 80, func(st *domain.State) {
+			st.Cars[0].Class = &domain.Class{Name: "LMGT3"}
+			st.Player.Fuel.Energy = domain.Reliable(.5 - (s-100)/1250)
+		})
+	}
+	if a.Shown() != Stop {
+		t.Errorf("energía: %+v", a)
+	}
+	full := tank{level: 10.5, rate: 2, typical: 2}
+	if full.short(5) {
+		t.Error("sin reserva llega")
+	}
+	full.reserve = Reserve{Laps: 1}
+	if !full.short(5) {
+		t.Error("con la reserva del plan no llega")
 	}
 }

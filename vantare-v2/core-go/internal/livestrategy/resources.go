@@ -6,6 +6,36 @@ import (
 	"vantare/core/internal/domain"
 )
 
+// spent es lo gastado desde que se abrió, sin esperar a meta.
+type spent struct {
+	ok                bool
+	from, start, last float64
+}
+
+// rate es el gasto por vuelta; 0 hasta llevar media medida sin repostar.
+func (s *spent) rate(at position, level float64, ok bool, epsilon float64) float64 {
+	pos := float64(at.laps) + at.done
+	if !ok || !at.measured || !s.ok || level > s.last+epsilon || pos < s.from {
+		*s = spent{ok && at.measured, pos, level, level}
+		return 0
+	}
+	s.last = level
+	if n := pos - s.from; n >= spentLaps {
+		return (s.start - level) / n
+	}
+	return 0
+}
+
+// limit baja lo guardado a lo que el coche está gastando, con holgura.
+func limit(high, typical *float64, rate float64) bool {
+	rate *= spentSlack
+	if rate <= 0 || rate >= *typical {
+		return false
+	}
+	*high, *typical = min(*high, rate*storedMargin), rate
+	return true
+}
+
 // lapMeter mide el gasto de cada vuelta entre dos pasos por meta.
 type lapMeter struct {
 	at           position
@@ -147,6 +177,11 @@ const (
 	leaveLaps = 0.3
 	// storedMargin es lo que se añade al consumo guardado, que ya es el alto.
 	storedMargin = 1.05
+	// Con spentLaps vueltas medidas desde que se abrió, el típico guardado no
+	// pasa de lo gastado por spentSlack.
+	spentLaps, spentSlack = 0.5, 1.10
+	// Sin medir aún, con lo guardado no se apremia salvo que quede menos.
+	urgentLaps = 1
 	// maxSaving es lo más que alguien ahorra de verdad por vuelta.
 	maxSaving = 0.12
 )
@@ -196,6 +231,9 @@ func (t tank) short(laps int) bool {
 	}
 	return t.level < rate*(float64(laps-1)+left+t.reserve.Laps)+t.reserve.Amount
 }
+
+// urgent dice que no queda ni para urgentLaps vueltas típicas.
+func (t tank) urgent() bool { return t.rate > 0 && t.level < urgentLaps*t.typical }
 
 // atLeast sube el consumo si unas vueltas aparte dan claramente más.
 func (t *tank) atLeast(measured samples) {

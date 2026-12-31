@@ -24,7 +24,7 @@ func TestSettingsMoveFromV1ToV2(t *testing.T) {
 	now := time.Now()
 	next := func() error { now = now.Add(time.Second); return d.poll(now) }
 	check(t, next())
-	want := ipc.EngineerSettings2{Version: 2, Locale: "en", Spotter: true, Strategy: true,
+	want := ipc.EngineerSettings2{Version: 2, Locale: "en", Spotter: true, Strategy: true, RadioNoise: 30,
 		Families: ipc.EngineerFamilies{Flags: true, Laps: true}}
 	if d.settings != want {
 		t.Fatal(d.settings)

@@ -153,8 +153,9 @@ func attenuate(wav []byte, volume uint8) {
 
 // speaker es la voz que usa la radio.
 type speaker interface {
-	// play devuelve false si no hay carpeta: la voz está desactivada.
-	play(_ Locale, _ Intent, volume uint8, now time.Duration) (bool, error)
+	// play devuelve false si no hay carpeta: la voz está desactivada. noise es
+	// el ruido de radio que se le pone, de 0 a 100.
+	play(_ Locale, _ Intent, volume, noise uint8, now time.Duration) (bool, error)
 	stop() error
 	// tick devuelve true al terminar el clip en curso.
 	tick(time.Duration) (bool, error)
@@ -177,7 +178,7 @@ func newVoice(root string) (*cachedVoice, error) {
 }
 
 // play true significa que WinMM aceptó el inicio, no que se haya oído.
-func (v *cachedVoice) play(locale Locale, intent Intent, volume uint8, now time.Duration) (bool, error) {
+func (v *cachedVoice) play(locale Locale, intent Intent, volume, noise uint8, now time.Duration) (bool, error) {
 	if v.root == "" {
 		return false, nil
 	}
@@ -185,6 +186,9 @@ func (v *cachedVoice) play(locale Locale, intent Intent, volume uint8, now time.
 	path, wav, duration, err := resolveClip(v.root, locale, intent, mp3Duration)
 	if err != nil {
 		return false, err
+	}
+	if wav != nil { // un MP3 suena como está
+		wav, duration = radioWav(wav, noise)
 	}
 	if err := v.stop(); err != nil {
 		return false, err

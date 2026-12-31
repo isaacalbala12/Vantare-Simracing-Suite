@@ -143,7 +143,7 @@ func TestPCMContract(t *testing.T) {
 func TestVoiceWithoutClips(t *testing.T) {
 	silent, err := newVoice("")
 	check(t, err)
-	if played, err := silent.play(LocaleEs, FuelOne, 100, 0); played || err != nil {
+	if played, err := silent.play(LocaleEs, FuelOne, 100, 30, 0); played || err != nil {
 		t.Fatal(played, err)
 	}
 	root := t.TempDir()

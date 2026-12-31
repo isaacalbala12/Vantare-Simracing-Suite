@@ -7,6 +7,10 @@ export type EngineerPrefs = { enabled: boolean, locale: EngineerLocale,
  */
 volume: number, 
 /**
+ * Ruido de fondo de la radio, 0 a 100.
+ */
+radioNoise: number, 
+/**
  * Vacía es sin tecla.
  */
 muteKey: string, spotter: boolean, flags: boolean, fuel: boolean, pitstops: boolean, laps: boolean, };

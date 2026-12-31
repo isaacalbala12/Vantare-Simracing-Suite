@@ -155,3 +155,16 @@ func TestInstalledEngineerGivesUpUntilAskedAgain(t *testing.T) {
 		t.Fatal(code, i.lines(i.log))
 	}
 }
+
+// Un engineer-2.json de antes del ruido de radio sigue encendiéndolo.
+func TestTheEngineerSwitchReadsADocumentWithoutRadioNoise(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "engineer-2.json")
+	old := `{"version":2,"enabled":true,"locale":"es","families":{"fuel":true,"flags":true,"pitstops":true,"laps":true},` +
+		`"spotter":true,"strategy":true,"volume":70,"mute_key":"","restart":0}`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !engineerSwitch(path)() {
+		t.Fatal("apagado")
+	}
+}

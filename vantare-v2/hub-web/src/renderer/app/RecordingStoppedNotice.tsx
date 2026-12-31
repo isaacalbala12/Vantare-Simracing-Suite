@@ -61,6 +61,7 @@ export function RecordingStoppedNotice({ hidden }: { hidden?: boolean }) {
     <Callout
       tone="warn"
       title={recordingStatusText.lastSessionStopped}
+      full={recordingStatusText.lastSessionStopped}
       actions={
         <ActionGroup>
           <Button

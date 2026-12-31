@@ -60,6 +60,7 @@ export function create(context: MockContext): MockHandler {
   // Inicio enseña la fila de Estrategia, que hoy es de quien tiene la beta.
   if (
     sceneName === "strategy-menu" ||
+    sceneName === "avisos-barra" ||
     sceneName.startsWith("ingeniero-") ||
     homeScene(sceneName)
   )
@@ -67,6 +68,7 @@ export function create(context: MockContext): MockHandler {
   // «Funciones en pruebas» belongs to testers on any channel: these scenes are one.
   if (
     sceneName === "strategy-menu" ||
+    sceneName === "avisos-barra" ||
     sceneName.startsWith("ingeniero-") ||
     sceneName.startsWith("privacidad-beta-")
   ) {
@@ -123,7 +125,7 @@ export function create(context: MockContext): MockHandler {
           result: { method: "settings.get", value: settings },
         };
       case "settings.update": {
-        if (sceneName === "ajustes-error")
+        if (sceneName === "ajustes-error" || sceneName === "avisos-barra")
           return { kind: "failure", id, error: { kind: "io" } };
         if (
           settings.protected ||

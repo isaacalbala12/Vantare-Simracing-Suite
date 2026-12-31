@@ -50,6 +50,9 @@ export function createMockHostWithTrustedReview(
     ) ??
     studioStateVisual.exec(sceneName) ??
     studioFieldVisual.exec(sceneName) ??
+    /^visual-(dark|light):(avisos-barra|ajustes-error|cuenta-error)$/.exec(
+      sceneName,
+    ) ??
     /^visual-(dark|light):(launcher-review-(?:question|reviewing|trusted|declined|changed|expired|unavailable|too-long|blocked-lookalike|blocked-unusual-path|changed-blocked|awaiting-confirmation))$/.exec(
       sceneName,
     ) ??

@@ -2,6 +2,9 @@ import type { Closed } from "../app/navigation";
 
 /** Textos del armazón de la maqueta A. */
 export const frameText = {
+  nextNotice: (title: string) => `Ver el siguiente aviso: ${title}`,
+  otherNotices: (titles: string[]) =>
+    `${titles.length === 1 ? "Hay otro aviso" : "Hay otros avisos"}: ${titles.join(". ")}`,
   sections: {
     home: "Inicio",
     calendar: "Calendario",

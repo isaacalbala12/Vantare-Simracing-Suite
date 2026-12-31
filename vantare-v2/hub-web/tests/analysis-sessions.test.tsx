@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { AnalysisReply } from "../src/contract/generated/analysis";
+import {
+  type AnalysisReply,
+  analysisMax,
+} from "../src/contract/generated/analysis";
+import { isReply } from "../src/contract/modules/analysis";
 import type { MockContext } from "../src/mock/context";
 import { create } from "../src/mock/modules/analysis";
 import type { AnalysisSnapshot } from "../src/renderer/app/AnalysisController";
@@ -318,3 +322,36 @@ it.each([
     expect(screen.getByText(header)).toBeTruthy();
   },
 );
+
+it("says which game each recording is from, and never guesses", () => {
+  const { state, selected } = recording();
+  state.rows = [
+    { ...selected, game: "lmu" },
+    { ...selected, id: "b".repeat(selected.id.length), game: "acc" },
+    { ...selected, id: "c".repeat(selected.id.length) },
+  ] as AnalysisSnapshot["rows"];
+  renderCatalog(state);
+  const rows = screen.getAllByRole("row").slice(1);
+  const names = ["LMU", "ACC", analysisText.unknownGame];
+  expect(rows).toHaveLength(3);
+  rows.forEach((row, index) => {
+    expect(within(row).getByText(names[index])).toBeTruthy();
+    expect(
+      within(row).getByRole("button").getAttribute("aria-label"),
+    ).toContain(names[index]);
+  });
+});
+
+it("accepts a row with a known game or none, and nothing else", () => {
+  const { selected } = recording();
+  const reply = (extra: object) => ({
+    method: "analysis.catalog",
+    max: analysisMax,
+    recordings: [{ ...selected, ...extra }],
+  });
+  expect(isReply(reply({}))).toBe(true);
+  expect(isReply(reply({ game: "lmu" }))).toBe(true);
+  expect(isReply(reply({ game: "acc" }))).toBe(true);
+  expect(isReply(reply({ game: "iracing" }))).toBe(false);
+  expect(isReply(reply({ game: "" }))).toBe(false);
+});

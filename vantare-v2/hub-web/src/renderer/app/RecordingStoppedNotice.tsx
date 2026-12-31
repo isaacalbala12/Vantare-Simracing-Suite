@@ -61,13 +61,14 @@ export function RecordingStoppedNotice({ hidden }: { hidden?: boolean }) {
     <Callout
       tone="warn"
       title={recordingStatusText.lastSessionStopped}
+      full={recordingStatusText.lastSessionStopped}
       actions={
         <ActionGroup>
           <Button
             size="sm"
             onClick={(event) => {
               // The button disappears: keep the keyboard on the screen.
-              event.currentTarget.closest("main")?.focus();
+              document.querySelector<HTMLElement>("main")?.focus();
               rememberDismissedStops(data);
               setDismissed(data);
             }}

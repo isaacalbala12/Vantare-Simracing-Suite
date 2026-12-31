@@ -4,6 +4,7 @@ import type {
   CalendarSchedule,
   CalendarView,
 } from "../../../contract/generated/calendar";
+import { useKept } from "../../app/kept";
 import { Glyph } from "../../assets/icons/Glyph";
 import { Icon } from "../../assets/icons/Icon";
 import { calendarDayText } from "../../i18n/calendarDay";
@@ -70,7 +71,7 @@ export function Agenda({
 }) {
   const { span, offset } = state;
   const utc = view.utc;
-  const [full, setFull] = useState(false);
+  const [full, setFull] = useKept("calendar.full", false);
   const toggle = useRef<HTMLButtonElement>(null);
   const wasFull = useRef(false);
   useLayoutEffect(() => {

@@ -9,7 +9,9 @@ import {
   calendarSeriesLimit,
   calendarStartsLimit,
 } from "../../../contract/generated/calendar";
+import { useDrafts } from "../../app/drafts";
 import { useHost } from "../../app/Host";
+import { useKept } from "../../app/kept";
 import { useRace } from "../../app/Race";
 import { SectionChrome, SectionPanel } from "../../app/SectionChrome";
 import { useSettings } from "../../app/SettingsState";
@@ -20,6 +22,7 @@ import { calendarAlertsText } from "../../i18n/calendarAlerts";
 import { calendarHubText as hubText } from "../../i18n/calendarHub";
 import { calendarIcsText } from "../../i18n/calendarIcs";
 import { calendarLaunchText } from "../../i18n/calendarLaunch";
+import { undoText } from "../../i18n/undo.es";
 import { useCalendarQARuns } from "../../qa/calendar-runs";
 import { Button } from "../../ui/Button";
 import { CalendarAlertsDialog } from "../../ui/CalendarAlertsDialog";
@@ -47,12 +50,14 @@ import {
 import { clock } from "../../ui/calendarDate";
 import { Empty, Failure, Loading, Page, PageHead } from "../../ui/kit";
 import { useToastManager } from "../../ui/Layers";
+import { useUndo } from "../../ui/undo";
+import { type CalendarAlertChange, undoAlertChange } from "./AlertChange";
 import { useCalendarHistory } from "./CalendarHistory";
 import { useCalendarIcs } from "./CalendarIcsState";
 import { useCalendarLaunch } from "./CalendarLaunch";
 import { useCalendarLauncher } from "./CalendarLauncher";
 import { useCalendarNoticeTest } from "./CalendarNoticeTest";
-import { useCalendarPreferences } from "./CalendarPreferences";
+import { restoreAlert, useCalendarPreferences } from "./CalendarPreferences";
 import { useCalendar } from "./CalendarState";
 import { publication, starts } from "./schedule";
 
@@ -82,20 +87,28 @@ export default function CalendarEntry() {
   };
   const returnAlertsFocus = () =>
     alertsOrigin.current?.isConnected ? alertsOrigin.current : false;
-  const [activeTab, setActiveTab] = useState("upcoming");
-  const [filters, setFilters] = useState<UpcomingFilters>(noFilters);
-  const [agenda, setAgenda] = useState<AgendaState>({
+  const [activeTab, setActiveTab] = useKept("calendar.tab", "upcoming");
+  const [filters, setFilters] = useKept<UpcomingFilters>(
+    "calendar.filters",
+    noFilters,
+  );
+  const [agenda, setAgenda] = useKept<AgendaState>("calendar.agenda", {
     span: "week",
     offset: 0,
   });
   // La salida que enseña la ficha; sin elegir, la próxima carrera.
-  const [selection, setSelection] = useState<{ id: string; at?: number }>();
+  const [selection, setSelection] = useKept<
+    { id: string; at?: number } | undefined
+  >("calendar.selection", undefined);
   const openSheet = (id: string, at?: number) => {
     setSelection({ id, at });
     setSelectedSerie(undefined);
     setActiveTab("upcoming");
   };
-  const [selectedSerie, setSelectedSerie] = useState<string>();
+  const [selectedSerie, setSelectedSerie] = useKept<string | undefined>(
+    "calendar.series",
+    undefined,
+  );
   const origin = useRef<
     { id: string; element: HTMLElement | null } | undefined
   >(undefined);
@@ -171,8 +184,8 @@ export default function CalendarEntry() {
       setFilters(noFilters);
       setAgenda({ span: "week", offset: 0 });
     }
-  }, [state.allowed]);
-  const { hello } = useHost();
+  }, [state.allowed, setSelectedSerie, setSelection, setFilters, setAgenda]);
+  const { hello, client } = useHost();
   const runs = useCalendarQARuns(state.allowed && hello?.demo === true);
   const raw = state.view;
   const view = raw && {
@@ -195,7 +208,14 @@ export default function CalendarEntry() {
     setSelection(requested);
     setSelectedSerie(undefined);
     setActiveTab("upcoming");
-  }, [requested, state.loaded, consumeRequest]);
+  }, [
+    requested,
+    state.loaded,
+    consumeRequest,
+    setSelection,
+    setSelectedSerie,
+    setActiveTab,
+  ]);
   const alerts = preferences.config?.alerts ?? {
     ...calendarDefaultAlerts,
     bands: [],
@@ -209,6 +229,23 @@ export default function CalendarEntry() {
     alertsOpen && state.allowed && alertsState === "ready" && windowsEnabled,
   );
   const alertsValid = isCalendarAlerts(alerts);
+  // Quitar un aviso se hace al momento y ofrece «Deshacer».
+  const offerUndo = useUndo();
+  const drafts = useDrafts();
+  const changeAlert = async (change: CalendarAlertChange) => {
+    const inverse = undoAlertChange(alerts, change);
+    const epoch = drafts.epoch();
+    const alive = () => drafts.epoch() === epoch;
+    if (!(await preferences.alertSaved(change)) || !inverse || !client) return;
+    if (!alive()) return;
+    offerUndo({
+      title: inverse.kind === "band" ? undoText.band : undoText.alert,
+      undo: () =>
+        void restoreAlert(client, inverse, alive).catch(() =>
+          toast.add({ title: undoText.restoreFailed, type: "err" }),
+        ),
+    });
+  };
   const preferencesFailure = preferences.failure ? (
     <CalendarPreferencesFailure
       failure={preferences.failure}
@@ -251,6 +288,7 @@ export default function CalendarEntry() {
       health={health}
       now={state.now}
       busy={state.busy}
+      check={state.check}
       canUtc={preferences.canUtc}
       onAlerts={openAlerts}
       onExport={openIcs}
@@ -434,7 +472,7 @@ export default function CalendarEntry() {
             canEdit={preferences.canAlerts && !preferences.busy}
             onSheet={openSheet}
             onSettings={openAlerts}
-            onChange={(change) => void preferences.alert(change)}
+            onChange={(change) => void changeAlert(change)}
           />
         </>
       );
@@ -672,7 +710,7 @@ export default function CalendarEntry() {
           }
           canEdit={preferences.canAlerts}
           busy={preferences.busy}
-          onChange={(change) => void preferences.alert(change)}
+          onChange={(change) => void changeAlert(change)}
           onClose={() => setAlertsOpen(false)}
           onTest={
             alertsState === "ready" ? () => void noticeTest.test() : undefined

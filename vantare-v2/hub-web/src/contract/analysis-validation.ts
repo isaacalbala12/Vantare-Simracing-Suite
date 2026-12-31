@@ -1,4 +1,5 @@
 import {
+  type AnalysisRow,
   analysisDeltaUnavailable,
   analysisLapKeys,
   analysisMax,
@@ -28,10 +29,23 @@ export function decimal(v: unknown): boolean {
 }
 const nullable = (v: unknown) =>
   v === null || (typeof v === "number" && Number.isFinite(v));
+// The Go host adds the game when the core noted it; the generated row, from the
+// retired Rust host, does not list it.
+export const recordingGames = ["lmu", "acc"] as const;
+export type AnalysisGameRow = AnalysisRow & {
+  game?: (typeof recordingGames)[number];
+};
 export function row(v: unknown): boolean {
   return (
     record(v) &&
-    exact(v, ["id", "startedAtMs", "sizeBytes", "recording"]) &&
+    exact(v, [
+      "id",
+      "startedAtMs",
+      "sizeBytes",
+      "recording",
+      ...(Object.hasOwn(v, "game") ? ["game"] : []),
+    ]) &&
+    (!Object.hasOwn(v, "game") || oneOf(v.game, recordingGames)) &&
     token(v.id) &&
     safe(v.startedAtMs) &&
     safe(v.sizeBytes) &&

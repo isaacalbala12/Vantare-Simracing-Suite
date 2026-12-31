@@ -9,6 +9,7 @@ import {
 } from "react";
 import type { Request, StudioView } from "../../../contract/generated/contract";
 import { useHost } from "../../app/Host";
+import { useKept } from "../../app/kept";
 import { useUi } from "../../app/UiState";
 import { HostFailure } from "../../bridge/client";
 import { studioText as t } from "../../i18n/studio";
@@ -23,9 +24,14 @@ function useStateValue() {
   const remember = useUi((state) => state.rememberStudio);
   const lastSelected = useRef(remembered);
   lastSelected.current = remembered;
-  const [view, setView] = useState<StudioView>(),
-    [canvasMode, setCanvasMode] = useState(false),
-    [selected, setSelected] = useState<string | null>(null),
+  const [view, setView] = useKept<StudioView | undefined>(
+    "studio.view",
+    undefined,
+  );
+  const [canvasMode, setCanvasMode] = useKept("studio.canvas", false);
+  const [selected, setSelected] = useState<string | null>(() =>
+      view ? initialStudioSelection(view, remembered) : null,
+    ),
     [added, setAdded] = useState<{
       id: string;
       name: string;
@@ -50,14 +56,17 @@ function useStateValue() {
   const busy = useRef(false),
     mustRead = useRef(false),
     alive = useRef(true),
-    opened = useRef(false);
-  const update = useCallback((value: StudioView) => {
-    setView(value);
-    if (!opened.current) {
-      opened.current = true;
-      setSelected(initialStudioSelection(value, lastSelected.current));
-    }
-  }, []);
+    opened = useRef(view !== undefined);
+  const update = useCallback(
+    (value: StudioView) => {
+      setView(value);
+      if (!opened.current) {
+        opened.current = true;
+        setSelected(initialStudioSelection(value, lastSelected.current));
+      }
+    },
+    [setView],
+  );
   useEffect(() => {
     if (selected) remember(selected);
   }, [selected, remember]);

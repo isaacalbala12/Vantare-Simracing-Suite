@@ -40,6 +40,54 @@
   gap: 4px;
   -webkit-app-region: no-drag;
 }
+/* Un aviso cada vez, en una línea; el siguiente sale al resolver este. */
+.v-titlebar-notice {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 8px;
+}
+.v-titlebar-notice > .v-callout:not([data-shown]) {
+  display: none;
+}
+/* Que se vea que hay más detrás del que se enseña, y se pueda llegar. */
+.v-titlebar-notice .v-titlebar-more {
+  flex: none;
+  align-self: center;
+  margin-left: 6px;
+  font-weight: 700;
+  -webkit-app-region: no-drag;
+}
+.v-titlebar-notice .v-callout {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  height: 40px;
+  padding: 0 4px 0 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  line-height: 1.25;
+  font-size: var(--h-small);
+  -webkit-app-region: no-drag;
+}
+/* El título se lee: si no cabe, en dos líneas. */
+.v-titlebar-notice .v-callout > strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  min-width: 0;
+  white-space: normal;
+}
+.v-titlebar-notice .v-actions {
+  flex: none;
+}
+.v-titlebar-notice .v-button {
+  min-height: 28px;
+}
 .v-titlebar-actions {
   margin-left: auto;
   display: flex;

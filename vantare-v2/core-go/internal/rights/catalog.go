@@ -31,7 +31,8 @@ const (
 )
 
 // inTesting son los módulos en pruebas: Pro no los abre. Cuando uno salga, se
-// quita de aquí y de `inTesting` en hub-web/src/renderer/app/navigation.ts.
+// quita de aquí; Análisis y Estrategia, también de `inTesting` en
+// hub-web/src/renderer/app/navigation.ts.
 var inTesting = []string{moduleAnalysis, moduleEngineer, moduleStrategy}
 
 // opensModule es la tabla de planes para una cuenta con el acceso comprobado:

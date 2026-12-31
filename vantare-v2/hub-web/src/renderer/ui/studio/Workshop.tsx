@@ -14,6 +14,8 @@ import type {
 } from "../../../contract/generated/contract";
 import type { WorkshopReply } from "../../../contract/generated/workshop";
 import { useHost } from "../../app/Host";
+import { useKept } from "../../app/kept";
+import { useRefreshFailed } from "../../app/refresh-failed";
 import { SectionChrome, SectionPanel } from "../../app/SectionChrome";
 import { useUi } from "../../app/UiState";
 import { Icon } from "../../assets/icons/Icon";
@@ -198,11 +200,21 @@ export function Workshop({
 }) {
   const { client, issue } = useHost();
   const navigate = useUi((state) => state.navigate);
-  const [catalog, setCatalog] = useState<WorkshopReply>();
+  const [catalog, setCatalog] = useKept<WorkshopReply | undefined>(
+    "workshop.catalog",
+    undefined,
+  );
   const [catalogError, setCatalogError] = useState(false);
-  const [kind, setKind] = useState<string>();
-  const [sceneId, setScene] = useState<string>();
-  const [frame, setFrame] = useState(0);
+  const [kind, setKind] = useKept<string | undefined>(
+    "workshop.widget",
+    undefined,
+  );
+  const [sceneId, setScene] = useKept<string | undefined>(
+    "workshop.scene",
+    undefined,
+  );
+  const [frame, setFrame] = useKept("workshop.frame", 0);
+  useRefreshFailed(catalogError && !!catalog);
   const [manual, setManual] = useState(core.live);
   const note = useId();
   const figure = useRef<HTMLElement>(null);
@@ -231,7 +243,7 @@ export function Workshop({
     return () => {
       active = false;
     };
-  }, [client, issue]);
+  }, [client, issue, setCatalog]);
 
   const widgets = widgetGroups.flatMap(({ kinds }) =>
     kinds.flatMap(
@@ -369,7 +381,7 @@ export function Workshop({
       messageIcon = "lock";
       detail = t.noPhotoRightsDetails;
     }
-  } else if (catalogError) {
+  } else if (catalogError && !catalog) {
     message = t.unavailable;
     alert = true;
   } else if (widget && !scene) {

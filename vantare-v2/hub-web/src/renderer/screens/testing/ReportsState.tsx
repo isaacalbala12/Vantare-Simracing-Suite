@@ -36,6 +36,7 @@ import {
   CloseReportSaveFailureDialog,
   CloseUnsavedReportDialog,
 } from "../../ui/DiscardReportDialog";
+import { cancelRemovals, flushRemovals } from "../../ui/undo";
 import { testingText as text } from "./es";
 import { reportSuggestion, withReportKind } from "./report-kind";
 import { testingRequest } from "./TestingRequests";
@@ -654,6 +655,8 @@ function useReportsState() {
     if (reply.method === "testing.noticeRead") updateParticipation(reply.value);
   }
   async function discard() {
+    // Un borrado de captura posterior volvería a crear el borrador.
+    await cancelRemovals(client ?? document);
     const reply = await request({
       method: "draft.discard",
       expectedRevision: draftRevision.current,
@@ -672,11 +675,9 @@ function useReportsState() {
     setConsent(false);
   }
   async function removeScreenshot(id: string) {
-    if (
-      removingScreenshot.current ||
-      !screenshots.some((shot) => shot.id === id)
-    )
-      return;
+    if (!screenshots.some((shot) => shot.id === id)) return;
+    // Con otro borrado en marcha este no se ha hecho: que no cuente como hecho.
+    if (removingScreenshot.current) throw new HostFailure({ kind: "busy" });
     const epoch = generation.current;
     removingScreenshot.current = true;
     setPreview(undefined);
@@ -707,8 +708,20 @@ function useReportsState() {
       if (epoch === generation.current) removingScreenshot.current = false;
     }
   }
+  /**
+   * Lo quitado no puede salir en un informe: antes de prepararlo o enviarlo se
+   * borra de verdad, y si no se puede, no se sigue.
+   */
+  async function flushShots() {
+    const epoch = generation.current;
+    const removed = await flushRemovals(client ?? document);
+    if (!removed.ok || epoch !== generation.current)
+      throw new HostFailure({ kind: "rejected" });
+    return removed.had;
+  }
   async function prepare(retry = false, log = false) {
     const epoch = generation.current;
+    await flushShots();
     const expected = review.current;
     await save();
     if (epoch !== generation.current) throw new Error("report session changed");
@@ -727,6 +740,8 @@ function useReportsState() {
     }
   }
   async function send() {
+    // Quitar una captura anula lo revisado: hay que volver a verlo.
+    if (await flushShots()) return;
     if (
       sending.current ||
       removingScreenshot.current ||

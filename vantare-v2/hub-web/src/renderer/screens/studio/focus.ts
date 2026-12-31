@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { studioAddKinds } from "../../../contract/generated/studio";
 import { coreKey, offline } from "../../app/Host";
+import { useKept } from "../../app/kept";
 import { useUi } from "../../app/UiState";
 import { hubKeys } from "../../ui/hub-shortcuts";
 import { usePlace } from "./place";
@@ -19,7 +20,10 @@ export function useStudioFocus() {
   useEffect(() => {
     if (!state.canvasMode) setCatalogOpen(false);
   }, [state.canvasMode]);
-  const [filter, setFilter] = useState<"all" | "visible" | "hidden">("all");
+  const [filter, setFilter] = useKept<"all" | "visible" | "hidden">(
+    "studio.filter",
+    "all",
+  );
   const [focusReload, setFocusReload] = useState(false);
   const activeFilter = (view?.instances.length ?? 0) >= 9 ? filter : "all";
   const items = (view?.instances ?? []).filter(
@@ -69,9 +73,10 @@ export function useStudioFocus() {
     if (value) setFilter("all");
     if (root.current) setFocusReload(true);
   };
+  const count = view?.instances.length;
   useEffect(() => {
-    if ((view?.instances.length ?? 0) < 9) setFilter("all");
-  }, [view?.instances.length]);
+    if (count !== undefined && count < 9) setFilter("all");
+  }, [count, setFilter]);
   useLayoutEffect(() => {
     const target = state.focusAfter.current;
     if (

@@ -49,7 +49,8 @@ describe("navigation from core access", () => {
       engineer: true,
     };
     expect(lock("strategy", owner)).toBeTruthy();
-    expect(lock("engineer", owner)).toBeTruthy();
+    // El Ingeniero no depende del interruptor, solo de su permiso.
+    expect(lock("engineer", owner)).toBeUndefined();
   });
 });
 
@@ -120,7 +121,7 @@ it.each([false, undefined])(
 );
 it.each([
   ["a tester with the right and the beta on", tester, true, true],
-  ["the beta off", tester, false, false],
+  ["the beta off, which is not its switch", tester, false, true],
   ["a tester without the right", { ...tester, engineer: false }, true, false],
   ["a Founders account", { ...tester, tester: false }, true, true],
 ])("opens Engineer only for %s", (_, access, beta, open) => {

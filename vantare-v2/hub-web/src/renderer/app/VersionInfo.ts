@@ -10,7 +10,11 @@ const ask = async (op: VersionRequest["op"]) =>
 export function useVersionInfo() {
   const cache = useQueryClient();
   // La última búsqueda que había al pedir otra: hasta que cambie, se busca.
-  const [asked, setAsked] = useState<{ before: number; at: number }>();
+  const [asked, setAsked] = useState<{
+    op: VersionRequest["op"];
+    before: number;
+    at: number;
+  }>();
   const query = useQuery({
     queryKey: key,
     retry: false,
@@ -24,20 +28,28 @@ export function useVersionInfo() {
   });
   const info = query.data ?? null;
   // Si el lanzador no contesta en medio minuto, se deja de esperar.
+  const recent = !!asked && query.dataUpdatedAt - asked.at < 30_000;
   const waiting =
-    !!asked &&
-    query.dataUpdatedAt - asked.at < 30_000 &&
-    (info?.checkedAt ?? 0) <= asked.before &&
-    info?.state !== "downloading";
+    recent &&
+    (asked.op === "download"
+      ? info?.state === "available"
+      : (info?.checkedAt ?? 0) <= asked.before &&
+        info?.state !== "downloading");
   if (asked && !waiting && query.dataUpdatedAt > asked.at) setAsked(undefined);
   const request = useMutation({
     mutationFn: ask,
-    onMutate: () => setAsked({ before: info?.checkedAt ?? 0, at: Date.now() }),
+    onMutate: (op) =>
+      setAsked({ op, before: info?.checkedAt ?? 0, at: Date.now() }),
     onSuccess: (value) => cache.setQueryData(key, value),
   });
   return {
     info,
-    searching: waiting || info?.state === "searching",
+    /** Cuándo se leyó `info`. */
+    readAt: query.dataUpdatedAt,
+    searching:
+      (waiting && asked?.op === "search") || info?.state === "searching",
+    /** Pedida la descarga y aún sin noticias de ella. */
+    starting: waiting && asked?.op === "download",
     search: () => request.mutate("search"),
     download: () => request.mutate("download"),
   };

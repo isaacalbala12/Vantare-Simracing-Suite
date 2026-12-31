@@ -675,3 +675,14 @@
   align-items: center;
   gap: 10px;
 }
+.v-cal-check {
+  align-self: center;
+  color: var(--h-text-2);
+  font-size: var(--h-small);
+}
+.v-cal-check[data-check="failed"] {
+  color: var(--h-warn);
+}
+.v-cal-check:empty {
+  display: none;
+}

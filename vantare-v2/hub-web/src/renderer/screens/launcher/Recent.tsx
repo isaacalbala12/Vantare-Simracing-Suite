@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { LauncherView } from "../../../contract/generated/contract";
 import { useHost } from "../../app/Host";
+import { useRefreshFailed } from "../../app/refresh-failed";
 import { useUi } from "../../app/UiState";
 import { launcherText as text } from "../../i18n/launcher";
 import { clock, datePart } from "../../ui/calendarDate";
@@ -21,8 +22,9 @@ function useRecentLaunches(
   const navigate = useUi((state) => state.navigate);
   const { records, read } = useNotifications();
   const now = useVisibleNow(60_000);
-  const { data: profiles } = useQuery({
+  const { data: profiles, isError } = useQuery({
     queryKey: ["launcher", "recent"],
+    gcTime: Number.POSITIVE_INFINITY,
     enabled: !!client,
     staleTime: 0,
     queryFn: async () => {
@@ -30,6 +32,7 @@ function useRecentLaunches(
       return reply?.method === "home.get" ? reply.value.profiles : [];
     },
   });
+  useRefreshFailed(isError && !!profiles);
   const items = [
     ...(profiles ?? []).flatMap((profile) => {
       const at = Date.parse(profile.lastLaunchedAt ?? "");

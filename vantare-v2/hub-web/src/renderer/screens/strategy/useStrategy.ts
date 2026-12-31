@@ -6,6 +6,7 @@ import type {
   StrategyRequest,
   StrategyView,
 } from "../../../contract/generated/strategy";
+import { useKept } from "../../app/kept";
 import { type Client, HostFailure } from "../../bridge/client";
 
 export type StrategyClient = Pick<Client, "request">;
@@ -93,12 +94,15 @@ function working(view: StrategyView) {
 }
 
 export function useStrategy(client: StrategyClient) {
-  const [view, setView] = useState<StrategyView>();
+  const [view, setView] = useKept<StrategyView | undefined>(
+    "strategy.view",
+    undefined,
+  );
   const [error, setError] = useState<HostError>();
   const [pending, setPending] = useState(false);
   // the reads of a running calculation failed too often in a row
   const [pollFailed, setPollFailed] = useState(false);
-  const current = useRef<StrategyView | undefined>(undefined);
+  const current = useRef<StrategyView | undefined>(view);
   const running = useRef<object | undefined>(undefined);
   const session = useRef<object | undefined>(undefined);
   // who waits for the running action to end
@@ -109,11 +113,10 @@ export function useStrategy(client: StrategyClient) {
   useEffect(() => {
     const token = {};
     session.current = token;
-    current.current = undefined;
+    const before = current.current;
     running.current = undefined;
     wake();
     setPending(false);
-    setView(undefined);
     setError(undefined);
     void (async () => {
       // View also lets a reopened screen resume an already-open dirty document.
@@ -122,7 +125,8 @@ export function useStrategy(client: StrategyClient) {
         "error" in read && read.error.kind === "denied"
           ? await send(client, { method: "strategy.open" })
           : read;
-      if (session.current !== token) return;
+      // Una acción contestada mientras tanto trae algo más nuevo.
+      if (session.current !== token || current.current !== before) return;
       if ("value" in result) {
         current.current = result.value;
         setView(result.value);
@@ -131,7 +135,7 @@ export function useStrategy(client: StrategyClient) {
     return () => {
       session.current = undefined;
     };
-  }, [client, wake]);
+  }, [client, wake, setView]);
 
   // While the host calculates, ask for the view until it says otherwise. An
   // answer is used only if nothing else replaced the view meanwhile.
@@ -185,7 +189,7 @@ export function useStrategy(client: StrategyClient) {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [calculating, computeId, client, pollFailed]);
+  }, [calculating, computeId, client, pollFailed, setView]);
 
   // Resolves when no action is running: what is pressed meanwhile can follow it.
   function whenIdle(): Promise<void> {

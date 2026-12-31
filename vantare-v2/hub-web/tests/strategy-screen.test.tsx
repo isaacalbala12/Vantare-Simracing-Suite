@@ -1004,3 +1004,37 @@ it("asks to sign in when the host denies the screen (no session or blocked accou
   ).toBeTruthy();
   expect(screen.queryByText("No se ha podido completar la acción.")).toBeNull();
 });
+
+it("al volver enseña al momento el plan que tenía, sin esperar al anfitrión (#3049)", async () => {
+  const request = mount("base");
+  // con la vista del anfitrión pintada
+  await screen.findByRole("heading", { level: 1 });
+  const before = document.body.textContent;
+  cleanup();
+  request.mockImplementation(() => new Promise<never>(() => {}));
+  render(shell(request));
+  expect(document.body.textContent).toBe(before);
+});
+
+it("asks before discarding unsaved changes and keeps them if told to", async () => {
+  const request = mount("empty");
+  await openWizard();
+  completeWizard();
+  click("Crear carrera");
+  await screen.findByText("Sin guardar");
+  const sent = () =>
+    request.mock.calls.filter(([r]) => r.method === "strategy.discard").length;
+
+  await fileMenu("Descartar cambios");
+  const dialog = await screen.findByRole("alertdialog");
+  expect(sent()).toBe(0);
+  click("Seguir editando");
+  await waitFor(() => expect(dialog.isConnected).toBe(false));
+  expect(sent()).toBe(0);
+  expect(screen.getByText("Sin guardar")).toBeTruthy();
+
+  await fileMenu("Descartar cambios");
+  await screen.findByRole("alertdialog");
+  click("Descartar cambios");
+  await waitFor(() => expect(sent()).toBe(1));
+});

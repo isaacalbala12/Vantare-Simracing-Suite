@@ -243,7 +243,8 @@ async function advance(ms: number) {
     await act(() => vi.advanceTimersByTimeAsync(Math.min(500, left)));
 }
 
-it("drops the greeting after ten seconds, with one warning", async () => {
+// Sin marcha ya lo dice la pantalla: el saludo se olvida sin aviso.
+it("drops the greeting after ten seconds, silently if it is not running", async () => {
   clocked();
   const host = mount("parado");
   await ready(text.notRunning);
@@ -251,12 +252,13 @@ it("drops the greeting after ten seconds, with one warning", async () => {
   await ready(text.offVoice);
   await turnOn();
   await ready(text.notRunning);
-  await advance(9000);
+  await advance(11_000);
   expect(warnings()).toEqual([]);
-  await advance(1500);
-  expect(warnings()).toEqual([text.results.noAnswer]);
   await arrives(host.cache, { running: true });
   await advance(2000);
+  expect(big()).toBe(text.on);
+  expect(button(text.test)).toBeTruthy();
+  expect(warnings()).toEqual([]);
   expect(host.previews()).toEqual([]);
 });
 

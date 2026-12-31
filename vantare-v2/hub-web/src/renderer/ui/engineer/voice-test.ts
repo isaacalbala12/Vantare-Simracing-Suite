@@ -95,6 +95,9 @@ export function useVoiceTest(state: ReturnType<typeof useEngineer>) {
     view?.running,
   ]);
 
+  // Lo mira el reloj del saludo, que se puso antes de saberlo.
+  const running = useRef(false);
+  running.current = !!view?.running;
   // El de recién encendido. Vive aquí: al salir de la pantalla se olvida.
   const hello = useRef<Hello>(undefined);
   // Toca pedirlo.
@@ -150,7 +153,8 @@ export function useVoiceTest(state: ReturnType<typeof useEngineer>) {
         const mine: Hello = {};
         mine.end = setTimeout(() => {
           drop();
-          setResult("noAnswer");
+          // Sin marcha, la pantalla ya dice lo que pasa.
+          if (running.current) setResult("noAnswer");
         }, helloMs);
         hello.current = mine;
         setDue(true);

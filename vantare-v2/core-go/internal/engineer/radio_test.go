@@ -159,31 +159,21 @@ func TestSettingsFilterFamiliesLocaleAndVoice(t *testing.T) {
 	}
 }
 
-func TestLapFactsAreCurrentPlayerOnly(t *testing.T) {
+func TestStaleSourceRetiresEverything(t *testing.T) {
 	s := photo()
-	s.State.Cars[0].Laps = domain.Reliable(uint32(1))
-	applied := Applied{Fact: &flows.Fact{Cursor: flows.Cursor{Epoch: 1, Index: 1}, Sequence: 10,
-		Kind: flows.FactKind{Tag: flows.FactLapCompleted, Car: 7, Completed: 1}}}
-	var f families
-	if got := evaluate(&f, s, applied, 0); !slices.Equal(got, []Intent{LapCompleted}) {
-		t.Fatal(got)
-	}
-	s.Sequence++
-	if got := evaluate(&f, s, applied, 0); len(got) != 0 {
-		t.Fatal("hecho histórico", got)
-	}
 	s.State.Player.Fuel.LevelL = domain.Reliable(1.0)
 	s.State.SourceState = domain.SourceStateStale
-	messages, reset := f.evaluate(s, &applied, LocaleEs, 0)
+	var f families
+	messages, _ := f.evaluate(s, &Applied{}, LocaleEs, 0)
 	stale := message(t, FuelOne, s)
-	if len(messages) != 0 || !reset || stale.isCurrent(s) {
+	if len(messages) != 0 || stale.isCurrent(s) {
 		t.Fatal("fuente obsoleta", messages)
 	}
 }
 
 func TestCatalogAndJSON(t *testing.T) {
 	s := photo()
-	for code, text := range map[string]string{"es": "Queda un litro", "en": "One litre remaining", "it": "Rimane un litro", "pt-BR": "Resta um litro"} {
+	for code, text := range map[string]string{"es": "Te queda un litro", "en": "One litre remaining", "it": "Rimane un litro", "pt-BR": "Resta um litro"} {
 		locale, ok := ParseLocale(code)
 		m, made := newMessage(FuelOne, locale, s, math.MaxInt64-1)
 		if !ok || !made {
@@ -687,7 +677,8 @@ func TestStatusConnectionHistoryAndMissingVoice(t *testing.T) {
 // fakeVoice no abre ningún dispositivo de audio.
 type fakeVoice struct{ until time.Duration }
 
-func (v *fakeVoice) play(_ Locale, _ Intent, _, _ uint8, now time.Duration) (bool, error) {
+func (v *fakeVoice) clip(Locale, Intent, uint8) (time.Duration, error) { return 2 * time.Second, nil }
+func (v *fakeVoice) play(_ Locale, _ Intent, _, _, _ uint8, now time.Duration) (bool, error) {
 	v.until = now + 4*time.Second
 	return true, nil
 }

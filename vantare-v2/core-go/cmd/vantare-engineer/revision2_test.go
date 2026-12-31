@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"vantare/core/internal/domain"
 	"vantare/core/internal/ipc/pipe"
 )
 
@@ -51,9 +52,13 @@ func TestAnUnsavableCursorDoesNotStopTheEngineer(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(w.cursor, "ocupado"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// La foto inicial ya se dijo: cada bandera nueva se espera antes de la siguiente.
+	eventually(t, "no habla al empezar", func() bool { return strings.Count(w.out.String(), spoken) >= 1 })
 	for laps := uint32(1); laps <= 2; laps++ {
+		// Amarilla y azul se turnan: un aviso nuevo cada vez.
+		w.flag = []domain.FlagKindTag{domain.FlagKindYellow, domain.FlagKindBlue}[laps%2]
 		w.publish(laps)
-		eventually(t, "la radio calló", func() bool { return strings.Count(w.out.String(), spoken) >= int(laps) })
+		eventually(t, "la radio calló", func() bool { return strings.Count(w.out.String(), spoken) >= int(laps)+1 })
 	}
 	eventually(t, "sin aviso", func() bool { return strings.Contains(w.out.String(), "cursor sin guardar") })
 	if err := os.RemoveAll(w.cursor); err != nil {

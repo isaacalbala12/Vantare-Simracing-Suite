@@ -199,6 +199,7 @@ func TestStreamSpeaksAcknowledgesAndStopsWhenAuthorityIsLost(t *testing.T) {
 		s.State.SourceState = domain.SourceStateLive
 		s.State.Player = &domain.Player{Car: 7}
 		s.State.Cars = []domain.Car{{ID: 7, Laps: domain.Reliable(laps)}}
+		s.State.Flags = domain.Reliable([]domain.Flag{{Kind: domain.FlagKind{Tag: domain.FlagKindYellow}, Scope: domain.FlagScope{Tag: domain.FlagScopeSession}}})
 		return s
 	}
 	send := func(frame flows.Frame) flows.Cursor {
@@ -229,7 +230,7 @@ func TestStreamSpeaksAcknowledgesAndStopsWhenAuthorityIsLost(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("sin autoridad no terminó")
 	}
-	if !errors.Is(err, errDenied) || !strings.Contains(radio.String(), "laps.completed") {
+	if !errors.Is(err, errDenied) || !strings.Contains(radio.String(), "flags.yellow") {
 		t.Fatal(err, radio.String())
 	}
 	if saved, err := engineer.LoadCursor(cursor); err != nil || *saved != journal.Tail() {

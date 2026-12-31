@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,30 +30,21 @@ func wavBytes(size int) []byte {
 	return append(b, make([]byte, size)...)
 }
 
-func noMP3(string) (time.Duration, error) { return 0, errBadWav }
-
 func kind(t *testing.T, root string, locale Locale) string {
 	t.Helper()
-	_, _, _, err := resolveClip(root, locale, FuelOne, noMP3)
+	_, _, err := resolveClip(root, locale, FuelOne, 1)
 	if err == nil {
 		return ""
 	}
 	return errorKind(err)
 }
 
-// Claves obtenidas en su día del Go anterior: la caché ya generada sigue valiendo.
-func TestCacheKeysAndGoCatalog(t *testing.T) {
-	for _, c := range [][4]string{
-		{"es", "ef_dora", "Queda un litro", "548efa3ffeefef2900d83b32b51d0b099f96f2d273845432e236e41e8f784e17"},
-		{"en", "af_bella", "Car left", "b02f71a4c58e0828fc4cb2d21a086794df273b40b14d6e9c53063c16d32c4fd8"},
-		{"it", "if_sara", "Rimane metà serbatoio", "c947cb1ee85436503cc4ed10fce6070f46593f42039c29420ed5c8d775261c00"},
-		{"pt-BR", "pf_dora", "Volta concluída", "5c0e9db2fa68bec0bd4d8c23a1807b31f6a53aa0e4737a2846f400fff6da038a"},
-	} {
-		if cacheKey(c[0], c[1], c[2]) != c[3] {
-			t.Error(c)
-		}
-		if locale, _ := ParseLocale(c[0]); locale.Voice() != c[1] {
-			t.Error(c[0])
+// en, it y pt-BR conservan el texto del catálogo anterior; el español tiene ya
+// sus propias variantes.
+func TestGoCatalogKeepsTheOtherLanguages(t *testing.T) {
+	for code, voice := range map[string]string{"es": "ef_dora", "en": "af_bella", "it": "if_sara", "pt-BR": "pf_dora"} {
+		if locale, _ := ParseLocale(code); locale.Voice() != voice {
+			t.Error(code)
 		}
 	}
 	reference := func(name string) string {
@@ -61,7 +53,7 @@ func TestCacheKeysAndGoCatalog(t *testing.T) {
 		return strings.ReplaceAll(string(data), "\r\n", "\n")
 	}
 	catalog, config := reference("presentation.go.txt"), reference("config.go.txt")
-	goNames := map[Intent]string{PitEntry: "IntentPitEntry", PitExit: "IntentPitExit", LapCompleted: "IntentLapCompleted",
+	goNames := map[Intent]string{PitEntry: "IntentPitEntry", PitExit: "IntentPitExit",
 		FuelOne: "IntentFuelOneLitre", FuelTwo: "IntentFuelTwoLitres", FuelHalf: "IntentFuelHalfTank",
 		CarLeft: "IntentSpotterCarLeft", CarRight: "IntentSpotterCarRight", ThreeWide: "IntentSpotterThreeWide"}
 	for locale, section := range []string{"LocaleSpanish", "LocaleEnglish", "LocaleItalian", "LocalePortugueseBrazil"} {
@@ -72,7 +64,7 @@ func TestCacheKeysAndGoCatalog(t *testing.T) {
 		}
 		l := Locale(locale)
 		for intent, name := range goNames {
-			if !strings.Contains(phrases, `messagepolicy.`+name+`: same("`+intent.Text(l)+`")`) {
+			if l != LocaleEs && !strings.Contains(phrases, `messagepolicy.`+name+`: same("`+intent.Text(l)+`")`) {
 				t.Error(l.Code(), intent.Key(), "difiere de Go")
 			}
 		}
@@ -84,35 +76,30 @@ func TestCacheKeysAndGoCatalog(t *testing.T) {
 
 func TestClipResolutionIsExactAndReadOnly(t *testing.T) {
 	root := t.TempDir()
-	names := clipNames(LocaleEs, FuelOne)
-	wavPath, mp3Path, legacy := filepath.Join(root, names[0]), filepath.Join(root, names[1]), filepath.Join(root, names[2])
+	path := filepath.Join(root, "es", "fuel.low_1l-1.wav")
 	if kind(t, root, LocaleEs) != "NotFound" || kind(t, filepath.Join(root, "sin-carpeta"), LocaleEs) != "NotFound" {
 		t.Fatal("ausente")
 	}
 	check(t, os.Mkdir(filepath.Join(root, "es"), 0o700))
-	check(t, os.WriteFile(legacy, wav(1), 0o600))
-	if path, _, duration, err := resolveClip(root, LocaleEs, FuelOne, noMP3); err != nil || path != legacy || duration != time.Second {
-		t.Fatal(path, duration, err)
+	// Lo de antes ya no se busca: ni el nombre sin variante ni el de la caché.
+	check(t, os.WriteFile(filepath.Join(root, "es", "fuel.low_1l.wav"), wav(1), 0o600))
+	check(t, os.WriteFile(filepath.Join(root, "548efa3ffeefef2900d83b32b51d0b099f96f2d273845432e236e41e8f784e17.wav"), wav(1), 0o600))
+	if kind(t, root, LocaleEs) != "NotFound" {
+		t.Fatal("nombre viejo")
 	}
-	check(t, os.WriteFile(wavPath, wavBytes(320), 0o600))
-	if path, _, duration, err := resolveClip(root, LocaleEs, FuelOne, noMP3); err != nil || path != wavPath || duration != 10*time.Millisecond {
-		t.Fatal(path, duration, err)
+	check(t, os.WriteFile(path, wav(1), 0o600))
+	if _, duration, err := resolveClip(root, LocaleEs, FuelOne, 1); err != nil || duration != time.Second {
+		t.Fatal(duration, err)
 	}
 	if kind(t, root, LocaleEn) != "NotFound" {
-		t.Fatal("otro idioma")
+		t.Fatal("otro idioma no tiene voz")
 	}
-	check(t, os.WriteFile(wavPath, []byte("roto"), 0o600))
-	check(t, os.WriteFile(mp3Path, []byte("mp3"), 0o600))
+	check(t, os.WriteFile(path, []byte("roto"), 0o600))
 	if kind(t, root, LocaleEs) != "InvalidData" {
-		t.Fatal("no se prueba otro candidato")
+		t.Fatal("roto")
 	}
-	check(t, os.Remove(wavPath))
-	mp3 := func(string) (time.Duration, error) { return time.Second, nil }
-	if path, _, _, err := resolveClip(root, LocaleEs, FuelOne, mp3); err != nil || path != mp3Path {
-		t.Fatal(path, err)
-	}
-	check(t, os.Remove(mp3Path))
-	check(t, os.Mkdir(wavPath, 0o700))
+	check(t, os.Remove(path))
+	check(t, os.Mkdir(path, 0o700))
 	if kind(t, root, LocaleEs) != "InvalidInput" {
 		t.Fatal("irregular")
 	}
@@ -143,7 +130,7 @@ func TestPCMContract(t *testing.T) {
 func TestVoiceWithoutClips(t *testing.T) {
 	silent, err := newVoice("")
 	check(t, err)
-	if played, err := silent.play(LocaleEs, FuelOne, 100, 30, 0); played || err != nil {
+	if played, err := silent.play(LocaleEs, FuelOne, 1, 100, 30, 0); played || err != nil {
 		t.Fatal(played, err)
 	}
 	root := t.TempDir()
@@ -159,7 +146,7 @@ func TestVoiceWithoutClips(t *testing.T) {
 	var out bytes.Buffer
 	ingest(t, r, s, Applied{}, 0, &out)
 	said := spoken(lines(t, &out))
-	if len(said) != 1 || said[0]["voice"] != "missing" || said[0]["text"] != "Queda un litro" || strings.Contains(r.VoiceError(), root) {
+	if len(said) != 1 || said[0]["voice"] != "missing" || !slices.Contains(intents[FuelOne].es[:], said[0]["text"].(string)) || strings.Contains(r.VoiceError(), root) {
 		t.Fatal(said, r.VoiceError())
 	}
 }
@@ -267,15 +254,19 @@ func TestStatusReportWritesOnlyOnChange(t *testing.T) {
 	check(t, err)
 	check(t, json.Unmarshal(data, &status))
 
+	check(t, os.MkdirAll(filepath.Join(clips, "es"), 0o700))
 	for _, intent := range Intents {
-		check(t, os.WriteFile(filepath.Join(clips, clipNames(LocaleEs, intent)[0]), wavBytes(320), 0o600))
+		for variant := uint8(1); variant <= Variants; variant++ {
+			name, _ := clipName(LocaleEs, intent, variant)
+			check(t, os.WriteFile(filepath.Join(clips, name), wavBytes(320), 0o600))
+		}
 	}
 	local.scanAt = time.Time{}
 	check(t, local.Poll(r, &out))
 	if !local.status.Assets["es"] || local.status.Assets["en"] {
 		t.Fatal(local.status.Assets)
 	}
-	check(t, os.WriteFile(filepath.Join(clips, clipNames(LocaleEs, FuelOne)[0]), []byte("roto"), 0o600))
+	check(t, os.WriteFile(filepath.Join(clips, "es", "fuel.low_1l-5.wav"), []byte("roto"), 0o600))
 	local.scanAt = time.Time{}
 	check(t, local.Poll(r, &out))
 	if local.status.Assets["es"] {

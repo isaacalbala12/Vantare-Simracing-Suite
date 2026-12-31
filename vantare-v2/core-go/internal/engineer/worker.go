@@ -3,6 +3,7 @@ package engineer
 import (
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"time"
 
@@ -15,6 +16,10 @@ const (
 	// HistoryLimit es cuántas entregas se publican.
 	HistoryLimit = 64
 	staleAfter   = 500 * time.Millisecond
+	// textTime es lo que se le supone a un aviso que sale solo escrito.
+	textTime = 2 * time.Second
+	// lastCall: un aviso de combustible a punto de caducar ya no espera recta.
+	lastCall = time.Second
 )
 
 // DefaultSettings son los ajustes sin documento: apagado.
@@ -52,6 +57,9 @@ type Radio struct {
 	activeKey       sessionKey  // sesión del aviso que suena
 	muted           bool        // por la tecla; solo en memoria
 	session         sessionKey  // la última vista en marcha
+	decks           decks
+	straight        straight
+	momentFloor     uint8 // lo que pide la pista según la última foto
 }
 
 // ToggleMute calla o devuelve la voz. Callar corta lo que suene; los avisos
@@ -91,8 +99,68 @@ func NewRadio(locale Locale, clips string) (*Radio, error) {
 	if clips == "" {
 		settings.Volume = 0
 	}
-	return &Radio{settings: settings, clipsConfigured: clips != "", voice: voice, locale: locale,
-		connection: ipc.EngineerConnectionWaiting, spotter: ipc.SpotterWaitingSource, instanceMs: nowMs()}, nil
+	r := &Radio{settings: settings, clipsConfigured: clips != "", voice: voice, locale: locale,
+		connection: ipc.EngineerConnectionWaiting, spotter: ipc.SpotterWaitingSource, instanceMs: nowMs(),
+		decks: newDecks(uint64(time.Now().UnixNano()))}
+	r.queue.gate = r
+	return r, nil
+}
+
+// Seed fija el orden de las variantes: la misma semilla, la misma carrera.
+func (r *Radio) Seed(seed uint64) { r.decks = newDecks(seed) }
+
+func (r *Radio) voiceOn() bool { return r.settings.Volume > 0 && !r.muted && r.clipsConfigured }
+
+// prepare elige la variante que toca a un aviso, sin gastarla.
+func (r *Radio) prepare(m *Message) {
+	voiced := r.voiceOn()
+	if m.chosen && m.voiced == voiced {
+		return
+	}
+	m.chosen, m.voiced, m.Variant, m.length = true, voiced, 0, textTime
+	if m.Locale == LocaleEs {
+		var length time.Duration
+		if m.Variant, length = r.pick(m.Intent, voiced); length > 0 {
+			m.length = length
+		}
+	}
+}
+
+// pick es la variante que viene en la baraja. Mirando los clips salta las que no
+// lo tienen y da lo que tarda; si no queda ninguna, da una para escribirla.
+func (r *Radio) pick(intent Intent, clips bool) (uint8, time.Duration) {
+	for skip := uint8(0); ; {
+		variant, ok := r.decks.peek(intent, skip)
+		if !ok {
+			variant, _ = r.decks.peek(intent, 0)
+			return variant, 0
+		}
+		if !clips {
+			return variant, 0
+		}
+		length, err := r.voice.clip(LocaleEs, intent, variant)
+		if errorKind(err) != "NotFound" || err == nil {
+			return variant, length // un clip roto se intenta y se cuenta como fallo
+		}
+		skip |= 1 << variant
+	}
+}
+
+// allows se pregunta al ir a hablar, no al encolar: nivel, pelea y recta. La
+// seguridad sale siempre.
+func (r *Radio) allows(m *Message, now time.Duration) bool {
+	class := intents[m.Intent].class
+	if class == classSafety {
+		return true
+	}
+	if class < max(levelFloor(r.settings.Chatter), r.momentFloor) {
+		return false
+	}
+	if !r.straight.mapped() || m.Intent.fuel() && m.ExpiresAt-now <= lastCall {
+		return true
+	}
+	r.prepare(m)
+	return r.straight.fits(m.length, now)
 }
 
 // Configure aplica ajustes nuevos retirando antes la cola y la voz anteriores.
@@ -124,6 +192,8 @@ func (r *Radio) VoiceError() string { return r.voiceError }
 func (r *Radio) Clear() error {
 	r.queue.clear()
 	r.families.reset()
+	r.straight.cut()
+	r.momentFloor = classCompany
 	r.presentation = nil
 	r.connection, r.telemetryPlayer = ipc.EngineerConnectionDisconnected, false
 	r.spotter = ipc.SpotterDisabled
@@ -153,7 +223,7 @@ func (r *Radio) cancelAudio() error {
 
 func (r *Radio) record(m *Message, audio ipc.AudioOutcome) {
 	message := ipc.EngineerMessage{Epoch: m.subject.epoch, Sequence: m.Sequence, Intent: m.Intent.Key(),
-		Locale: m.Locale.Code(), Text: m.Intent.Text(m.Locale)}
+		Locale: m.Locale.Code(), Text: m.Text()}
 	r.lastMessage = &message
 	r.deliveryID++
 	if len(r.history) == HistoryLimit {
@@ -221,8 +291,6 @@ func (r *Radio) enabled(intent Intent) bool {
 		return r.settings.Families.Flags
 	case PitEntry, PitExit, EngageLimiter, DisengageLimiter:
 		return r.settings.Families.Pitstops
-	case LapCompleted:
-		return r.settings.Families.Laps
 	}
 	return true
 }
@@ -230,7 +298,8 @@ func (r *Radio) enabled(intent Intent) bool {
 // Ingest evalúa una foto aceptada. Reentregar la misma no la rejuvenece.
 func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Duration, output io.Writer) error {
 	revision := [2]uint64{snapshot.Epoch, snapshot.Sequence}
-	if r.revision == nil || *r.revision != revision {
+	fresh := r.revision == nil || *r.revision != revision
+	if fresh {
 		r.revision, r.latestAt, r.sourceStale = &revision, now, false
 		// Una sesión nueva empieza hablando.
 		key := sessionKey{snapshot.Epoch, snapshot.State.Session.ID}
@@ -248,6 +317,16 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 	}
 	if now-r.latestAt >= staleAfter {
 		return r.Tick(now, output)
+	}
+	if fresh {
+		if applied.Baseline {
+			r.straight.cut()
+		}
+		r.straight.observe(snapshot, now)
+		r.momentFloor = classCompany
+		if snapshot.State.SourceState == domain.SourceStateLive && snapshot.State.Player != nil {
+			r.momentFloor = momentFloor(snapshot, r.straight.flying)
+		}
 	}
 	messages, reset := r.families.evaluate(snapshot, applied, r.locale, now)
 	if reset {
@@ -283,7 +362,10 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 		r.spotter = spotterAvailability(snapshot)
 	}
 	for _, message := range messages {
-		if !r.settings.Enabled || !r.enabled(message.Intent) {
+		// Una condición que sigue esperando conserva su edad: repetirla en cada
+		// foto la volvería eterna. Cada paso por boxes sí es uno nuevo.
+		if !r.settings.Enabled || !r.enabled(message.Intent) ||
+			message.Intent != PitEntry && message.Intent != PitExit && r.queue.has(message.Intent, message.subject) {
 			continue
 		}
 		if !r.queue.submit(message) {
@@ -334,6 +416,12 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		if !ok {
 			return nil
 		}
+		r.prepare(&message)
+		// Su vida cuenta desde que se dice, aunque haya esperado.
+		if message.ExpiresAt < math.MaxInt64 {
+			message.ExpiresAt = max(message.ExpiresAt, now+message.Intent.TTL())
+		}
+		*r.queue.active = message
 		if preempted {
 			if err := r.cancelAudio(); err != nil {
 				return err
@@ -347,8 +435,10 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		case r.settings.Volume == 0 || r.muted:
 		case !r.clipsConfigured:
 			playErr = clipError{"NotFound", "sin carpeta de clips; indicar --clips"}
+		case message.Locale != LocaleEs:
+			// Sin voz grabada en ese idioma: texto, y no es un fallo.
 		default:
-			played, playErr = r.voice.play(message.Locale, message.Intent, r.settings.Volume, r.settings.RadioNoise, now)
+			played, playErr = r.voice.play(message.Locale, message.Intent, message.Variant, r.settings.Volume, r.settings.RadioNoise, now)
 		}
 		audio := ipc.AudioOutcomeDisabled
 		switch {
@@ -361,6 +451,8 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 			line["voice_error"] = errorKind(playErr)
 		case played:
 			audio = ipc.AudioOutcomeStarted
+		case r.voiceOn() && message.Locale != LocaleEs:
+			audio = ipc.AudioOutcomeUnavailable
 		}
 		line["voice"] = audio
 		data, err := jsonx.Marshal(line)
@@ -369,6 +461,9 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		}
 		if _, err := output.Write(append(data, '\n')); err != nil {
 			return err
+		}
+		if message.Variant != 0 {
+			r.decks.spend(message.Intent, message.Variant)
 		}
 		r.families.started(&message) // Confirmación visual, no acústica.
 		r.record(&message, audio)

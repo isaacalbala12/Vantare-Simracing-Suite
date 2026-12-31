@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"vantare/core/internal/domain"
-	"vantare/core/internal/flows"
 )
 
 // MaxPending es la capacidad de la cola de avisos.
@@ -41,7 +40,6 @@ const (
 	IntentNone Intent = iota
 	PitEntry
 	PitExit
-	LapCompleted
 	FuelOne
 	FuelTwo
 	FuelHalf
@@ -53,38 +51,6 @@ const (
 	EngageLimiter
 	DisengageLimiter
 )
-
-type intentSpec struct {
-	key      string
-	priority uint8
-	ttl      time.Duration
-	text     [4]string // es, en, it, pt-BR
-}
-
-var intents = [...]intentSpec{
-	PitEntry:         {"pitstops.entry", 0, 10 * time.Second, [4]string{"Entrando en boxes", "Entering the pits", "Ingresso ai box", "Entrando nos boxes"}},
-	PitExit:          {"pitstops.exit", 0, 10 * time.Second, [4]string{"Saliendo de boxes", "Leaving the pits", "Uscita dai box", "Saindo dos boxes"}},
-	LapCompleted:     {"laps.completed", 0, 10 * time.Second, [4]string{"Vuelta completada", "Lap completed", "Giro completato", "Volta concluída"}},
-	FuelOne:          {"fuel.low_1l", 1, 20 * time.Second, [4]string{"Queda un litro", "One litre remaining", "Rimane un litro", "Resta um litro"}},
-	FuelTwo:          {"fuel.low_2l", 1, 25 * time.Second, [4]string{"Quedan dos litros", "Two litres remaining", "Rimangono due litri", "Restam dois litros"}},
-	FuelHalf:         {"fuel.low_half_tank", 1, 30 * time.Second, [4]string{"Queda medio depósito", "Half a tank remaining", "Rimane metà serbatoio", "Resta meio tanque"}},
-	Yellow:           {"flags.yellow", 2, 10 * time.Second, [4]string{"Bandera amarilla", "Yellow flag", "Bandiera gialla", "Bandeira amarela"}},
-	Blue:             {"flags.blue", 2, 10 * time.Second, [4]string{"Bandera azul", "Blue flag", "Bandiera blu", "Bandeira azul"}},
-	CarLeft:          {"spotter.car_left", 3, 3 * time.Second, [4]string{"Coche a la izquierda", "Car left", "Auto a sinistra", "Carro à esquerda"}},
-	CarRight:         {"spotter.car_right", 3, 3 * time.Second, [4]string{"Coche a la derecha", "Car right", "Auto a destra", "Carro à direita"}},
-	ThreeWide:        {"spotter.three_wide", 3, 3 * time.Second, [4]string{"Tres coches en paralelo", "Three wide", "Tre auto affiancate", "Três carros lado a lado"}},
-	EngageLimiter:    {"pitstops.engage_limiter", 2, 10 * time.Second, [4]string{"Activa el limitador de velocidad", "Engage the pit limiter", "Attiva il limitatore di velocità", "Ative o limitador de velocidade"}},
-	DisengageLimiter: {"pitstops.disengage_limiter", 2, 10 * time.Second, [4]string{"Desactiva el limitador de velocidad", "Disengage the pit limiter", "Disattiva il limitatore di velocità", "Desative o limitador de velocidade"}},
-}
-
-// Intents es el catálogo completo.
-var Intents = []Intent{PitEntry, PitExit, LapCompleted, FuelOne, FuelTwo, FuelHalf, Yellow, Blue, CarLeft, CarRight, ThreeWide, EngageLimiter, DisengageLimiter}
-
-func (i Intent) Key() string          { return intents[i].key }
-func (i Intent) Priority() uint8      { return intents[i].priority }
-func (i Intent) TTL() time.Duration   { return intents[i].ttl }
-func (i Intent) Text(l Locale) string { return intents[i].text[l] }
-func (i Intent) spotter() bool        { return i == CarLeft || i == CarRight || i == ThreeWide }
 
 type subject struct {
 	epoch   uint64
@@ -100,7 +66,17 @@ type Message struct {
 	subject   subject
 	CreatedAt time.Duration
 	ExpiresAt time.Duration
+
+	// Variant es la que toca, de 1 a Variants; 0, aún sin elegir o sin
+	// variantes. Se gasta al sonar o salir escrita, no al elegirla.
+	Variant uint8
+	chosen  bool
+	voiced  bool          // se eligió con la voz puesta, mirando los clips
+	length  time.Duration // lo que tarda en decirse
 }
+
+// Text es el de la variante elegida.
+func (m *Message) Text() string { return m.Intent.variantText(m.Locale, m.Variant) }
 
 func newMessage(intent Intent, locale Locale, snapshot *domain.Snapshot, now time.Duration) (Message, bool) {
 	player := snapshot.State.Player
@@ -111,17 +87,23 @@ func newMessage(intent Intent, locale Locale, snapshot *domain.Snapshot, now tim
 	if expires < now {
 		expires = math.MaxInt64
 	}
-	return Message{intent, locale, snapshot.Sequence, subject{snapshot.Epoch, snapshot.State.Session.ID, player.Car}, now, expires}, true
+	return Message{Intent: intent, Locale: locale, Sequence: snapshot.Sequence,
+		subject: subject{snapshot.Epoch, snapshot.State.Session.ID, player.Car}, CreatedAt: now, ExpiresAt: expires}, true
 }
 
 func (m *Message) json() map[string]any {
 	return map[string]any{
 		"version": "vantare.radio.v1", "id": fmt.Sprintf("%d.%d.%s", m.subject.epoch, m.Sequence, m.Intent.Key()),
 		"intent": m.Intent.Key(), "priority": m.Intent.Priority(), "locale": m.Locale.Code(),
-		"text": m.Intent.Text(m.Locale), "epoch": m.subject.epoch, "sequence": m.Sequence,
+		"text": m.Text(), "epoch": m.subject.epoch, "sequence": m.Sequence,
 		"session": m.subject.session, "car": m.subject.car,
 		"created_at_ms": m.CreatedAt.Milliseconds(), "expires_at_ms": m.ExpiresAt.Milliseconds(),
 	}
+}
+
+// gate dice si un aviso pendiente puede empezar ahora.
+type gate interface {
+	allows(*Message, time.Duration) bool
 }
 
 // Queue es la cola única: coalesce por intención y sujeto, FIFO entre iguales y
@@ -129,10 +111,20 @@ func (m *Message) json() map[string]any {
 type Queue struct {
 	pending []Message
 	active  *Message
+	gate    gate // nil: todo sale
 }
 
 func (q *Queue) clear()  { q.pending, q.active = q.pending[:0], nil }
 func (q *Queue) finish() { q.active = nil }
+
+func (q *Queue) has(intent Intent, about subject) bool {
+	for i := range q.pending {
+		if p := &q.pending[i]; p.Intent == intent && p.subject == about {
+			return true
+		}
+	}
+	return false
+}
 
 func (q *Queue) submit(message Message) bool {
 	for i := range q.pending {
@@ -154,7 +146,8 @@ func (q *Queue) submit(message Message) bool {
 	return true
 }
 
-// next saca el siguiente; preempted pide parar el audio en curso.
+// next saca el siguiente que pueda empezar; preempted pide parar el audio en
+// curso. Lo que espera se queda hasta que pueda, deje de ser verdad o caduque.
 func (q *Queue) next(now time.Duration) (message Message, preempted, ok bool) {
 	q.pending = slices.DeleteFunc(q.pending, func(m Message) bool { return m.ExpiresAt <= now })
 	if q.active != nil && q.active.ExpiresAt <= now {
@@ -162,7 +155,8 @@ func (q *Queue) next(now time.Duration) (message Message, preempted, ok bool) {
 	}
 	best := -1
 	for i := range q.pending {
-		if best < 0 || q.pending[i].Intent.Priority() > q.pending[best].Intent.Priority() {
+		if (best < 0 || q.pending[i].Intent.Priority() > q.pending[best].Intent.Priority()) &&
+			(q.gate == nil || q.gate.allows(&q.pending[i], now)) {
 			best = i
 		}
 	}
@@ -201,9 +195,12 @@ type families struct {
 	spotter, limiter Intent
 	limiterWarned    bool
 	limiterWarnedAt  time.Duration
+	// Reutilizados en cada foto: un aviso retenido no reserva memoria.
+	found []Intent
+	out   []Message
 }
 
-func (f *families) reset() { *f = families{} }
+func (f *families) reset() { *f = families{found: f.found, out: f.out} }
 
 func (f *families) started(m *Message) {
 	switch m.Intent {
@@ -220,7 +217,8 @@ func (f *families) started(m *Message) {
 	}
 }
 
-// evaluate devuelve los avisos nuevos y si hay que retirar lo presentado.
+// evaluate devuelve los avisos nuevos y si hay que retirar lo presentado. La
+// lista vale hasta la siguiente llamada.
 func (f *families) evaluate(snapshot *domain.Snapshot, applied *Applied, locale Locale, now time.Duration) ([]Message, bool) {
 	var context subject
 	player := snapshot.State.Player
@@ -236,13 +234,8 @@ func (f *families) evaluate(snapshot *domain.Snapshot, applied *Applied, locale 
 	if !live {
 		return nil, reset
 	}
-	var found []Intent
+	found := f.found[:0]
 	car := snapshot.State.PlayerCar()
-	if fact := applied.Fact; fact != nil && car != nil && fact.Cursor.Epoch == snapshot.Epoch &&
-		fact.Sequence == snapshot.Sequence && fact.Session == snapshot.State.Session.ID &&
-		fact.Kind.Tag == flows.FactLapCompleted && fact.Kind.Car == player.Car && car.Laps == domain.Reliable(fact.Kind.Completed) {
-		found = append(found, LapCompleted)
-	}
 	if event := applied.Event; event != nil && car != nil && event.Cursor.Epoch == snapshot.Epoch &&
 		event.Sequence == snapshot.Sequence && (subject{event.Cursor.Epoch, event.Session, event.Car}) == context &&
 		car.InPits == domain.Reliable(event.InPits) {
@@ -279,12 +272,13 @@ func (f *families) evaluate(snapshot *domain.Snapshot, applied *Applied, locale 
 			found = append(found, spotter)
 		}
 	}
-	var messages []Message
+	messages := f.out[:0]
 	for _, intent := range found {
 		if message, ok := newMessage(intent, locale, snapshot, now); ok {
 			messages = append(messages, message)
 		}
 	}
+	f.found, f.out = found, messages
 	return messages, reset
 }
 
@@ -369,8 +363,6 @@ func (m *Message) isCurrent(snapshot *domain.Snapshot) bool {
 		return false
 	}
 	switch m.Intent {
-	case LapCompleted:
-		return m.Sequence == snapshot.Sequence
 	case FuelOne, FuelTwo, FuelHalf:
 		return fuelIntent(snapshot) == m.Intent
 	case EngageLimiter, DisengageLimiter:

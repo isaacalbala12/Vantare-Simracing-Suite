@@ -46,6 +46,9 @@ type EngineerSettings2 struct {
 	// RadioNoise va de 0 a 100. No es obligatorio: un archivo guardado antes de
 	// que existiera se lee entero y toma DefaultRadioNoise.
 	RadioNoise uint8 `json:"radio_noise"`
+	// Chatter es cuánto habla: "low" (Poco), "normal" o "high" (Mucho). Vacío es
+	// Normal y no se escribe: un archivo sin él queda como estaba.
+	Chatter string `json:"chatter,omitempty"`
 }
 
 // DefaultRadioNoise es el ruido de radio de quien no lo ha elegido.
@@ -76,6 +79,11 @@ func (s EngineerSettings2) Validate() error {
 	// mute_key se copia al estado: sin tope, este no cabría en su límite.
 	if s.Version != 2 || s.Volume > 100 || s.RadioNoise > 100 || len(s.MuteKey) > 64 {
 		return protocol("versión, volumen, ruido o tecla de Engineer desconocidos")
+	}
+	switch s.Chatter {
+	case "", "low", "normal", "high":
+	default:
+		return protocol("nivel de charla de Engineer desconocido")
 	}
 	return EngineerSettings{Version: 1, Locale: s.Locale}.Validate()
 }

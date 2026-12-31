@@ -59,6 +59,7 @@ func eventually(t *testing.T, what string, done func() bool) {
 
 // worker es el consumidor en --pipe contra un publicador de eventos real.
 type worker struct {
+	flag    domain.FlagKindTag // la bandera de las fotos que se publiquen
 	t       *testing.T
 	host    *flows.EventHost
 	journal *flows.Journal
@@ -115,7 +116,7 @@ func workerWithSettings(t *testing.T, coreImage string, accept func(pipe.Peer) b
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &worker{t: t, host: host, journal: flows.NewJournal(host.Base()), done: make(chan error, 1),
+	w := &worker{t: t, flag: domain.FlagKindYellow, host: host, journal: flows.NewJournal(host.Base()), done: make(chan error, 1),
 		cursor: filepath.Join(t.TempDir(), "cursor.json")}
 	w.publish(0)
 	input, stdin := io.Pipe()
@@ -146,6 +147,7 @@ func (w *worker) publish(laps uint32) {
 		sequence = w.photo.Sequence + 1
 	}
 	next := lapPhoto(sequence, laps)
+	next.State.Flags = domain.Reliable([]domain.Flag{{Kind: domain.FlagKind{Tag: w.flag}, Scope: domain.FlagScope{Tag: domain.FlagScopeSession}}})
 	if w.photo != nil {
 		w.journal.Observe(w.photo, next)
 	}
@@ -164,7 +166,7 @@ func (w *worker) confirmed() {
 
 const (
 	message = `"intent":` // no «intent»: «se reintenta» también lo lleva
-	spoken  = message + `"laps.completed"`
+	spoken  = message + `"flags.`
 	handled = `"fact":"Some(LapCompleted)"`
 	stale   = `"source":"stale"`
 )

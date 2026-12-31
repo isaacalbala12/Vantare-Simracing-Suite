@@ -12,7 +12,9 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -28,6 +30,9 @@ const (
 	consumptionLimit    = 64 << 10
 	consumptionSessions = 5
 	consumptionLaps     = 40 // por sesión
+	// consumptionShort: una sesión con menos vueltas no desplaza a otra.
+	consumptionShort = 3
+	consumptionFiles = 200
 )
 
 type consumptionSession struct {
@@ -136,9 +141,12 @@ func (c *consumption) load(path string) (file consumptionFile, write bool) {
 	case err == nil:
 		err = json.Unmarshal(data, &file)
 	}
-	if err == nil && file.Version != consumptionVersion {
+	if err == nil && file.Version != consumptionVersion && file.Version != 0 {
 		log.Printf("vantare: consumo guardado de otra versión (%d): se ignora", file.Version)
 		return consumptionFile{}, false
+	}
+	if err == nil && file.Version == 0 { // «{}» o «null»
+		err = errors.New("sin versión")
 	}
 	if err != nil {
 		log.Printf("vantare: consumo guardado roto, se ignora: %v", err)
@@ -153,13 +161,19 @@ func (c *consumption) run(job consumptionJob) {
 	if write && len(job.session.Laps) > 0 {
 		file.Version = consumptionVersion
 		file.Sessions = append(slices.DeleteFunc(file.Sessions, func(s consumptionSession) bool { return s.ID == job.session.ID }), job.session)
-		file.Sessions = file.Sessions[max(0, len(file.Sessions)-consumptionSessions):]
+		for len(file.Sessions) > consumptionSessions { // sale antes una corta
+			short := slices.IndexFunc(file.Sessions, func(s consumptionSession) bool { return len(s.Laps) < consumptionShort })
+			short = max(short, 0)
+			file.Sessions = slices.Delete(file.Sessions, short, short+1)
+		}
 		data, err := json.Marshal(file)
 		if err == nil {
 			err = files.Save(path, data, files.Replace, files.Options{Limit: consumptionLimit})
 		}
 		if err != nil {
 			log.Printf("vantare: consumo sin guardar: %v", err)
+		} else {
+			c.prune()
 		}
 	}
 	var laps []livestrategy.Lap
@@ -167,4 +181,30 @@ func (c *consumption) run(job consumptionJob) {
 		laps = append(laps, session.Laps...)
 	}
 	c.read.Store(&consumptionRead{job.key, livestrategy.High(laps)})
+}
+
+// consumptionName es como se llaman nuestros archivos: ningún otro se borra.
+var consumptionName = regexp.MustCompile(`^[0-9a-f]{32}\.json$`)
+
+// prune borra los archivos más antiguos cuando hay demasiados.
+func (c *consumption) prune() {
+	entries, err := os.ReadDir(c.dir)
+	if err != nil {
+		return
+	}
+	var ours []os.FileInfo
+	for _, e := range entries {
+		if !e.Type().IsRegular() || !consumptionName.MatchString(e.Name()) {
+			continue
+		}
+		if info, err := e.Info(); err == nil {
+			ours = append(ours, info)
+		}
+	}
+	slices.SortFunc(ours, func(a, b os.FileInfo) int { return a.ModTime().Compare(b.ModTime()) })
+	for _, info := range ours[:max(0, len(ours)-consumptionFiles)] {
+		if err := os.Remove(filepath.Join(c.dir, info.Name())); err != nil {
+			log.Printf("vantare: consumo antiguo sin borrar: %v", err)
+		}
+	}
 }

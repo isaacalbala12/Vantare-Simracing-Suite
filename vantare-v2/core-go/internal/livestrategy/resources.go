@@ -147,10 +147,6 @@ const (
 	leaveLaps = 0.3
 	// storedMargin es lo que se añade al consumo guardado, que ya es el alto.
 	storedMargin = 1.05
-	// Con el consumo guardado, un «no llegas» con la parada lejos solo se dice
-	// si tampoco se llega gastando storedSure veces eso; así no se desdice al
-	// medir las vueltas propias.
-	storedSure, storedSoon = 0.85, 3
 	// maxSaving es lo más que alguien ahorra de verdad por vuelta.
 	maxSaving = 0.12
 )
@@ -161,20 +157,20 @@ type tank struct {
 	used                          float64 // en esta vuelta; negativo, sin medir
 	at                            position
 	reserve                       Reserve
-	cut                           bool // la reserva no cabía
-	stored                        bool // el consumo es el guardado
+	cut                           bool    // la reserva no cabía
+	stored                        bool    // el consumo es el guardado
+	typical                       float64 // entonces, el consumo sin márgenes
 }
 
-func makeTank(level, capacity, used float64, at position, s samples, estimate domain.Quality[float64], stored float64, reserve Reserve) tank {
+func makeTank(level, capacity, used float64, at position, s samples, estimate domain.Quality[float64], stored, typical float64, reserve Reserve) tank {
 	rate, sigma := s.typical()
-	fromStored := false
-	if s.count < minSamples { // con pocas vueltas propias manda lo más alto
-		if v, ok := estimate.Current(); ok && finite(v) && v > rate {
-			rate, sigma = v, max(sigma, lapSpread*v)
-		}
-		if v := stored * storedMargin; finite(v) && v > rate {
-			rate, sigma, fromStored = v, max(sigma, lapSpread*v), true
-		}
+	if v, ok := estimate.Current(); ok && finite(v) && s.count < minSamples && v > rate {
+		rate, sigma = v, max(sigma, lapSpread*v)
+	}
+	// Lo guardado solo entra sin ninguna vuelta propia.
+	own, fromStored := rate, false
+	if v := stored * storedMargin; s.count == 0 && finite(v) && v > rate {
+		rate, sigma, fromStored = v, max(sigma, lapSpread*v), true
 	}
 	// Una reserva que apenas deja tanda pediría parar sin fin: medio depósito
 	// como mucho.
@@ -182,7 +178,23 @@ func makeTank(level, capacity, used float64, at position, s samples, estimate do
 	if cut {
 		reserve = Reserve{Amount: capacity / 2}
 	}
-	return tank{level: level, capacity: capacity, rate: rate, spread: s.high - s.low, sigma: sigma, count: float64(s.count), used: used, at: at, reserve: reserve, cut: cut, stored: fromStored}
+	return tank{level: level, capacity: capacity, rate: rate, spread: s.high - s.low, sigma: sigma, count: float64(s.count), used: used, at: at, reserve: reserve, cut: cut, stored: fromStored, typical: max(own, typical)}
+}
+
+// short dice si no se llega ni con el consumo sin márgenes: el típico de lo
+// guardado, o el propio de la carrera si es mayor.
+func (t tank) short(laps int) bool {
+	rate, left := t.rate, 1.0
+	if t.stored {
+		rate = t.typical
+	}
+	if rate <= 0 {
+		return false
+	}
+	if t.at.measured {
+		left = 1 - t.at.done
+	}
+	return t.level < rate*(float64(laps-1)+left+t.reserve.Laps)+t.reserve.Amount
 }
 
 // atLeast sube el consumo si unas vueltas aparte dan claramente más.

@@ -102,6 +102,7 @@ const (
 type Engine struct {
 	config       Config
 	stored       Stored
+	fromStored   bool // el último cálculo salió de lo guardado
 	epoch        uint64
 	session      domain.SessionID
 	me           lapTrack
@@ -261,19 +262,22 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 			fuelSamples = history
 		}
 	}
-	fuel := makeTank(level, capacity, e.fuel.used(), at, fuelSamples, f.PerLapL, e.stored.Fuel, e.config.Fuel)
-	var ve tank
-	if hasEnergy {
-		ve = makeTank(energy, 1, e.energy.used(), at, energySamples, f.EnergyPerLap, e.stored.Energy, e.config.Energy)
-	}
-	if e.waitWet { // hasta entonces, el peor consumo de los dos
-		fuel.atLeast(e.fuel.samples(0, e.wetLap))
-		fuel.atLeast(after)
+	tanks := func(stored Stored) (fuel, ve tank) {
+		fuel = makeTank(level, capacity, e.fuel.used(), at, fuelSamples, f.PerLapL, stored.Fuel, stored.FuelTypical, e.config.Fuel)
 		if hasEnergy {
-			ve.atLeast(e.energy.samples(0, e.wetLap))
-			ve.atLeast(afterVE)
+			ve = makeTank(energy, 1, e.energy.used(), at, energySamples, f.EnergyPerLap, stored.Energy, stored.EnergyTypical, e.config.Energy)
 		}
+		if e.waitWet { // hasta entonces, el peor consumo de los dos
+			fuel.atLeast(e.fuel.samples(0, e.wetLap))
+			fuel.atLeast(after)
+			if hasEnergy {
+				ve.atLeast(e.energy.samples(0, e.wetLap))
+				ve.atLeast(afterVE)
+			}
+		}
+		return fuel, ve
 	}
+	fuel, ve := tanks(e.stored)
 	if fuel.rate == 0 {
 		return e.hold(reasonFewLaps, now)
 	}
@@ -290,16 +294,35 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	if reason != "" {
 		return e.hold(reason, now)
 	}
+	// Lo guardado solo sirve para avisar de que no se llega, y solo si tampoco
+	// se llega con su consumo típico. Si no, se hace lo mismo que sin él.
+	if (fuel.stored || ve.stored) && e.last.Action != Stop && !fuel.short(race) && !ve.short(race) {
+		fuel, ve = tanks(Stored{})
+		if missing != "" {
+			ve = tank{}
+		}
+		if fuel.rate == 0 {
+			return e.hold(reasonFewLaps, now)
+		}
+		if hasEnergy && ve.rate == 0 && missing == "" {
+			missing = reasonNoUse
+		}
+	}
+	// Con la primera vuelta propia lo guardado se olvida, y con ello lo que se
+	// dijo: desde aquí todo es como si no existiera.
+	if e.fromStored && !fuel.stored && !ve.stored {
+		e.last, e.window, e.finish, e.fuelShort = Advice{}, window{}, steady{}, false
+	}
+	e.fromStored = fuel.stored || ve.stored
 	if missing != "" {
 		return e.fuelAlone(photo, missing, race, fuel, neutral, now)
 	}
 	e.fuelShort = false
 	a := plan(race, at.laps, fuel, ve, &e.window)
-	if a.Action == Stop && (fuel.stored || ve.stored) && a.LastStopLap > uint64(at.laps)+storedSoon &&
-		!fuel.surelyShort(race, storedSure) && !(ve.rate > 0 && ve.surelyShort(race, storedSure)) {
-		return e.hold(reasonFewLaps, now)
-	}
 	e.anchor(&a)
+	if fuel.stored || ve.stored { // con un consumo tan alto se abriría en falso
+		a.FirstStopLap = 0
+	}
 	a.ReserveCut = fuel.cut || ve.cut
 	a.Version, a.ValidUntil = Version, photo.Origin.ReceivedAt+domain.StallLimit
 	few := fuelSamples.count < minSamples || (ve.rate > 0 && energySamples.count < minSamples)

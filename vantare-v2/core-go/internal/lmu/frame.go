@@ -27,6 +27,9 @@ const (
 	// mVehFilename en la fila de clasificación.
 	vehicleFileOffset = 544
 	vehicleFileSize   = 32
+	// mVehicleModel en telemetría: tras mVirtualEnergy y cuatro diferencias.
+	modelOffset = 796
+	modelSize   = 30
 	// mDentSeverity, mDetached de la carrocería y el de cada rueda, en telemetría.
 	dentsOffset         = 544
 	detachedOffset      = 542
@@ -71,6 +74,7 @@ type frame struct {
 	count, player        int
 	// vehicleFile es el .veh del jugador sin extensión; "" si no vale.
 	vehicleFile string
+	model       string // mVehicleModel del jugador; "" si no vale
 	// discarded son las filas imposibles de rivales que no se publican;
 	// missing, la primera posición que queda libre por ellas.
 	discarded int
@@ -129,8 +133,8 @@ func (f *frame) admit(b []byte) error {
 		return errTrack
 	}
 	f.count, f.player, f.track, f.inputs = count, -1, track, inputs{}
-	previousFile := f.vehicleFile
-	f.vehicleFile = ""
+	previousFile, previousModel := f.vehicleFile, f.model
+	f.vehicleFile, f.model = "", ""
 	f.discarded, f.missing = 0, 0
 	f.phase, f.grids = b[gamePhaseOffset], true
 	f.number, f.kind = i32(b, 1696), unknown
@@ -226,6 +230,9 @@ func (f *frame) admit(b []byte) error {
 		if i == player {
 			tele := b[telemetryBase+playerTelemetry*telemetryStride:]
 			f.inputs = readInputs(tele)
+			if model, ok := readText(tele[modelOffset:][:modelSize], previousModel, false); ok {
+				f.model = model
+			}
 			p := readPose(tele, 160, 232)
 			if p.ok {
 				velocity := worldVelocity(tele, 184, 232)

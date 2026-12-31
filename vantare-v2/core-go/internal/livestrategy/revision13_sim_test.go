@@ -251,7 +251,11 @@ func r13Run(r r13Race) (s r13Score) {
 			decided = me.laps
 			want := false
 			target, addTo, through = 0, 0, false
-			when := advice.LastStopLap - uint64(r.sooner*float64(advice.LastStopLap-advice.FirstStopLap))
+			first := advice.FirstStopLap
+			if first == 0 { // sin primera vuelta publicada
+				first = advice.LastStopLap
+			}
+			when := advice.LastStopLap - uint64(r.sooner*float64(advice.LastStopLap-first))
 			perLap := base * driver * (1 + r.growth*float64(me.laps))
 			switch {
 			case r.partial > 0 && me.laps == r.partial:
@@ -472,7 +476,7 @@ func r13Run(r r13Race) (s r13Score) {
 		odd(shown != "" && a.LastStopLap > 0 && int(a.LastStopLap) <= m.laps, "ventana ya pasada")
 		odd(shown == Stop && a.LastStopLap > 0 && int(a.LastStopLap) >= m.laps+a.RaceLaps, "parar al acabar la carrera")
 		odd(shown == Stop && a.MinimumStops == -1, "paradas -1")
-		odd(shown == Stop && a.LastStopLap > 0 && a.FirstStopLap <= uint64(m.laps), "primera vuelta ya pasada")
+		odd(shown == Stop && a.FirstStopLap > 0 && a.FirstStopLap <= uint64(m.laps), "primera vuelta ya pasada")
 		odd(a.Action == Stop && a.SavingPerLap > .12, "ahorro > 12 %")
 		odd(a.Action == Stop && a.SavingPerLap > .5, "ahorro > 50 %")
 		odd(!finite(a.MarginLaps) || !finite(a.SavingPerLap), "no finito")

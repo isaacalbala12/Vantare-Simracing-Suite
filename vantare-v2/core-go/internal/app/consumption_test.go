@@ -1,7 +1,10 @@
 package app
 
 import (
+	"context"
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -47,7 +50,7 @@ func TestConsumoEnDisco(t *testing.T) {
 		t.Fatalf("%s %v", data, err)
 	}
 
-	for name, broken := range map[string]string{"a medias": string(data[:len(data)/2]), "basura": "\x00\x01", "enorme": strings.Repeat(" ", consumptionLimit+1)} {
+	for name, broken := range map[string]string{"llaves": "{}", "null": "null", "a medias": string(data[:len(data)/2]), "basura": "\x00\x01", "enorme": strings.Repeat(" ", consumptionLimit+1)} {
 		if err := os.WriteFile(c.path(key), []byte(broken), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -123,5 +126,153 @@ func TestConsumoSeMideSinQueNadiePida(t *testing.T) {
 	}
 	if got := a.stored.Fuel; got < 1.99 || got > 2.01 {
 		t.Fatalf("leído %v", got)
+	}
+}
+
+// El consumo solo se monta con datos locales y en vivo.
+func TestConsumoSoloEnVivo(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("VANTARE_NATIVE_DATA_ROOT", root)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if a := newAdvisor(ctx, false, wants(0)); a.use != nil {
+		t.Error("una reproducción guarda consumo")
+	}
+	a := newAdvisor(ctx, true, wants(0))
+	if a.use == nil || a.use.dir != filepath.Join(root, "Vantare", "native", "consumo") {
+		t.Errorf("en vivo: %+v", a.use)
+	}
+}
+
+// vuelta es la foto de una carrera: vueltas de 100 s gastando 2 l.
+func vuelta(session domain.SessionID, second int, level float64) *domain.Snapshot {
+	s := domain.DefaultSnapshot()
+	s.Origin.ReceivedAt = time.Duration(second) * time.Second
+	s.State = domain.State{SourceState: domain.SourceStateLive,
+		Session: domain.Session{ID: session, Kind: domain.Reliable(domain.SessionKind{Tag: domain.SessionKindRace}), GamePhase: domain.PhaseGreen,
+			TrackName: domain.Reliable("Spa"), TrackLengthM: domain.Reliable(5000.0), LapsTotal: domain.Reliable(uint32(60))},
+		Cars: []domain.Car{{ID: 1, Vehicle: "A", Class: &domain.Class{Name: "LMP2"}, InPits: domain.Reliable(false), Position: domain.Reliable(uint32(1)),
+			Laps: domain.Reliable(uint32(second / 100)), LapDistanceM: domain.Reliable(float64(second%100) * 50), EstimatedLapS: domain.Reliable(100.0)}},
+		Player: &domain.Player{Car: 1, Fuel: domain.Fuel{CapacityL: domain.Reliable(90.0), LevelL: domain.Reliable(level)}}}
+	return &s
+}
+
+// Lo guardado llega al motor: sin vueltas propias ya avisa de que no se llega.
+func TestConsumoLlegaAlConsejo(t *testing.T) {
+	for _, saved := range []bool{false, true} {
+		a := newStrategist(wantsStrategy, nil)
+		a.use = newConsumption(t.TempDir())
+		if saved {
+			key, _ := livestrategy.KeyOf(vuelta(1, 150, 10))
+			a.use.run(consumptionJob{key, consumptionSession{1, laps(5, 2)}})
+		}
+		var got domain.Strategy
+		for second := 150; second <= 160; second++ {
+			s := vuelta(1, second, 10)
+			a.Derive(s)
+			got = s.State.Player.Strategy.Value
+			for len(a.use.jobs) > 0 {
+				a.use.run(<-a.use.jobs)
+			}
+		}
+		if (got.Verdict == domain.VerdictStop) != saved {
+			t.Errorf("guardado %v: %+v", saved, got)
+		}
+		// La primera vuelta de la ventana no se enseña mientras mande lo guardado.
+		if saved && (got.LastStopLap == 0 || got.FirstStopLap != 0) {
+			t.Errorf("ventana: %+v", got)
+		}
+	}
+}
+
+// Cada sesión del juego es una sesión en el archivo, con las 40 últimas vueltas.
+func TestConsumoSesionesYTope(t *testing.T) {
+	c := newConsumption(t.TempDir())
+	var key livestrategy.Key
+	for session, seconds := range []int{4650, 451} {
+		for second := 50; second <= seconds; second++ {
+			s := vuelta(domain.SessionID(session+1), second, 90-float64(second%3000)/50)
+			c.observe(s)
+			key, _ = livestrategy.KeyOf(s)
+			for len(c.jobs) > 0 {
+				c.run(<-c.jobs)
+			}
+		}
+	}
+	file, _ := c.load(c.path(key))
+	if len(file.Sessions) != 2 || len(file.Sessions[0].Laps) != consumptionLaps || len(file.Sessions[1].Laps) != 3 {
+		t.Fatalf("%d sesiones: %+v", len(file.Sessions), file.Sessions)
+	}
+	other := key
+	other.Class = "LMP3"
+	if c.path(other) == c.path(key) {
+		t.Error("la clase no está en el nombre")
+	}
+}
+
+// Con el disco parado las fotos no esperan.
+func TestConsumoNoBloqueaLaFoto(t *testing.T) {
+	c := newConsumption(t.TempDir())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for second := 50; second <= 1551; second++ { // más vueltas que sitios en la cola
+			c.observe(vuelta(1, second, 90-float64(second)/50))
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("la foto espera al disco")
+	}
+}
+
+// Una sesión corta no desplaza a una buena.
+func TestConsumoSesionesCortas(t *testing.T) {
+	c := newConsumption(t.TempDir())
+	key := livestrategy.Key{Track: "Spa"}
+	c.run(consumptionJob{key, consumptionSession{1, laps(40, 3)}})
+	for id := range int64(8) {
+		c.run(consumptionJob{key, consumptionSession{id + 2, laps(1, 6)}})
+	}
+	file, _ := c.load(c.path(key))
+	if len(file.Sessions) != consumptionSessions || file.Sessions[0].ID != 1 || c.read.Load().stored.Fuel != 3 {
+		t.Fatalf("%+v", file.Sessions)
+	}
+}
+
+// Sobran archivos: salen los más viejos, y solo los que tienen nuestro nombre.
+func TestConsumoTopeDeArchivos(t *testing.T) {
+	c := newConsumption(t.TempDir())
+	old := time.Now().Add(-time.Hour)
+	write := func(name string) string {
+		path := filepath.Join(c.dir, name)
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	others := []string{write("notas.json"), write(strings.Repeat("a", 32) + ".json.bak")}
+	var ours []string
+	for i := range consumptionFiles {
+		ours = append(ours, write(fmt.Sprintf("%032x.json", i)))
+	}
+	c.run(consumptionJob{livestrategy.Key{Track: "Spa"}, consumptionSession{1, laps(3, 3)}})
+	left := 0
+	for _, path := range ours {
+		if _, err := os.Stat(path); err == nil {
+			left++
+		}
+	}
+	for _, path := range append(others, c.path(livestrategy.Key{Track: "Spa"})) {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("%s: %v", path, err)
+		}
+	}
+	if left != consumptionFiles-1 {
+		t.Errorf("quedan %d antiguos", left)
 	}
 }

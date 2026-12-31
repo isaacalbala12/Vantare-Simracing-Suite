@@ -1,7 +1,7 @@
 package livestrategy
 
 // Consumo guardado de otras sesiones con el mismo coche y circuito. Sirve solo
-// hasta medir tres vueltas propias.
+// mientras no hay ninguna vuelta propia medida.
 
 import (
 	"math"
@@ -11,7 +11,7 @@ import (
 )
 
 // Key dice de qué coche y circuito es un consumo. La longitud distingue los
-// trazados.
+// trazados. Vehicle es el modelo si la fuente lo da; si no, la inscripción.
 type Key struct {
 	Simulator, Class, Vehicle, Track string
 	LengthM                          int
@@ -21,12 +21,18 @@ type Key struct {
 func KeyOf(photo *domain.Snapshot) (Key, bool) {
 	s := &photo.State
 	car := s.PlayerCar()
+	vehicle := ""
+	if car != nil {
+		if vehicle = s.Player.Model; vehicle == "" {
+			vehicle = car.Vehicle
+		}
+	}
 	track, _ := s.Session.TrackName.LastKnown()
 	length, _ := s.Session.TrackLengthM.LastKnown()
-	if car == nil || car.Class == nil || car.Vehicle == "" || track == "" || !finite(length) || length <= 0 {
+	if car == nil || car.Class == nil || vehicle == "" || track == "" || !finite(length) || length <= 0 {
 		return Key{}, false
 	}
-	return Key{photo.Origin.Source.Simulator, car.Class.Name, car.Vehicle, track, int(math.Round(length/10) * 10)}, true
+	return Key{photo.Origin.Source.Simulator, car.Class.Name, vehicle, track, int(math.Round(length/10) * 10)}, true
 }
 
 // Lap es lo gastado en una vuelta limpia: litros y fracción de energía virtual;
@@ -36,13 +42,15 @@ type Lap struct {
 	Energy float64 `json:"energy,omitempty"`
 }
 
-// Stored es el consumo alto de lo guardado; 0, no hay.
-type Stored struct{ Fuel, Energy float64 }
+// Stored es el consumo guardado: el alto, con el que se calcula, y el típico
+// (la mediana), que decide si hay motivo para decir algo. 0, no hay.
+type Stored struct{ Fuel, Energy, FuelTypical, EnergyTypical float64 }
 
-// High resume las vueltas guardadas por lo alto, sin las que se apartan mucho
-// de la mediana.
+// High resume las vueltas guardadas, sin las que se apartan mucho de la
+// mediana. El alto es el percentil 90, pero nunca la más alta: con pocas
+// vueltas una rara mandaría.
 func High(laps []Lap) Stored {
-	high := func(of func(Lap) float64) float64 {
+	high := func(of func(Lap) float64) (float64, float64) {
 		var all []float64
 		for _, l := range laps {
 			if v := of(l); finite(v) && v > 0 {
@@ -50,14 +58,18 @@ func High(laps []Lap) Stored {
 			}
 		}
 		if len(all) < minSamples {
-			return 0
+			return 0, 0
 		}
 		slices.Sort(all)
 		median := all[len(all)/2]
 		all = slices.DeleteFunc(all, func(v float64) bool { return v < 0.7*median || v > 1.4*median })
-		return all[int(math.Ceil(0.9*float64(len(all))))-1]
+		n := len(all)
+		return all[max(0, min(int(math.Ceil(0.9*float64(n))), n-1)-1)], all[n/2]
 	}
-	return Stored{high(func(l Lap) float64 { return l.Fuel }), high(func(l Lap) float64 { return l.Energy })}
+	var s Stored
+	s.Fuel, s.FuelTypical = high(func(l Lap) float64 { return l.Fuel })
+	s.Energy, s.EnergyTypical = high(func(l Lap) float64 { return l.Energy })
+	return s
 }
 
 const (
@@ -91,7 +103,7 @@ func (r *Recorder) Observe(photo *domain.Snapshot) (Lap, bool) {
 	}
 	at, situated := r.me.observe(car, s.Session.TrackLengthM, now)
 	pits, ok := car.InPits.Current()
-	if !situated || !ok || pits {
+	if !situated || !ok {
 		r.fuel.interrupt()
 		r.energy.interrupt()
 		return Lap{}, false

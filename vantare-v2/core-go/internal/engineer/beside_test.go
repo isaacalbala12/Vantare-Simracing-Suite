@@ -16,18 +16,12 @@ import (
 // ahí se vuelve a decir.
 func TestACutSideCallIsSaidAgain(t *testing.T) {
 	for name, cut := range map[string]func(*lane){
-		"una foto despacio": func(k *lane) {
-			k.s.State.Player.Telemetry.SpeedMps = domain.Reliable(9.0)
-			k.run(50*ms, true, false)
-			k.s.State.Player.Telemetry.SpeedMps = domain.Reliable(40.0)
-		},
 		"hueco de eventos": func(k *lane) {
 			k.s.Sequence++
 			ingest(k.t, k.r, k.s, Applied{Baseline: true}, k.at, &k.out)
 			k.at += 50 * ms
 		},
-		"otra sesión":        func(k *lane) { k.s.State.Session.ID++ },
-		"una foto sin coche": func(k *lane) { k.run(600*ms, false, false) },
+		"otra sesión": func(k *lane) { k.s.State.Session.ID++ },
 		"foto caducada": func(k *lane) {
 			k.s.State.SourceState = domain.SourceStateStale
 			k.run(50*ms, true, false)
@@ -139,10 +133,18 @@ func TestAGapDoesNotSlipAFlagAheadOfAWaitingSideCall(t *testing.T) {
 func TestWhatWasLastHeardMatchesWhoIsBeside(t *testing.T) {
 	// Dos tráficos: con todo lo que corta a la vez cada par de segundos, y uno
 	// tranquilo, con coches que unas veces pasan fugaces y otras se quedan.
+	// churn y longest acotan los casos con el estado cambiando más deprisa de lo
+	// que se tarda en decirlo: no pueden ser 0 sin cortar lo que suena. Son lo
+	// medido con esta semilla; si suben, la radio se ha quedado más atrás.
 	for _, c := range []struct {
-		clip  time.Duration
-		noise float64
-	}{{800 * ms, 1}, {1500 * ms, 1}, {800 * ms, 0.05}, {1500 * ms, 0.05}} {
+		clip    time.Duration
+		noise   float64
+		churn   int
+		longest time.Duration
+	}{
+		{800 * ms, 1, 0, 3400 * ms}, {1500 * ms, 1, 15, 7900 * ms},
+		{800 * ms, 0.05, 0, 4450 * ms}, {1500 * ms, 0.05, 3, 7000 * ms},
+	} {
 		clip, noise := c.clip, c.noise
 		r, voice := voiced(t, LocaleEs)
 		r.voice = sized{voice, clip}
@@ -164,6 +166,7 @@ func TestWhatWasLastHeardMatchesWhoIsBeside(t *testing.T) {
 		var knows Intent // lo último que el piloto oyó entero
 		var wrong int    // fotos seguidas en que eso no es lo que hay
 		var counted bool
+		var longest time.Duration
 		// Lo mismo, pero solo mientras lo que hay no cambia.
 		var held [2]bool // con los huecos de menos de medio segundo tapados
 		var still, stuck, changes int
@@ -175,6 +178,7 @@ func TestWhatWasLastHeardMatchesWhoIsBeside(t *testing.T) {
 		var checked, stale, falseStarts, repeated int
 		var yellowWorst time.Duration
 		var lastHeard Intent
+		var moving bool   // encendido: entra a 10 m/s y sale por debajo de 8
 		var photo [2]bool // lo que dice la última foto entregada
 		var startedAt time.Duration
 		var seenSession domain.SessionID
@@ -197,7 +201,7 @@ func TestWhatWasLastHeardMatchesWhoIsBeside(t *testing.T) {
 			speed := 40.0
 			if slow > 0 {
 				slow--
-				speed = 9.5 + float64(random.IntN(2))
+				speed = 7.5 + float64(random.IntN(4)) // cruza los dos umbrales
 			}
 			if lost == 0 && chance(0.7) {
 				lost = 1 + random.IntN(15)
@@ -229,10 +233,11 @@ func TestWhatWasLastHeardMatchesWhoIsBeside(t *testing.T) {
 			}
 			before := len(voice.intents)
 			delivered := lost == 0
+			resetSeen := false
 			if delivered {
 				applied := Applied{Baseline: chance(0.7)}
 				// Un reinicio cuenta cuando la radio lo ve, no cuando pasa.
-				if applied.Baseline || s.State.Session.ID != seenSession {
+				if resetSeen = applied.Baseline || s.State.Session.ID != seenSession; resetSeen {
 					lastHeard, seenSession = IntentNone, s.State.Session.ID
 				}
 				ingest(t, r, s, applied, at, out)
@@ -247,7 +252,14 @@ func TestWhatWasLastHeardMatchesWhoIsBeside(t *testing.T) {
 				silent = 0
 			}
 			out.Reset()
-			audible := delivered && speed >= 10 && s.State.SourceState == domain.SourceStateLive
+			live := delivered && s.State.SourceState == domain.SourceStateLive
+			if delivered && !live || resetSeen || silent >= 10 {
+				moving = false
+			}
+			if live {
+				moving = speed >= 10 || moving && speed >= 8
+			}
+			audible := live && moving
 			var truth [2]bool
 			for side := range on {
 				truth[side] = audible && on[side]
@@ -328,6 +340,7 @@ func TestWhatWasLastHeardMatchesWhoIsBeside(t *testing.T) {
 				wrong, counted, changes = 0, false, 0
 				continue
 			}
+			longest = max(longest, time.Duration(wrong+1)*50*ms)
 			sounding := r.activeDelivery != 0 && r.sounding.Intent.spotter() && names(r.sounding.Intent) == truth
 			if wrong++; wrong == 80 { // 4 s
 				checked++
@@ -338,7 +351,8 @@ func TestWhatWasLastHeardMatchesWhoIsBeside(t *testing.T) {
 		}
 		t.Logf("ruido %v, clip %v: con el estado quieto, %d veces 4 s sin oírlo; cambiando, %d de %d (mínimo %d cambios); %d falsos, %d repetidos, amarilla máx %v",
 			noise, clip, stuck, stale, checked, fewest, falseStarts, repeated, yellowWorst)
-		if falseStarts != 0 || repeated != 0 || stuck != 0 {
+		t.Logf("ruido %v, clip %v: lo oído llegó a estar %v sin ser verdad", noise, clip, longest)
+		if falseStarts != 0 || repeated != 0 || stuck != 0 || stale > c.churn || longest > c.longest {
 			t.Error("tráfico", noise, clip)
 		}
 	}
@@ -353,7 +367,7 @@ func TestABlinkAfterAResetIsNotAFreeSide(t *testing.T) {
 	k.run(50*ms, true, true)
 	k.run(100*ms, true, false) // un parpadeo justo después
 	k.run(2*time.Second, true, true)
-	k.s.State.Player.Telemetry.SpeedMps = domain.Reliable(9.0)
+	k.s.State.Player.Telemetry.SpeedMps = domain.Reliable(7.0)
 	k.run(50*ms, true, true)
 	k.s.State.Player.Telemetry.SpeedMps = domain.Reliable(40.0)
 	k.run(2*time.Second, true, true)

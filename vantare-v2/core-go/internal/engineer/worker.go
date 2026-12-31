@@ -315,27 +315,40 @@ func (r *Radio) shortest(m *Message) {
 }
 
 // current dice si la foto sigue sosteniendo un aviso. El coche al lado y el
-// combustible tienen memoria: mandan ellas, no la foto suelta. Lo que ya suena
-// de combustible se acaba aunque se entre en boxes.
+// combustible tienen memoria: mandan ellas, no la foto suelta.
+//
+// Lo que ya suena se acaba aunque deje de ser verdad: media palabra no informa.
+// Solo lo corta otro aviso de coche al lado, o lo que vacía la radio entera.
 func (r *Radio) current(m Message, snapshot *domain.Snapshot, sounding bool) bool {
 	switch {
+	case sounding:
+		return !r.replaced(m)
 	case m.Intent.spotter():
-		return m.same(snapshot) && (r.families.side == m.Intent || sounding && r.finishing(m))
-	case m.Intent.fuel() && !sounding:
+		return m.same(snapshot) && r.families.side == m.Intent
+	case m.Intent.fuel():
 		return m.same(snapshot) && r.families.fuelNow == m.Intent
 	}
 	return m.isCurrent(snapshot)
 }
 
-// finishing dice si el aviso de coche al lado que suena se acaba aunque el lado
-// haya cambiado: sigue habiendo alguien, ya se le estaba entendiendo y lo nuevo
-// sale justo detrás.
-func (r *Radio) finishing(m Message) bool {
-	return r.families.side != IntentNone && r.hearing(m.Intent) && r.latestAt-r.soundingAt >= spotterGrace
-}
-
 func (r *Radio) hearing(intent Intent) bool {
 	return r.activeDelivery != 0 && r.sounding.Intent == intent
+}
+
+// replaced dice si hay ya otro estado de los lados y el aviso que suena acaba de
+// empezar: no se le ha entendido nada y sale el nuevo. Después se deja acabar y
+// el nuevo va detrás.
+func (r *Radio) replaced(m Message) bool {
+	return m.Intent.spotter() && r.hearing(m.Intent) && r.families.side != IntentNone &&
+		r.families.side != m.Intent && r.latestAt-r.soundingAt < spotterGrace
+}
+
+// shown dice si el texto de un aviso que ya no suena sigue siendo verdad.
+func (r *Radio) shown(m Message, snapshot *domain.Snapshot) bool {
+	if m.Intent.spotter() {
+		return m.same(snapshot) && r.families.side == m.Intent
+	}
+	return m.isCurrent(snapshot)
 }
 
 // Configure aplica ajustes nuevos retirando antes la cola y la voz anteriores.
@@ -535,13 +548,13 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 		// contaría como medio segundo libre.
 		r.heard.forget()
 	}
-	if reset || r.presentation != nil && !r.current(*r.presentation, snapshot, true) {
-		why := TraceOutdated
+	// El texto del que está sonando se queda con su audio.
+	sounding := r.activeDelivery != 0 && r.presentation != nil
+	if reset || !sounding && r.presentation != nil && !r.shown(*r.presentation, snapshot) {
 		if reset {
-			why = TraceReset
-		}
-		if err := r.cancelAudio(why); err != nil {
-			return err
+			if err := r.cancelAudio(TraceReset); err != nil {
+				return err
+			}
 		}
 		r.presentation = nil
 		if err := clearOutput(output); err != nil {
@@ -566,7 +579,7 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 	r.telemetryPlayer = snapshot.State.PlayerCar() != nil
 	r.spotter = ipc.SpotterDisabled
 	if r.spotterOn() {
-		r.spotter = spotterAvailability(snapshot)
+		r.spotter = availability(snapshot, r.families.spotterFloor())
 	}
 	for _, message := range messages {
 		// Una condición que sigue esperando conserva su edad: repetirla en cada
@@ -575,8 +588,14 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 			message.Intent != PitEntry && message.Intent != PitExit && r.queue.has(message.Intent, message.subject) {
 			continue
 		}
-		// Lo que se está diciendo no se encola otra vez, y no se da por dicho: si
-		// se corta, vuelve. Lo oído entero que sigue siendo verdad no se repite.
+		// Lo que se está diciendo no se encola otra vez: un dato que parpadea a
+		// media frase no la repite, y si la corta un coche al lado, vuelve sola.
+		if !message.Intent.spotter() && r.hearing(message.Intent) {
+			r.families.started(&message)
+			continue
+		}
+		// El de lado, además, no se da por dicho: si se corta, vuelve. Lo oído
+		// entero que sigue siendo verdad no se repite.
 		if message.Intent.spotter() {
 			if r.hearing(message.Intent) {
 				continue

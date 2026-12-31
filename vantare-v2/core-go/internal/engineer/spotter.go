@@ -18,9 +18,21 @@ func motion(car *domain.Car) (domain.Pose, float64, float64, bool) {
 	return pose, velocity[0], velocity[1], ok
 }
 
+// El coche al lado entra a spotterOnMps y no se va hasta bajar de spotterOffMps:
+// rodando alrededor de una sola cifra, cada foto lo encendía y apagaba.
+const (
+	spotterOnMps  = 10
+	spotterOffMps = 8
+)
+
 // spotterAvailability usa la misma evidencia que la evaluación; listo no
 // implica solape ni pista despejada.
 func spotterAvailability(snapshot *domain.Snapshot) ipc.Spotter {
+	return availability(snapshot, spotterOnMps)
+}
+
+// availability es spotterAvailability con la velocidad mínima que toque.
+func availability(snapshot *domain.Snapshot, floor float64) ipc.Spotter {
 	if snapshot.State.SourceState != domain.SourceStateLive {
 		return ipc.SpotterWaitingSource
 	}
@@ -36,7 +48,7 @@ func spotterAvailability(snapshot *domain.Snapshot) ipc.Spotter {
 	if !ok || !known || !finite(speed) {
 		return ipc.SpotterUnavailableSpatial
 	}
-	if speed < 10 || crt.Hypot(vx, vy) < 10 {
+	if speed < floor || crt.Hypot(vx, vy) < floor {
 		return ipc.SpotterWaitingLowSpeed
 	}
 	return ipc.SpotterReady
@@ -45,7 +57,11 @@ func spotterAvailability(snapshot *domain.Snapshot) ipc.Spotter {
 // evaluateSpotter es la ocupación actual; existing conserva la histéresis de lo
 // ya comunicado.
 func evaluateSpotter(snapshot *domain.Snapshot, existing Intent) Intent {
-	if spotterAvailability(snapshot) != ipc.SpotterReady {
+	return occupancy(snapshot, existing, spotterOnMps)
+}
+
+func occupancy(snapshot *domain.Snapshot, existing Intent, floor float64) Intent {
+	if availability(snapshot, floor) != ipc.SpotterReady {
 		return IntentNone
 	}
 	car := snapshot.State.PlayerCar()

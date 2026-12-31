@@ -266,6 +266,8 @@ type families struct {
 	seenAt time.Duration
 	// raw es lo que dice la foto, sin aguantar huecos.
 	raw Intent
+	// moving: el spotter está encendido y aguanta hasta spotterOffMps.
+	moving bool
 	// Reutilizados en cada foto: un aviso retenido no reserva memoria.
 	found []Intent
 	out   []Message
@@ -364,12 +366,20 @@ const spotterClear = 500 * time.Millisecond
 // sideState es la ocupación que se da por cierta. Lo nuevo vale al momento; lo
 // que desaparece, cuando lleva spotterClear seguido sin verse. Sin datos para
 // mirar (boxes, parado, sin señal), nada.
+func (f *families) spotterFloor() float64 {
+	if f.moving {
+		return spotterOffMps
+	}
+	return spotterOnMps
+}
+
 func (f *families) sideState(snapshot *domain.Snapshot, now time.Duration) Intent {
-	if spotterAvailability(snapshot) != ipc.SpotterReady {
+	f.moving = availability(snapshot, f.spotterFloor()) == ipc.SpotterReady
+	if !f.moving {
 		f.side, f.raw = IntentNone, IntentNone
 		return IntentNone
 	}
-	seen := evaluateSpotter(snapshot, f.side)
+	seen := occupancy(snapshot, f.side, spotterOffMps)
 	f.raw = seen
 	lost := seen != f.side && (seen == IntentNone || f.side == ThreeWide)
 	if !lost {

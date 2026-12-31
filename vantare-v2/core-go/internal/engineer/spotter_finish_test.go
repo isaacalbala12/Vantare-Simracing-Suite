@@ -110,13 +110,3 @@ func TestOnlyTheLatestSideIsSaidAfter(t *testing.T) {
 		t.Fatal("repite", k.voice.intents, k.cut())
 	}
 }
-
-// Si ya no hay nadie, se corta como antes.
-func TestASideCallIsCutWhenNobodyIsLeft(t *testing.T) {
-	k := newLane(t)
-	k.run(500*ms, true, false)
-	k.run(time.Second, false, false)
-	if k.cut() != 1 {
-		t.Fatal(k.voice.intents, k.cut())
-	}
-}

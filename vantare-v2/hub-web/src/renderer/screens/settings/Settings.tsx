@@ -128,11 +128,12 @@ export function Settings() {
         />
       ) : (
         <SectionPanel activeTab={tab}>
-          {!ownState.includes(tab) && (
-            <Hoja>
-              <EstadoAjustes state={state} />
-            </Hoja>
-          )}
+          {!ownState.includes(tab) &&
+            (state.view?.protected || state.error) && (
+              <Hoja>
+                <EstadoAjustes state={state} />
+              </Hoja>
+            )}
           <Loaded key={tab} loader={pages[tab]} props={{}} fallback={loading} />
         </SectionPanel>
       )}

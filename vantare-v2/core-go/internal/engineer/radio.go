@@ -75,6 +75,10 @@ type Message struct {
 	voiced  bool          // se eligió con la voz puesta, mirando los clips
 	length  time.Duration // lo que tarda en decirse
 	held    TraceReason   // lo último que lo hizo esperar; solo para mirarlo
+	// lengths es lo que tarda cada variante con clip; 0, no está.
+	lengths [Variants]time.Duration
+	waiting bool // espera hueco desde since
+	since   time.Duration
 }
 
 // Text es el de la variante elegida.

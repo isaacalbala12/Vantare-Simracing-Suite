@@ -1,6 +1,10 @@
 package engineer
 
-import "time"
+import (
+	"time"
+
+	"vantare/core/internal/domain"
+)
 
 // Lo que necesita una carrera simulada para oír y apuntar la radio entera sin
 // juego ni altavoces. El producto no lo usa y no cambia qué se dice ni cuándo.
@@ -91,4 +95,27 @@ func RadioWAV(wav []byte, noise uint8) ([]byte, time.Duration, error) {
 	}
 	out, duration := radioWav(wav, noise)
 	return out, duration, nil
+}
+
+// BrakingMap es el aprendizaje de frenadas de la radio, para medirlo sobre un
+// circuito sin montar una carrera.
+type BrakingMap struct{ s straight }
+
+// Observe es cada foto, como la ve la radio.
+func (m *BrakingMap) Observe(snapshot *domain.Snapshot, now time.Duration) {
+	m.s.observe(snapshot, now)
+}
+
+// Zones son las frenadas aprendidas: de pisar el freno a volver a ir a fondo.
+func (m *BrakingMap) Zones() (all [][2]float64) {
+	for _, z := range m.s.learned.zones[:m.s.learned.n] {
+		all = append(all, [2]float64{z.from, z.to})
+	}
+	return
+}
+
+// Fits dice si una frase cabe empezando en ese punto a esa velocidad.
+func (m *BrakingMap) Fits(at, speed float64, duration time.Duration) bool {
+	m.s.dist, m.s.speed, m.s.at, m.s.placed = at, speed, 0, true
+	return m.s.fits(duration, 0)
 }

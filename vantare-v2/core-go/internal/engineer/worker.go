@@ -18,8 +18,11 @@ const (
 	staleAfter   = 500 * time.Millisecond
 	// textTime es lo que se le supone a un aviso que sale solo escrito.
 	textTime = 2 * time.Second
-	// lastCall: un aviso de combustible a punto de caducar ya no espera recta.
-	lastCall = time.Second
+	// Lo que no corre prisa espera un hueco donde quepa como mucho straightWait,
+	// o hasta que le queden lastCall de vida; entonces sale en cuanto no se esté
+	// frenando. lastCall es más que la frenada más larga.
+	straightWait = 7 * time.Second
+	lastCall     = 4 * time.Second
 )
 
 // DefaultSettings son los ajustes sin documento: apagado.
@@ -61,6 +64,7 @@ type Radio struct {
 	straight        straight
 	momentFloor     uint8       // lo que pide la pista según la última foto
 	fighting        bool        // y si es por una pelea
+	onBrake         bool        // el piloto va frenando ahora
 	trace           func(Trace) // solo para carreras simuladas; nil = nadie mira
 	sounding        Message     // el que suena, mientras activeDelivery != 0
 }
@@ -120,11 +124,17 @@ func (r *Radio) prepare(m *Message) {
 	if m.chosen && m.voiced == voiced {
 		return
 	}
-	m.chosen, m.voiced, m.Variant, m.length = true, voiced, 0, textTime
+	m.chosen, m.voiced, m.Variant, m.length, m.lengths = true, voiced, 0, textTime, [Variants]time.Duration{}
 	if m.Locale == LocaleEs {
 		var length time.Duration
 		if m.Variant, length = r.pick(m.Intent, voiced); length > 0 {
 			m.length = length
+		}
+		// Se miden todas una vez: esperando no se vuelve a tocar el disco.
+		for v := uint8(1); voiced && v <= Variants; v++ {
+			if length, err := r.voice.clip(LocaleEs, m.Intent, v); err == nil {
+				m.lengths[v-1] = length
+			}
 		}
 	}
 }
@@ -167,15 +177,48 @@ func (r *Radio) allows(m *Message, now time.Duration) bool {
 		}
 		return false
 	}
-	if !r.straight.mapped() || m.Intent.fuel() && m.ExpiresAt-now <= lastCall {
+	// Nunca se empieza frenando, ni escrito ni sin mapa.
+	if r.onBrake {
+		return r.hold(m, now)
+	}
+	if !r.straight.mapped() {
 		return true
 	}
 	r.prepare(m)
-	if r.straight.fits(m.length, now) {
+	switch {
+	case m.ExpiresAt-now <= lastCall || m.waiting && now-m.since >= straightWait:
+		// Mejor en curva que callado; de las que quedan, la más corta.
+		r.shortest(m)
 		return true
+	case r.straight.fits(m.length, now):
+		return true
+	}
+	// Antes que esperar, otra de la tanda que sí quepa.
+	left, n := r.decks.left(m.Intent)
+	for _, v := range left[:n] {
+		if length := m.lengths[v-1]; length > 0 && r.straight.fits(length, now) {
+			m.Variant, m.length = v, length
+			return true
+		}
+	}
+	return r.hold(m, now)
+}
+
+func (r *Radio) hold(m *Message, now time.Duration) bool {
+	if !m.waiting {
+		m.waiting, m.since = true, now
 	}
 	m.held = TraceStraight
 	return false
+}
+
+func (r *Radio) shortest(m *Message) {
+	left, n := r.decks.left(m.Intent)
+	for _, v := range left[:n] {
+		if length := m.lengths[v-1]; length > 0 && length < m.length {
+			m.Variant, m.length = v, length
+		}
+	}
 }
 
 // current dice si la foto sigue sosteniendo un aviso. El coche al lado y el
@@ -221,7 +264,7 @@ func (r *Radio) Clear() error {
 	r.queue.clear()
 	r.families.reset()
 	r.straight.cut()
-	r.momentFloor, r.fighting = classCompany, false
+	r.momentFloor, r.fighting, r.onBrake = classCompany, false, false
 	r.presentation = nil
 	r.connection, r.telemetryPlayer = ipc.EngineerConnectionDisconnected, false
 	r.spotter = ipc.SpotterDisabled
@@ -354,6 +397,7 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 			r.straight.cut()
 		}
 		r.straight.observe(snapshot, now)
+		r.onBrake = braking(snapshot)
 		r.momentFloor, r.fighting = classCompany, false
 		if snapshot.State.SourceState == domain.SourceStateLive && snapshot.State.Player != nil {
 			r.momentFloor, r.fighting = momentFloor(snapshot, r.straight.flying)

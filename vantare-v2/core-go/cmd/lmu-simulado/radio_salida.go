@@ -23,6 +23,9 @@ import (
 
 const (
 	radioHz = 24000
+	// paginaHz es a lo que viaja cada clip dentro de la página: la radio no pasa
+	// de unos 6 kHz.
+	paginaHz = 16000
 	// sinVoz es lo que se le supone a una variante aún sin grabar, con radio.
 	sinVoz = 2260 * time.Millisecond
 )
@@ -67,20 +70,20 @@ func cargarClips(dir string) (map[claveClip]clip, error) {
 			for i := range muestras {
 				muestras[i] = int16(le.Uint16(wav[44+2*canales*i:]))
 			}
-			clips[claveClip{intent, variante}] = clip{remuestrear(muestras, hz), dura}
+			clips[claveClip{intent, variante}] = clip{remuestrear(muestras, hz, radioHz), dura}
 		}
 	}
 	return clips, nil
 }
 
 // remuestrear basta en lineal: la radio ya ha quitado los agudos.
-func remuestrear(x []int16, hz int) []int16 {
-	if hz == radioHz || len(x) < 2 {
+func remuestrear(x []int16, de, a int) []int16 {
+	if de == a || len(x) < 2 {
 		return x
 	}
-	y := make([]int16, len(x)*radioHz/hz)
+	y := make([]int16, len(x)*a/de)
 	for i := range y {
-		en := float64(i) * float64(hz) / radioHz
+		en := float64(i) * float64(de) / float64(a)
 		j := min(int(en), len(x)-2)
 		y[i] = int16(float64(x[j]) + (float64(x[j+1])-float64(x[j]))*min(1, en-float64(j)))
 	}
@@ -145,6 +148,7 @@ func uLaw(s int16) byte {
 // radioRegistro es lo que se escribe por carrera; los mismos guion, semilla y
 // duraciones de clip dan los mismos bytes.
 type radioRegistro struct {
+	Principal   bool          `json:"principal"`
 	Carrera     string        `json:"carrera"`
 	Titulo      string        `json:"titulo"`
 	Semilla     uint64        `json:"semilla"`
@@ -167,15 +171,15 @@ type radioVuelta struct {
 }
 
 func registro(g *guion, b *banco, semilla uint64, grabadas int) radioRegistro {
-	r := radioRegistro{Carrera: g.nombre, Titulo: g.titulo, Semilla: semilla, Charla: g.charla, Grabadas: grabadas,
+	r := radioRegistro{Principal: g.principal, Carrera: g.nombre, Titulo: g.titulo, Semilla: semilla, Charla: g.charla, Grabadas: grabadas,
 		Voces: len(engineer.Intents) * engineer.Variants, Dura: seg(g.dura).Milliseconds(),
-		VueltaM: radioVueltaM, Huecos: [][2]int64{}, Dichos: b.dichos, Descartados: b.descartados, Comparacion: g.comparar(b)}
+		VueltaM: g.piloto.largo(), Huecos: [][2]int64{}, Dichos: b.dichos, Descartados: b.descartados, Comparacion: g.comparar(b)}
 	for _, h := range g.hueco {
 		r.Huecos = append(r.Huecos, [2]int64{seg(h.de).Milliseconds(), seg(h.a).Milliseconds()})
 	}
 	desde := 0.0
-	for n := int(g.piloto.salida/radioVueltaM) + 1; desde < g.dura; n++ {
-		hasta := min(g.dura, g.piloto.llega(float64(n)*radioVueltaM))
+	for n := int(g.piloto.salida/g.piloto.largo()) + 1; desde < g.dura; n++ {
+		hasta := min(g.dura, g.piloto.llega(float64(n)*g.piloto.largo()))
 		r.Vueltas = append(r.Vueltas, radioVuelta{n, seg(desde).Milliseconds(), seg(hasta).Milliseconds()})
 		desde = hasta
 	}
@@ -190,6 +194,7 @@ func radioSimulada(args []string, salida io.Writer) error {
 	clipsDir := f.String("clips", "", "carpeta de voz, con es/<aviso>-<n>.wav (obligatoria; lo que falte queda mudo)")
 	destino := f.String("salida", "", "carpeta donde escribir (obligatoria)")
 	semilla := f.Uint64("semilla", 1, "repite la carrera")
+	f.StringVar(&radioPistas, "pistas", radioPistas, "carpeta de trazados del Mapa")
 	f.StringVar(&radioGrabacion, "grabacion", radioPlantilla, "corpus LMU del que sale la imagen")
 	if err := f.Parse(args); err != nil {
 		return err
@@ -204,11 +209,7 @@ func radioSimulada(args []string, salida io.Writer) error {
 	if err := os.MkdirAll(*destino, 0o700); err != nil {
 		return err
 	}
-	type carreraPagina struct {
-		radioRegistro
-		Audio string `json:"audio"`
-	}
-	var todas []carreraPagina
+	var todas []radioRegistro
 	mal := 0
 	for _, g := range radioGuiones() {
 		b, err := radioCorrer(g, *semilla, func(i engineer.Intent, v uint8) time.Duration {
@@ -222,10 +223,9 @@ func radioSimulada(args []string, salida io.Writer) error {
 		}
 		r := registro(g, b, *semilla, len(clips))
 		muestras := mezclar(g.dura, b.dichos, clips)
-		pcm, comprimido := make([]byte, 2*len(muestras)), make([]byte, len(muestras))
+		pcm := make([]byte, 2*len(muestras))
 		for i, v := range muestras {
 			binary.LittleEndian.PutUint16(pcm[2*i:], uint16(v))
-			comprimido[i] = uLaw(v)
 		}
 		texto, err := json.MarshalIndent(r, "", " ")
 		if err != nil {
@@ -235,7 +235,7 @@ func radioSimulada(args []string, salida io.Writer) error {
 			os.WriteFile(filepath.Join(*destino, g.nombre+".json"), texto, 0o600)); err != nil {
 			return err
 		}
-		todas = append(todas, carreraPagina{r, base64.StdEncoding.EncodeToString(wavDe(7, 8, comprimido))})
+		todas = append(todas, r)
 		for _, fila := range r.Comparacion {
 			if !fila.Bien {
 				mal++
@@ -244,12 +244,22 @@ func radioSimulada(args []string, salida io.Writer) error {
 		}
 		fmt.Fprintf(salida, "%s: %d dichos, %d descartados\n", g.nombre, len(r.Dichos), len(r.Descartados))
 	}
-	datos, err := json.Marshal(todas)
+	// Cada clip va una sola vez, en µ-law; la página los coloca en su sitio.
+	voces := map[string]string{}
+	for clave, c := range clips {
+		x := remuestrear(c.muestras, radioHz, paginaHz)
+		b := make([]byte, len(x))
+		for i, v := range x {
+			b[i] = uLaw(v)
+		}
+		voces[nombreClip(clave.aviso, clave.variante)] = base64.StdEncoding.EncodeToString(b)
+	}
+	datos, err := json.Marshal(map[string]any{"hz": paginaHz, "clips": voces, "carreras": todas})
 	if err != nil {
 		return err
 	}
 	pagina := filepath.Join(*destino, "radio-carrera.html")
-	if err := os.WriteFile(pagina, []byte(strings.Replace(radioPagina, "/*DATOS*/[]", string(datos), 1)), 0o600); err != nil {
+	if err := os.WriteFile(pagina, []byte(strings.Replace(radioPagina, "/*DATOS*/null", string(datos), 1)), 0o600); err != nil {
 		return err
 	}
 	fmt.Fprintf(salida, "voces grabadas: %d de %d\npágina: %s\n", len(clips), len(engineer.Intents)*engineer.Variants, pagina)

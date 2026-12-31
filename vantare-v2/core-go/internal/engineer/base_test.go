@@ -236,13 +236,15 @@ type lapping struct {
 	d     float64
 	out   bytes.Buffer
 	zones [][2]float64
+	// pedal es cuánto de cada zona se va con el freno; el resto, sin gas.
+	pedal float64
 }
 
 func newLapping(t *testing.T, r *Radio) *lapping {
 	s := photo()
 	s.State.Session.TrackLengthM = domain.Reliable(trackM)
 	s.State.Player.Telemetry.SpeedMps = domain.Reliable(40.0)
-	return &lapping{t: t, r: r, s: s, d: 900, zones: [][2]float64{{20, 60}, {500, 600}}}
+	return &lapping{t: t, r: r, s: s, d: 900, pedal: 1, zones: [][2]float64{{20, 60}, {500, 600}}}
 }
 
 // to lleva el coche hasta d de 20 en 20 m, pasando por meta si hace falta.
@@ -270,6 +272,9 @@ func (l *lapping) still() []map[string]any {
 	for _, z := range l.zones {
 		if l.d >= z[0] && l.d < z[1] {
 			brake, throttle = 0.8, 0
+			if l.d >= z[0]+l.pedal*(z[1]-z[0]) {
+				brake, throttle = 0, 0.5
+			}
 		}
 	}
 	l.s.Sequence++
@@ -334,19 +339,81 @@ func TestSafetyNeverWaitsForTheStraight(t *testing.T) {
 	}
 }
 
-func TestFuelIsSaidBeforeItExpires(t *testing.T) {
-	r, _ := voiced(t, LocaleEs)
-	l := learned(t, r, 520)
+// Sin hueco, a los 7 s sale en curva, pero nunca con el freno pisado.
+func TestAfterTheWaitItSpeaksInTheCornerButNeverBraking(t *testing.T) {
+	for _, pit := range []bool{false, true} {
+		r, voice := voiced(t, LocaleEs)
+		l := newLapping(t, r)
+		l.pedal = 0.5 // frena de 500 a 550 y sigue en curva hasta 600
+		l.to(0)
+		l.to(980)
+		l.to(520)
+		intent := "fuel.low_1l"
+		if pit {
+			intent = "pitstops.exit"
+			event := flows.PitEvent{Cursor: flows.Cursor{Epoch: 1, Index: 1}, Sequence: l.s.Sequence, Car: 7}
+			ingest(t, r, l.s, Applied{Event: &event}, l.at+ms, &l.out)
+			lines(t, &l.out)
+		} else if said := l.lowFuel(); len(said) != 0 {
+			t.Fatal(said)
+		}
+		asked := l.at
+		for l.at < asked+straightWait+time.Second { // parado el coche en la frenada
+			if said := l.still(); len(said) != 0 {
+				t.Fatal("frenando", said)
+			}
+		}
+		if said := l.to(560); !one(said, intent) || len(voice.variants) != 1 {
+			t.Fatal(intent, "al soltar el freno", said)
+		}
+	}
+}
+
+func TestNeverStartsBrakingEvenWithoutAMapOrVoice(t *testing.T) {
+	r := radio(t, LocaleEs, "")
+	l := newLapping(t, r)
+	l.d = 520
 	if said := l.lowFuel(); len(said) != 0 {
 		t.Fatal(said)
 	}
-	asked := l.at
-	var said []map[string]any
-	for len(said) == 0 && l.at < asked+30*time.Second {
-		said = l.still() // sigue en la frenada
+	if said := l.to(620); !one(said, "fuel.low_1l") {
+		t.Fatal(said)
 	}
-	if waited := l.at - asked; !one(said, "fuel.low_1l") || waited < 18*time.Second || waited >= FuelOne.TTL() {
-		t.Fatal(waited, said)
+}
+
+// short solo deja corta una variante.
+type short struct {
+	*takes
+	which uint8
+}
+
+func (v short) clip(_ Locale, _ Intent, variant uint8) (time.Duration, error) {
+	if variant == v.which {
+		return time.Second, nil
+	}
+	return 4 * time.Second, nil
+}
+
+func TestAShorterVariantThatFitsBeatsWaiting(t *testing.T) {
+	r, voice := voiced(t, LocaleEs)
+	l := learned(t, r, 400) // 100 m: a 40 m/s solo cabe la de 1 s
+	deck := newDecks(1)
+	first, _ := deck.peek(FuelOne, 0)
+	other := first%Variants + 1
+	r.voice = short{voice, other}
+	if said := l.lowFuel(); !one(said, "fuel.low_1l") || !slices.Equal(voice.variants, []uint8{other}) {
+		t.Fatal(said, voice.variants, other)
+	}
+	// Las demás siguen en la tanda: ninguna se repite antes que las otras.
+	got := []uint8{other}
+	for range Variants - 1 {
+		v, _ := r.decks.peek(FuelOne, 0)
+		r.decks.spend(FuelOne, v)
+		got = append(got, v)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, []uint8{1, 2, 3, 4, 5}) {
+		t.Fatal(got)
 	}
 }
 

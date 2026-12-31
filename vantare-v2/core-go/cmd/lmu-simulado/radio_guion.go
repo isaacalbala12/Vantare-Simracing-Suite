@@ -31,9 +31,28 @@ type tramo struct{ de, v float64 } // desde el segundo de, a v m/s
 type pilotoGuion struct {
 	salida float64 // m al empezar
 	tramos []tramo
+	// traza es el piloto sobre un trazado de verdad, a pasos de radioPaso; con
+	// ella no cuentan los tramos.
+	traza  []pedales
+	vuelta float64 // m del circuito; 0 = radioVueltaM
+}
+
+func (p *pilotoGuion) largo() float64 {
+	if p.vuelta == 0 {
+		return radioVueltaM
+	}
+	return p.vuelta
+}
+
+func (p *pilotoGuion) en(t float64) pedales {
+	return p.traza[min(len(p.traza)-1, int(math.Round(t/radioPaso.Seconds())))]
 }
 
 func (p *pilotoGuion) estado(t float64) (s, v float64) {
+	if p.traza != nil {
+		e := p.en(t)
+		return e.s, e.v
+	}
 	s = p.salida
 	for i, tr := range p.tramos {
 		if t < tr.de {
@@ -50,6 +69,14 @@ func (p *pilotoGuion) estado(t float64) (s, v float64) {
 
 // llega es el segundo en que el jugador alcanza la distancia s.
 func (p *pilotoGuion) llega(s float64) float64 {
+	if p.traza != nil {
+		for k, e := range p.traza {
+			if e.s >= s {
+				return float64(k) * radioPaso.Seconds()
+			}
+		}
+		return math.Inf(1)
+	}
 	antes := p.salida
 	for i, tr := range p.tramos {
 		fin := math.Inf(1)
@@ -66,7 +93,7 @@ func (p *pilotoGuion) llega(s float64) float64 {
 
 func (p *pilotoGuion) lugar(t time.Duration) (int, float64) {
 	s, _ := p.estado(t.Seconds())
-	return int(s/radioVueltaM) + 1, math.Mod(s, radioVueltaM) / radioVueltaM
+	return int(s/p.largo()) + 1, math.Mod(s, p.largo()) / p.largo()
 }
 
 // esperado es un aviso que el guion pide.
@@ -79,9 +106,12 @@ type esperado struct {
 	cortado bool              // debe cortarse
 	// recta: no corre prisa, así que puede sonar en cualquier momento de su
 	// vida en el que quepa entera antes de frenar.
-	recta   bool
-	motivo  engineer.TraceReason
-	defecto string // lo que hace hoy y está mal: defecto conocido
+	recta bool
+	// puedeCortarse: el piloto obedece o llega algo urgente mientras suena; si
+	// se corta o no depende de lo que dure la grabación.
+	puedeCortarse bool
+	motivo        engineer.TraceReason
+	defecto       string // lo que hace hoy y está mal: defecto conocido
 }
 
 // radioMargen: la foto que trae el cambio llega en el primer paso de 50 ms que
@@ -97,6 +127,8 @@ type silencio struct {
 type guion struct {
 	nombre, titulo string
 	charla         string // el ajuste; "" es Normal
+	pista          string // trazado del Mapa; "" = el de 3 km
+	principal      bool   // la que se escucha; las demás son pruebas
 	dura           float64
 	piloto         pilotoGuion
 	esperado       []esperado
@@ -143,22 +175,30 @@ func (g *guion) comparar(b *banco) []radioFila {
 		if e.recta {
 			margen += e.aviso.TTL()
 		}
+		// Los instantes salen del guion; lo que dura cada voz, de lo que sonó. Lo
+		// que espera a otro, al final de ese; y lo que no interrumpe, al final de
+		// lo que ya sonaba.
 		for _, antes := range e.tras {
-			// La duración es la de la variante que de verdad sonó entonces.
-			variante := uint8(1)
 			for _, d := range b.dichos {
-				if d.intent == antes && time.Duration(d.Empezo)*time.Millisecond >= seg(e.en) {
-					variante = d.Variante
+				if at := time.Duration(d.Empezo) * time.Millisecond; d.intent == antes && at >= seg(e.en) {
+					quiero = time.Duration(d.Acabo) * time.Millisecond
 					break
 				}
 			}
-			quiero += min(b.dura(antes, variante), antes.TTL())
 			margen += radioPaso
+		}
+		if e.aviso.Priority() < engineer.CarLeft.Priority() {
+			for _, d := range b.dichos {
+				de, a := time.Duration(d.Empezo)*time.Millisecond, time.Duration(d.Acabo)*time.Millisecond
+				if de < quiero && a > quiero {
+					quiero, margen = a, margen+radioPaso
+				}
+			}
 		}
 		f := radioFila{Que: e.que, Aviso: e.aviso.Key(), Esperado: quiero.Milliseconds(), Dicho: -1, Margen: margen.Milliseconds(), Defecto: e.defecto}
 		for i, d := range b.dichos {
 			if at := time.Duration(d.Empezo) * time.Millisecond; !usado[i] && d.intent == e.aviso && at >= quiero-time.Millisecond && at <= quiero+margen {
-				usado[i], f.Dicho, f.Bien = true, d.Empezo, d.Cortado == e.cortado && (e.motivo == "" || d.Motivo == string(e.motivo))
+				usado[i], f.Dicho, f.Bien = true, d.Empezo, (e.puedeCortarse || d.Cortado == e.cortado) && (e.motivo == "" || d.Motivo == string(e.motivo))
 				break
 			}
 		}
@@ -182,7 +222,7 @@ func (g *guion) comparar(b *banco) []radioFila {
 }
 
 func radioGuiones() []*guion {
-	todos := []*guion{guionLMU(), guionACC()}
+	todos := []*guion{guionCarrera(), guionLMU(), guionACC()}
 	for _, charla := range []string{"low", "", "high"} {
 		todos = append(todos, guionPelea(charla))
 	}

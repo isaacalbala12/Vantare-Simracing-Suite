@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"math"
+	"path/filepath"
 	"time"
 
 	"vantare/core/internal/engineer"
@@ -59,7 +61,7 @@ func guionLMU() *guion {
 	g.esperado = []esperado{
 		{en: 20, aviso: engineer.CarLeft, que: "coche a la izquierda"},
 		{en: 30, aviso: engineer.CarRight, que: "coche a la derecha"},
-		{en: 40, aviso: engineer.CarLeft, que: "coche a la izquierda"},
+		{en: 40, aviso: engineer.CarLeft, puedeCortarse: true, que: "coche a la izquierda"},
 		{en: 42, aviso: engineer.ThreeWide, que: "llega otro por la derecha"},
 		{en: 50, aviso: engineer.Yellow, que: "amarilla general"},
 		{en: 60, aviso: engineer.Blue, que: "bandera azul"},
@@ -73,14 +75,13 @@ func guionLMU() *guion {
 		{en: 150, aviso: engineer.FuelHalf, recta: true, que: "baja a 45 de 90 litros"},
 		{en: 205, aviso: engineer.FuelTwo, recta: true, que: "baja a 2 litros"},
 		{en: 220, aviso: engineer.FuelOne, recta: true, que: "baja a 1 litro"},
-		{en: 240, aviso: engineer.EngageLimiter, margen: time.Second, que: "entra en boxes sin limitador; aún suena la gasolina"},
-		{en: 240, aviso: engineer.PitEntry, tras: []engineer.Intent{engineer.EngageLimiter}, margen: time.Second, que: "entra en boxes"},
-		{en: 284, aviso: engineer.DisengageLimiter, que: "sale de boxes con el limitador puesto"},
+		{en: 240, aviso: engineer.EngageLimiter, puedeCortarse: true, que: "entra en boxes sin limitador"},
+		{en: 240, aviso: engineer.PitEntry, tras: []engineer.Intent{engineer.EngageLimiter}, puedeCortarse: true, que: "entra en boxes"},
+		{en: 284, aviso: engineer.DisengageLimiter, puedeCortarse: true, que: "sale de boxes con el limitador puesto"},
+		{en: 284, aviso: engineer.PitExit, recta: true, que: "sale de boxes"},
 		{en: 339.5, aviso: engineer.Yellow, cortado: true, que: "amarilla cortada por la pérdida de datos", motivo: engineer.TraceReset},
 		{en: 350, aviso: engineer.Yellow, que: "vuelven los datos y la amarilla sigue"},
 	}
-	// No encuentra una recta en la que quepa antes de caducar, a los 10 s.
-	g.tirado(294, engineer.PitExit, engineer.TraceExpired)
 	g.falta = []silencio{{170, engineer.Yellow, "amarilla de sector: LMU la da por sector y el Ingeniero solo mira las de sesión o de coche"}}
 	g.correr = func(b *banco, semilla uint64) error { return correrLMU(g, &e, b, semilla) }
 	return g
@@ -91,7 +92,11 @@ func correrLMU(g *guion, e *escenaLMU, b *banco, semilla uint64) error {
 	if err != nil {
 		return err
 	}
-	if err := base.cambiarCircuito("Vantare Simulado", radioVueltaM, ""); err != nil {
+	largo, trazado := g.piloto.largo(), ""
+	if g.pista != "" {
+		trazado = filepath.Join(radioPistas, g.pista+".bin")
+	}
+	if err := base.cambiarCircuito("Vantare Simulado", largo, trazado); err != nil {
 		return err
 	}
 	r := nuevaCarrera(base, semilla, 10)
@@ -152,7 +157,7 @@ func correrLMU(g *guion, e *escenaLMU, b *banco, semilla uint64) error {
 			}
 			r.amarilla = -1
 			if dentro(t, e.sector) {
-				r.amarilla = r.sector(s - radioVueltaM*float64(int(s/radioVueltaM)))
+				r.amarilla = r.sector(math.Mod(s, largo))
 			}
 			lider := 0.0
 			for p, i := range r.orden {
@@ -169,6 +174,15 @@ func correrLMU(g *guion, e *escenaLMU, b *banco, semilla uint64) error {
 			}
 			r.escribir(true)
 			fila := r.imagen[telemetriaBase+r.jugador*telemetriaPaso:]
+			// En el carril se rueda al limitador, sin pedales de circuito.
+			if yo.estado == entrando {
+				escribirF64(fila, 420, 0.2)
+				escribirF64(fila, 428, 0)
+			}
+			if g.piloto.traza != nil {
+				escribirF64(fila, 420, g.piloto.en(t).gas)
+				escribirF64(fila, 428, g.piloto.en(t).freno)
+			}
 			fila[604] = 0
 			if dentro(t, e.limitador) {
 				fila[604] = 1

@@ -14,13 +14,12 @@ const (
 	maxZones     = 64
 	brakeOn      = 0.10
 	fullThrottle = 0.90
-	// Prudencia al pasar tiempo a metros: en recta se sigue acelerando, y la
-	// frase tiene que haber acabado antes de la frenada, no encima.
-	speedReserveMps = 10
-	brakeMarginM    = 50
-	maxStepM        = 200 // más entre dos fotos es un salto: la vuelta no vale
-	backStepM       = 50
-	walkingMps      = 5 // parado o casi, no hay frenada a la que llegar
+	// La frase ocupa velocidad por duración más este margen antes de la frenada.
+	// Medido en los 22 trazados de LMU (lmu-simulado recta): no pisa ninguna.
+	brakeMarginM = 25
+	maxStepM     = 200 // más entre dos fotos es un salto: la vuelta no vale
+	backStepM    = 50
+	walkingMps   = 5 // parado o casi, no hay frenada a la que llegar
 )
 
 type zone struct{ from, to float64 }
@@ -49,6 +48,17 @@ type straight struct {
 	dist, speed float64
 	at          time.Duration
 	placed      bool // dist, speed y at valen
+}
+
+// braking dice si el piloto va frenando: parado con el pie puesto no cuenta.
+func braking(snapshot *domain.Snapshot) bool {
+	player := snapshot.State.Player
+	if player == nil || snapshot.State.SourceState != domain.SourceStateLive {
+		return false
+	}
+	brake, ok := player.Telemetry.Brake.Current()
+	speed, moving := player.Telemetry.SpeedMps.Current()
+	return ok && finite(brake) && brake > brakeOn && (!moving || speed >= walkingMps)
 }
 
 // cut tira la vuelta en curso y olvida dónde está el coche; lo aprendido sigue.
@@ -155,7 +165,7 @@ func (s *straight) fits(duration, now time.Duration) bool {
 		return v
 	}
 	here := around(s.dist + float64(s.speed*max(now-s.at, 0).Seconds()))
-	need := float64((s.speed+speedReserveMps)*duration.Seconds()) + brakeMarginM
+	need := float64(s.speed*duration.Seconds()) + brakeMarginM
 	for _, z := range s.learned.zones[:s.learned.n] {
 		if around(here-z.from) <= around(z.to-z.from) || around(z.from-here) < need {
 			return false

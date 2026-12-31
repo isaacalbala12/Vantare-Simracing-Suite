@@ -48,6 +48,17 @@ func (s *decks) peek(intent Intent, skip uint8) (uint8, bool) {
 	return d.last, d.last != 0 && skip&(1<<d.last) == 0
 }
 
+// left son las que quedan de la tanda y pueden salir ahora.
+func (s *decks) left(intent Intent) (order [Variants]uint8, n int) {
+	d := &s.of[intent]
+	for _, v := range d.order[:d.n] {
+		if v != d.last {
+			order[n], n = v, n+1
+		}
+	}
+	return order, n
+}
+
 // spend gasta la variante que ha sonado o salido escrita.
 func (s *decks) spend(intent Intent, variant uint8) {
 	d := &s.of[intent]

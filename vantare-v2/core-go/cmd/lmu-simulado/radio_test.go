@@ -14,7 +14,10 @@ import (
 	"vantare/core/internal/flows"
 )
 
-func init() { radioGrabacion = "../../../testdata/rust-port/lmu47-high-rate-60s.tar.gz" }
+func init() {
+	radioGrabacion = "../../../testdata/rust-port/lmu47-high-rate-60s.tar.gz"
+	radioPistas = "../../../native/compositor/src/widgets/track_map/pistas"
+}
 
 // vozFija: todos los clips duran lo mismo, así las pruebas no necesitan los WAV.
 func vozFija(d time.Duration) duraciones {
@@ -30,6 +33,31 @@ func correrGuion(t *testing.T, g *guion, semilla uint64, dura duraciones) *banco
 		t.Fatal(err)
 	}
 	return b
+}
+
+// La carrera que se escucha dura entre seis y ocho minutos, lleva de todo y
+// nada que no corra prisa empieza con el freno pisado.
+func TestRadioCarreraPrincipal(t *testing.T) {
+	g := guionCarrera()
+	b := correrGuion(t, g, 1, vozFija(clipDePrueba))
+	if g.dura < 360 || g.dura > 480 || !g.principal {
+		t.Error("duración", g.dura)
+	}
+	dichos := map[engineer.Intent]int{}
+	for _, d := range b.dichos {
+		dichos[d.intent]++
+		if e := g.piloto.en(float64(d.Empezo) / 1000); noUrgente(d.intent) && e.freno > 0.1 && e.v >= 5 {
+			t.Error("empieza frenando", d, e)
+		}
+		if d.intent == engineer.FuelHalf && d.Empezo < 172_000 {
+			t.Error("medio depósito en plena pelea", d)
+		}
+	}
+	for _, i := range engineer.Intents {
+		if dichos[i] == 0 {
+			t.Error("falta", i.Key(), dichos)
+		}
+	}
 }
 
 // La carrera de la pelea, a sus tres niveles: cada silencio tiene su motivo.

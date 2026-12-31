@@ -16,9 +16,9 @@ type countedVoice struct {
 	played []Intent
 }
 
-func (v *countedVoice) play(l Locale, intent Intent, volume, noise uint8, now time.Duration) (bool, error) {
+func (v *countedVoice) play(l Locale, intent Intent, variant, volume, noise uint8, now time.Duration) (bool, error) {
 	v.played = append(v.played, intent)
-	return v.fakeVoice.play(l, intent, volume, noise, now)
+	return v.fakeVoice.play(l, intent, variant, volume, noise, now)
 }
 
 // Lo pedido suena una vez; viejo, repetido, sin acceso o callado no suena y se

@@ -42,7 +42,9 @@ func TestVolumeScalesWhatPlaysFromMemory(t *testing.T) {
 		return true
 	}
 	root := t.TempDir()
-	clip := filepath.Join(root, clipNames(LocaleEs, FuelOne)[0])
+	name, _ := clipName(LocaleEs, FuelOne, 1)
+	check(t, os.Mkdir(filepath.Join(root, "es"), 0o700))
+	clip := filepath.Join(root, name)
 	check(t, os.WriteFile(clip, loud(), 0o600))
 	voice, err := newVoice(root)
 	check(t, err)
@@ -61,7 +63,7 @@ func TestVolumeScalesWhatPlaysFromMemory(t *testing.T) {
 		if !slices.Equal(samples(scaled), c.want) {
 			t.Fatal(c.volume, samples(scaled))
 		}
-		started, err := voice.play(LocaleEs, FuelOne, c.volume, 30, 0)
+		started, err := voice.play(LocaleEs, FuelOne, 1, c.volume, 30, 0)
 		check(t, err)
 		runtime.GC()
 		want := slices.Clone(heard)
@@ -81,41 +83,7 @@ func TestVolumeScalesWhatPlaysFromMemory(t *testing.T) {
 	eight := loud()
 	eight[34] = 8
 	check(t, os.WriteFile(clip, eight, 0o600))
-	if started, err := voice.play(LocaleEs, FuelOne, 50, 30, 0); started || err == nil || !strings.Contains(err.Error(), "8 bits") {
+	if started, err := voice.play(LocaleEs, FuelOne, 1, 50, 30, 0); started || err == nil || !strings.Contains(err.Error(), "8 bits") {
 		t.Fatal(started, err)
-	}
-}
-
-func TestVolumeOfAnMP3GoesToItsAlias(t *testing.T) {
-	previous := mci
-	t.Cleanup(func() { mci = previous })
-	var commands []string
-	fail := ""
-	mci = func(command string) (string, error) {
-		commands = append(commands, strings.Fields(command)[0]+command[strings.LastIndex(command, " "):])
-		if fail != "" && strings.HasPrefix(command, fail) {
-			return "", errBadWav
-		}
-		return "", nil
-	}
-	has := func(prefix string) bool {
-		return slices.ContainsFunc(commands, func(c string) bool { return strings.HasPrefix(c, prefix) })
-	}
-	stop, err := playClip("aviso.mp3", nil, 40)
-	check(t, err)
-	check(t, stop())
-	if !has("setaudio 400") || !has("play") {
-		t.Fatal(commands)
-	}
-	commands = nil
-	_, err = playClip("aviso.mp3", nil, 100)
-	check(t, err)
-	if has("setaudio") {
-		t.Fatal(commands)
-	}
-	// Si no se puede bajar, no suena a todo volumen.
-	commands, fail = nil, "setaudio"
-	if _, err := playClip("aviso.mp3", nil, 40); err == nil || has("play") || !has("close") {
-		t.Fatal(commands, err)
 	}
 }

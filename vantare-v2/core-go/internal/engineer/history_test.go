@@ -70,7 +70,7 @@ func TestHistoryOfASessionSurvivesRestartsAndBrokenLines(t *testing.T) {
 	first := read()
 	alert := first.Lines[0]
 	if first.Header.Track != "Sebring" || first.Header.Type != "race" || first.Header.AtMs == 0 ||
-		!slices.Equal(kinds(first), []string{"alert", "audio"}) || alert.Text != "Queda un litro" || alert.Intent != "fuel.low_1l" ||
+		!slices.Equal(kinds(first), []string{"alert", "audio"}) || !slices.Contains(intents[FuelOne].es[:], alert.Text) || alert.Intent != "fuel.low_1l" ||
 		*alert.ClockS != 61.5 || *alert.Laps != 3 || alert.Audio != ipc.AudioOutcomeStarted ||
 		first.Lines[1].ID != alert.ID || first.Lines[1].Audio != ipc.AudioOutcomeCancelled {
 		t.Fatalf("%+v", first)

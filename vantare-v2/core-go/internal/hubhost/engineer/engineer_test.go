@@ -152,7 +152,7 @@ func TestSettingsStartFromTheOldDocumentAndNeverTouchIt(t *testing.T) {
 	if v.Unreadable || v.Settings != (Prefs{Locale: "en", Volume: 0, RadioNoise: 30, Spotter: true, Fuel: true, Pitstops: true}) {
 		t.Fatalf("%+v", v)
 	}
-	if v.Phrases[0] != (Phrase{"spotter", "spotter.car_left", "Car left"}) || len(v.Phrases) != 5 {
+	if v.Phrases[0] != (Phrase{"spotter", "spotter.car_left", "Car left"}) || len(v.Phrases) != 4 {
 		t.Fatal("las frases salen del núcleo, en su idioma", v.Phrases)
 	}
 	next := v.Settings

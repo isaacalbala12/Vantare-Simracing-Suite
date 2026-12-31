@@ -60,7 +60,7 @@ type View struct {
 	Phrases       []Phrase `json:"phrases"`
 }
 
-var samples = [...]core.Intent{core.CarLeft, core.Yellow, core.FuelTwo, core.EngageLimiter, core.LapCompleted}
+var samples = [...]core.Intent{core.CarLeft, core.Yellow, core.FuelTwo, core.EngageLimiter}
 
 var keyStates = map[ipc.MuteKeyState]string{
 	ipc.MuteKeyNone: "none", ipc.MuteKeyWaiting: "waiting", ipc.MuteKeyRegistered: "registered",

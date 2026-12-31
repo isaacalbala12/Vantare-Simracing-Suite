@@ -117,7 +117,12 @@ func (r *Radio) Preview(intent string, now time.Duration) ipc.PreviewResult {
 	case r.activeDelivery != 0:
 		return ipc.PreviewBusy
 	}
-	played, err := r.voice.play(r.locale, Intents[i], r.settings.Volume, r.settings.RadioNoise, now)
+	// «Oír» toca la variante que venga, sin gastarla.
+	var variant uint8
+	if r.locale == LocaleEs {
+		variant, _ = r.pick(Intents[i], r.clipsConfigured)
+	}
+	played, err := r.voice.play(r.locale, Intents[i], variant, r.settings.Volume, r.settings.RadioNoise, now)
 	switch {
 	case err != nil && errorKind(err) != "NotFound":
 		fmt.Fprintf(os.Stderr, "prueba de voz Engineer: %v\n", err)

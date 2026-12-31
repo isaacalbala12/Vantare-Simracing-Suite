@@ -21,6 +21,9 @@ type Applied struct {
 type Engineer struct {
 	cursor   *flows.Cursor
 	revision *[2]uint64 // época y secuencia de la última foto
+	// seen es la cola al arrancar o reconectar: lo que ya estaba en ella se da
+	// por visto sin decirlo.
+	seen flows.Cursor
 
 	// Unsaved, si está, hace que un punto de control que no se puede guardar no
 	// detenga el consumo: se avanza en memoria y se reintenta. Recibe el primer
@@ -59,6 +62,10 @@ func (e *Engineer) Apply(frame *flows.Frame, checkpoint string) (Applied, error)
 	if p := e.revision; p != nil && (p[0] > revision[0] || p[0] == revision[0] && p[1] > revision[1]) {
 		return result, errors.New("foto retrocede")
 	}
+	seen := e.seen
+	if e.revision == nil || frame.Resumed {
+		seen = frame.Tail
+	}
 	var next flows.Cursor
 	switch frame.Delivery.Tag {
 	case flows.DeliveryEvent:
@@ -75,9 +82,11 @@ func (e *Engineer) Apply(frame *flows.Frame, checkpoint string) (Applied, error)
 		if cursor.Epoch != incoming.Epoch || cursor.Index+1 != incoming.Index || cursor.Index == ^uint64(0) {
 			return result, errors.New("evento sin continuidad")
 		}
-		if event.IsFact {
+		switch {
+		case incoming.Epoch == seen.Epoch && incoming.Index <= seen.Index:
+		case event.IsFact:
 			result.Fact = &event.Fact
-		} else {
+		default:
 			result.Event = &event.Pit
 		}
 		next = incoming
@@ -95,7 +104,7 @@ func (e *Engineer) Apply(frame *flows.Frame, checkpoint string) (Applied, error)
 			return Applied{}, err
 		}
 	}
-	e.cursor, e.revision = &next, &revision
+	e.cursor, e.revision, e.seen = &next, &revision, seen
 	return result, nil
 }
 

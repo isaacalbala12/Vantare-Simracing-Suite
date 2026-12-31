@@ -264,6 +264,7 @@ type coche struct {
 	aero                          float64    // fracción perdida, como la da LMU
 	suspension                    [4]float64 // ídem, por rueda
 	sinAleron, sinRueda           bool
+	desvio                        float64 // m a la izquierda; 0, su carril. Lo usa la radio simulada
 }
 
 // golpeCada es cada cuánto se lleva un golpe el coche del jugador.
@@ -632,6 +633,9 @@ func (r *carrera) postura(c *coche) postura {
 	lado := float64(int(c.ranura)%3-1) * 1.6
 	if c.estado >= entrando {
 		lado = 14
+	}
+	if c.desvio != 0 {
+		lado = c.desvio
 	}
 	p.x -= math.Sin(rumbo) * lado
 	p.z += math.Cos(rumbo) * lado

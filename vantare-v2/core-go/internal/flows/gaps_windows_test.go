@@ -127,6 +127,25 @@ func TestAnAckLostOnTheWireIsPresentedOnReconnect(t *testing.T) {
 	if cursor := again(); cursor == nil || *cursor != received.Cursor() {
 		t.Fatalf("reconecta con %v, quería %v", cursor, received.Cursor())
 	}
+	// El primer frame de cada conexión va marcado, y solo él.
+	if !received.Resumed {
+		t.Fatal("el primero sin marcar")
+	}
+	for i, want := range []bool{true, false} {
+		if err := WriteFrame(second, &frame); err != nil {
+			t.Fatal(err)
+		}
+		got := next(t, client)
+		if got.Resumed != want {
+			t.Fatal("frame", i, "de la segunda conexión:", got.Resumed)
+		}
+		if err := client.Ack(got.Cursor()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadAck(second); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // Las pérdidas viajan una vez, con el primer bloque que sí se entrega.

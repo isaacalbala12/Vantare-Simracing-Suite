@@ -272,8 +272,12 @@ func (p *Packs) Scan() {
 	p.stamps = stamps
 	for locale, code := range localeCodes {
 		p.Complete[code] = p.clips != "" && !slices.ContainsFunc(Intents, func(intent Intent) bool {
-			_, _, _, err := resolveClip(p.clips, Locale(locale), intent, mp3Duration)
-			return err != nil
+			for variant := uint8(1); variant <= Variants; variant++ {
+				if _, _, err := resolveClip(p.clips, Locale(locale), intent, variant); err != nil {
+					return true
+				}
+			}
+			return false
 		})
 	}
 }

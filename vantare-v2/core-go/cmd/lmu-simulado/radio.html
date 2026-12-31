@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Radio de una carrera simulada</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:dark;--fondo:#141113;--panel:#1d191b;--linea:#383134;--texto:#ece7e9;--suave:#a79da1;--burdeos:#8c2436}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fondo);color:var(--texto);font:14px/1.45 system-ui,sans-serif;padding:0 16px 40px}
+main{max-width:1000px;margin:auto}
+h1{font-size:20px;margin:22px 0 4px}summary{cursor:pointer;margin-top:12px;color:var(--suave)}h2{font-size:13px;color:var(--suave);margin:24px 0 8px;font-weight:600}
+p{margin:0;color:var(--suave)}
+button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--linea);border-radius:6px;cursor:pointer}
+button:focus-visible{outline:2px solid var(--texto);outline-offset:2px}
+#carreras,.botones{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+#carreras button,.botones button,#tocar{min-height:40px;padding:6px 14px}
+#tocar{background:var(--burdeos);border-color:var(--burdeos);min-width:110px}
+.reproductor{display:flex;gap:12px;align-items:center}
+#barra{flex:1;accent-color:var(--burdeos);min-width:0}
+#hora{font-variant-numeric:tabular-nums;color:var(--suave);white-space:nowrap}
+button[aria-pressed=true]{background:var(--burdeos);border-color:var(--burdeos)}
+.mandos{position:sticky;top:0;background:var(--fondo);padding:10px 0;border-bottom:1px solid var(--linea);z-index:2}
+#ahora{min-height:22px;margin-top:6px;color:var(--texto);font-weight:600}
+label{display:inline-flex;gap:8px;align-items:center;margin-top:4px}
+input[type=checkbox]{accent-color:var(--burdeos);width:16px;height:16px}
+.vuelta{display:grid;grid-template-columns:64px 1fr;gap:10px;align-items:center;margin-bottom:6px}
+.pista{position:relative;height:34px;background:var(--panel);border:1px solid var(--linea);border-radius:4px}
+.pista button{position:absolute;top:4px;height:24px;min-width:26px;padding:0 3px;font-size:11px;background:var(--burdeos);border-color:#b5485b;transform:translateX(-50%)}
+.pista button.cortado{border-style:dashed}
+.pista button.activo{background:var(--texto);color:var(--fondo)}
+.pista i{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,transparent 0 4px,var(--linea) 4px 6px)}
+.tabla{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--linea);vertical-align:top}
+th{color:var(--suave);font-weight:600;font-size:12px}
+td button{padding:1px 8px}
+tr.activo td{background:var(--panel)}
+.mal{color:#ff8d9c}
+</style></head><body><main>
+<h1>Radio de una carrera simulada</h1>
+<p>Lo que el Ingeniero dice, con su efecto de radio. No hay juego ni datos de pista: las carreras siguen un guion.</p>
+<p id="voces" class="mal"></p>
+<div id="carreras"></div>
+<details id="pruebas"><summary>Pruebas</summary><p>Carreras cortas para comprobar casos concretos.</p><div id="otras" class="botones"></div></details>
+<div class="mandos">
+<div class="reproductor">
+<button type="button" id="tocar">Escuchar</button>
+<input type="range" id="barra" min="0" value="0" step="100" aria-label="Momento de la carrera">
+<span id="hora"></span>
+</div>
+<label><input type="checkbox" id="saltar" checked> Saltar los silencios</label>
+<div id="ahora" role="status"></div>
+</div>
+<h2>Vueltas</h2><p>Cada marca es un aviso, en el punto de la vuelta donde empezó. Borde discontinuo: se cortó. Rayado: sin datos del simulador. El número es el orden en la lista.</p>
+<div id="vueltas"></div>
+<h2>Lo que dijo</h2><p>Pulsa el número para oírlo. «Variante» es cuál de las 5 formas de decirlo tocó.</p>
+<div class="tabla"><table><thead><tr><th>N.º</th><th>Instante</th><th>Vuelta</th><th>Qué dice</th><th>Variante</th><th>Cuánto esperó y por qué</th><th>Cómo acabó</th></tr></thead><tbody id="dichos"></tbody></table></div>
+<h2>Lo que se calló</h2><p>Avisos que hubo que dar y no llegaron a sonar. «Veces» junta los reintentos seguidos del mismo aviso.</p>
+<div class="tabla"><table><thead><tr><th>Cuándo</th><th>Vuelta</th><th>Qué habría dicho</th><th>Por qué no</th><th>Veces</th></tr></thead><tbody id="tirados"></tbody></table></div>
+<details id="conGuion"><summary>Comprobación técnica: guion frente a lo oído</summary><p>Los instantes del guion suponen voces cortas: con voces más largas, algún aviso se corta o llega algo después.</p><div class="tabla"><table><thead><tr><th>Qué pasa en pista</th><th>Aviso</th><th>Esperado</th><th>Dicho</th><th>Resultado</th></tr></thead><tbody id="guion"></tbody></table></div></details>
+</main>
+<script>
+const DATOS = /*DATOS*/null;
+const CARRERAS = DATOS.carreras;
+const $ = (id) => document.getElementById(id);
+const reloj = (ms) => ms < 0 ? "no suena" : `${Math.floor(ms / 60000)}:${(ms % 60000 / 1000).toFixed(2).padStart(5, "0")}`;
+let c, activo = -1;
+// El reproductor: un reloj propio y cada clip colocado donde sonó.
+let ctx, t = 0, tocando = false, desde = 0, vigia = 0, fuente = null, sonando = -1;
+const memoria = new Map();
+window.sonados = 0;
+
+function mulaw(b) {
+  b = ~b & 0xff;
+  const v = (((b & 0x0f) << 3) + 132 << ((b >> 4) & 7)) - 132;
+  return (b & 0x80 ? -v : v) / 32768;
+}
+function voz(nombre) {
+  if (!memoria.has(nombre)) {
+    const crudo = DATOS.clips[nombre];
+    let buf = null;
+    if (crudo) {
+      const bytes = atob(crudo);
+      buf = ctx.createBuffer(1, bytes.length, DATOS.hz);
+      const x = buf.getChannelData(0);
+      for (let i = 0; i < bytes.length; i++) x[i] = mulaw(bytes.charCodeAt(i));
+    }
+    memoria.set(nombre, buf);
+  }
+  return memoria.get(nombre);
+}
+function callar() {
+  if (fuente) fuente.stop();
+  fuente = null;
+  sonando = -1;
+}
+function ahoraMs() { return tocando ? (ctx.currentTime - desde) * 1000 : t; }
+function saltarA(ms) {
+  callar();
+  t = Math.max(0, Math.min(ms, c.dura_ms));
+  if (tocando) desde = ctx.currentTime - t / 1000;
+  pintarHora();
+}
+function pintarHora() {
+  const ms = ahoraMs();
+  const corto = (x) => `${Math.floor(x / 60000)}:${String(Math.floor(x % 60000 / 1000)).padStart(2, "0")}`;
+  $("barra").value = ms;
+  $("hora").textContent = `${corto(ms)} de ${corto(c.dura_ms)}`;
+}
+function paso() {
+  let ms = ahoraMs();
+  let i = c.dichos.findLastIndex((d) => ms >= d.empezo_ms - 5 && ms < d.acabo_ms);
+  if (i < 0 && $("saltar").checked) {
+    const s = c.dichos.find((d) => d.empezo_ms > ms);
+    if (!s) return parar();
+    if (s.empezo_ms - ms > 1500) { saltarA(s.empezo_ms - 600); ms = t; }
+  }
+  if (i !== sonando) {
+    callar();
+    sonando = i;
+    if (i >= 0) {
+      const d = c.dichos[i], buf = voz(d.clip);
+      marcar(i);
+      if (buf) {
+        fuente = ctx.createBufferSource();
+        fuente.buffer = buf;
+        fuente.connect(ctx.destination);
+        fuente.start(0, Math.max(0, (ms - d.empezo_ms) / 1000));
+        window.sonados++;
+      }
+    }
+  }
+  pintarHora();
+  if (ms >= c.dura_ms) return parar();
+  vigia = requestAnimationFrame(paso);
+}
+async function seguir() {
+  ctx ||= new AudioContext();
+  await ctx.resume();
+  if (tocando) return;
+  if (t >= c.dura_ms - 100) t = 0;
+  tocando = true;
+  desde = ctx.currentTime - t / 1000;
+  $("tocar").textContent = "Pausar";
+  cancelAnimationFrame(vigia);
+  paso();
+}
+function parar() {
+  if (tocando) t = Math.min(ahoraMs(), c.dura_ms);
+  tocando = false;
+  cancelAnimationFrame(vigia);
+  callar();
+  $("tocar").textContent = "Escuchar";
+  pintarHora();
+}
+window.momento = () => ({ ms: ahoraMs(), tocando, estado: ctx && ctx.state });
+function nodo(etiqueta, texto, clase) {
+  const n = document.createElement(etiqueta);
+  if (texto !== undefined) n.textContent = texto;
+  if (clase) n.className = clase;
+  return n;
+}
+function fila(cuerpo, celdas) {
+  const tr = cuerpo.appendChild(nodo("tr"));
+  for (const v of celdas) tr.appendChild(nodo("td")).append(v);
+  return tr;
+}
+async function ir(i) {
+  parar();
+  t = c.dichos[i].empezo_ms;
+  await seguir();
+}
+function salto(i, texto) {
+  const b = nodo("button", texto);
+  b.type = "button";
+  b.dataset.i = i;
+  b.onclick = () => ir(i);
+  return b;
+}
+function marcar(i) {
+  activo = i;
+  for (const n of document.querySelectorAll("[data-n]")) n.classList.toggle("activo", +n.dataset.n === i);
+  const d = c.dichos[i];
+  $("ahora").textContent = d ? `${i + 1}. ${d.texto} (${reloj(d.empezo_ms)}, vuelta ${d.vuelta})` : "";
+}
+
+const NIVEL = { "": "Normal", low: "Poco", high: "Mucho" };
+const ESPERA = {
+  "nivel de charla": "el nivel de charla no lo deja pasar",
+  pelea: "había un coche a menos de 2 segundos (pelea)",
+  "momento delicado": "primera vuelta o final: se habla menos",
+  "esperando la recta": "no cabía entero antes de la siguiente frenada",
+};
+const PORQUE = {
+  "caducó en cola": "se hizo viejo antes de poder decirlo",
+  "dejó de ser cierto": "dejó de ser cierto antes de poder decirlo",
+  "cola llena": "había demasiados avisos esperando",
+  "lo pisa un aviso urgente": "lo pisó un aviso urgente",
+  "se perdió la señal o cambió la sesión": "se perdieron los datos del simulador",
+};
+const CORTE = {
+  "dejó de ser cierto": "Se cortó: dejó de ser cierto mientras sonaba",
+  "lo pisa un aviso urgente": "Se cortó: lo pisó un aviso urgente",
+  "se perdió la señal o cambió la sesión": "Se cortó: se perdieron los datos del simulador",
+};
+function espera(d) {
+  const s = (d.empezo_ms - d.pedido_ms) / 1000;
+  if (s < 0.1) return "Nada: al momento";
+  return `${s.toFixed(1)} s: ${ESPERA[d.espero] || "sonaba otro aviso"}`;
+}
+
+function pintar(n) {
+  c = CARRERAS[n];
+  parar();
+  t = 0;
+  $("barra").max = c.dura_ms;
+  for (const b of document.querySelectorAll("[data-c]")) b.setAttribute("aria-pressed", +b.dataset.c === n);
+  pintarHora();
+  for (const id of ["vueltas", "dichos", "tirados", "guion"]) $(id).replaceChildren();
+
+  for (const v of c.vueltas) {
+    const caja = $("vueltas").appendChild(nodo("div", undefined, "vuelta"));
+    caja.appendChild(nodo("span", `Vuelta ${v.n}`));
+    const pista = caja.appendChild(nodo("div", undefined, "pista"));
+    const largo = v.hasta_ms - v.desde_ms;
+    // Una vuelta cortada por el principio o el final solo ocupa su parte.
+    const sitio = new Map();
+    c.dichos.forEach((d, i) => { if (d.vuelta === v.n) sitio.set(i, d.punto); });
+    for (const [a, z] of c.huecos_ms) {
+      const de = Math.max(a, v.desde_ms), hasta = Math.min(z, v.hasta_ms);
+      if (hasta <= de) continue;
+      const h = pista.appendChild(nodo("i"));
+      h.style.left = `${(de - v.desde_ms) / largo * 100}%`;
+      h.style.width = `${(hasta - de) / largo * 100}%`;
+      h.title = "Sin datos del simulador";
+    }
+    let fin = -10, nivel = 0;
+    for (const [i, punto] of sitio) {
+      const d = c.dichos[i], x = (d.empezo_ms - v.desde_ms) / largo * 100;
+      const b = pista.appendChild(salto(i, i + 1));
+      b.dataset.n = i;
+      b.style.left = `${Math.min(98, Math.max(2, x))}%`;
+      nivel = x - fin < 3 ? nivel + 1 : 0;
+      fin = x;
+      if (nivel) b.style.top = `${4 + (nivel % 2) * 6}px`;
+      if (d.cortado) b.classList.add("cortado");
+      b.title = `${d.texto} (${reloj(d.empezo_ms)})`;
+    }
+  }
+  c.dichos.forEach((d, i) => {
+    const tr = fila($("dichos"), [salto(i, i + 1), reloj(d.empezo_ms), `${d.vuelta} (${Math.round(d.punto * 100)} %)`, `«${d.texto}»`,
+      d.variante ? `${d.variante} de 5` : "", espera(d), d.cortado ? CORTE[d.motivo] || `Se cortó: ${d.motivo}` : "Entero"]);
+    tr.dataset.n = i;
+  });
+  const callados = [];
+  for (const t of c.descartados || []) {
+    let porque = PORQUE[t.motivo] || t.motivo;
+    if (t.espero) porque += `; mientras, ${ESPERA[t.espero]}`;
+    const antes = callados.findLast((x) => x.aviso === t.aviso);
+    if (antes && antes.porque === porque && t.pedido_ms - antes.hasta < 1000) { antes.veces++; antes.hasta = t.descartado_ms; }
+    else callados.push({ aviso: t.aviso, porque, texto: t.texto, vuelta: t.vuelta, desde: t.pedido_ms, hasta: t.descartado_ms, veces: 1 });
+  }
+  for (const t of callados) fila($("tirados"), [`${reloj(t.desde)} a ${reloj(t.hasta)}`, t.vuelta, `«${t.texto}»`, t.porque, t.veces]);
+  if (!callados.length) fila($("tirados"), ["Nada se calló", "", "", "", ""]);
+  $("conGuion").hidden = !c.comparacion.length;
+  $("voces").textContent = c.grabadas < c.voces ? `Faltan voces por grabar (hay ${c.grabadas} de ${c.voces}): los avisos sin grabar se leen pero no suenan.` : "";
+  for (const f of c.comparacion) {
+    const r = !f.bien ? "No coincide" : f.defecto ? `Defecto: ${f.defecto}` : "Bien";
+    const tr = fila($("guion"), [f.que, f.aviso, f.esperado_ms < 0 ? "nada" : reloj(f.esperado_ms), reloj(f.dicho_ms), r]);
+    if (!f.bien || f.defecto) tr.lastChild.className = "mal";
+  }
+  marcar(-1);
+}
+
+CARRERAS.forEach((x, i) => {
+  const b = $(x.principal ? "carreras" : "otras").appendChild(nodo("button", x.principal ? x.titulo : `${x.titulo} (charla: ${NIVEL[x.charla]})`));
+  b.type = "button";
+  b.dataset.c = i;
+  b.onclick = () => pintar(i);
+});
+$("tocar").onclick = () => tocando ? parar() : seguir();
+$("barra").oninput = () => saltarA(+$("barra").value);
+pintar(0);
+</script>
+</body></html>

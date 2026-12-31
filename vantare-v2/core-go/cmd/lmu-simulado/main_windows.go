@@ -64,6 +64,12 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "estrategia" {
 		salir(estrategia(os.Args[2:], os.Stdout))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "radio" {
+		salir(radioSimulada(os.Args[2:], os.Stdout))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "recta" {
+		salir(radioRecta(os.Stdout))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "sonda" {
 		salir(sonda(os.Args[2:]))
 	}

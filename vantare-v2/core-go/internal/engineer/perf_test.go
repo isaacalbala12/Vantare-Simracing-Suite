@@ -1,6 +1,7 @@
 package engineer
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -16,8 +17,17 @@ func BenchmarkCycle(b *testing.B) {
 	clips := b.TempDir()
 	for locale := range localeCodes {
 		for _, intent := range Intents {
-			if err := os.WriteFile(filepath.Join(clips, clipNames(Locale(locale), intent)[0]), wavBytes(320), 0o600); err != nil {
-				b.Fatal(err)
+			for variant := uint8(1); variant <= Variants; variant++ {
+				name, ok := clipName(Locale(locale), intent, variant)
+				if !ok {
+					continue
+				}
+				if err := os.MkdirAll(filepath.Join(clips, filepath.Dir(name)), 0o700); err != nil {
+					b.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(clips, name), wavBytes(320), 0o600); err != nil {
+					b.Fatal(err)
+				}
 			}
 		}
 	}
@@ -26,7 +36,7 @@ func BenchmarkCycle(b *testing.B) {
 	b.Run("sondear", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			if err := l.Poll(r, nil); err != nil {
+			if err := l.Poll(r, io.Discard); err != nil {
 				b.Fatal(err)
 			}
 		}

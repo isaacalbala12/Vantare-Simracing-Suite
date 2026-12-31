@@ -159,31 +159,21 @@ func TestSettingsFilterFamiliesLocaleAndVoice(t *testing.T) {
 	}
 }
 
-func TestLapFactsAreCurrentPlayerOnly(t *testing.T) {
+func TestStaleSourceRetiresEverything(t *testing.T) {
 	s := photo()
-	s.State.Cars[0].Laps = domain.Reliable(uint32(1))
-	applied := Applied{Fact: &flows.Fact{Cursor: flows.Cursor{Epoch: 1, Index: 1}, Sequence: 10,
-		Kind: flows.FactKind{Tag: flows.FactLapCompleted, Car: 7, Completed: 1}}}
-	var f families
-	if got := evaluate(&f, s, applied, 0); !slices.Equal(got, []Intent{LapCompleted}) {
-		t.Fatal(got)
-	}
-	s.Sequence++
-	if got := evaluate(&f, s, applied, 0); len(got) != 0 {
-		t.Fatal("hecho histórico", got)
-	}
 	s.State.Player.Fuel.LevelL = domain.Reliable(1.0)
 	s.State.SourceState = domain.SourceStateStale
-	messages, reset := f.evaluate(s, &applied, LocaleEs, 0)
+	var f families
+	messages, _ := f.evaluate(s, &Applied{}, LocaleEs, 0)
 	stale := message(t, FuelOne, s)
-	if len(messages) != 0 || !reset || stale.isCurrent(s) {
+	if len(messages) != 0 || stale.isCurrent(s) {
 		t.Fatal("fuente obsoleta", messages)
 	}
 }
 
 func TestCatalogAndJSON(t *testing.T) {
 	s := photo()
-	for code, text := range map[string]string{"es": "Queda un litro", "en": "One litre remaining", "it": "Rimane un litro", "pt-BR": "Resta um litro"} {
+	for code, text := range map[string]string{"es": "Te queda un litro", "en": "One litre remaining", "it": "Rimane un litro", "pt-BR": "Resta um litro"} {
 		locale, ok := ParseLocale(code)
 		m, made := newMessage(FuelOne, locale, s, math.MaxInt64-1)
 		if !ok || !made {
@@ -293,7 +283,7 @@ func TestBoxesNeverComeFromPhoto(t *testing.T) {
 		t.Fatal(got)
 	}
 	old, other, epoch := event, event, event
-	old.Sequence, other.Car, epoch.Cursor.Epoch = 9, 8, 0
+	old.Sequence, other.Car, epoch.Cursor.Epoch = 11, 8, 0 // futuro
 	for _, wrong := range []flows.PitEvent{old, other, epoch} {
 		if got := evaluate(&f, s, Applied{Event: &wrong}, 0); len(got) != 0 {
 			t.Error(wrong, got)
@@ -331,7 +321,9 @@ func TestQueue(t *testing.T) {
 		t.Fatal("coalescencia")
 	}
 	q.submit(message(t, Yellow, s))
-	nothing(t, &q, 0) // una bandera no interrumpe
+	selected(t, &q, 0, Yellow, true) // la seguridad corta lo que no lo es
+	q.submit(message(t, EngageLimiter, s))
+	nothing(t, &q, 0) // bandera y limitador no se cortan
 	q.submit(message(t, CarLeft, s))
 	selected(t, &q, 0, CarLeft, true)
 	q.submit(message(t, CarRight, s))
@@ -339,7 +331,7 @@ func TestQueue(t *testing.T) {
 	q.finish()
 	selected(t, &q, 0, CarRight, false)
 	q.finish()
-	selected(t, &q, 0, Yellow, false)
+	selected(t, &q, 0, EngageLimiter, false)
 	q.clear()
 	q.submit(message(t, PitExit, s))
 	q.submit(message(t, PitEntry, s))
@@ -495,6 +487,11 @@ func TestRadioDeliversSpotterAndRetiresIt(t *testing.T) {
 	s.Sequence++
 	s.State.Cars[1].VelocityMps = domain.Quality[[2]float64]{}
 	ingest(t, r, s, Applied{}, 2*ms, &out)
+	if out.Len() != 0 {
+		t.Fatal("un hueco no retira nada", out.String())
+	}
+	s.Sequence++
+	ingest(t, r, s, Applied{}, ms+spotterClear, &out) // medio segundo sin verlo
 	if !strings.Contains(out.String(), `"clear":true`) {
 		t.Fatal(out.String())
 	}
@@ -575,15 +572,26 @@ func TestLimiter(t *testing.T) {
 	say(&f, s, time.Second)
 	s.State.Cars[0].InPits = domain.Reliable(false)
 	s.State.Cars[0].CurrentSector = domain.Reliable(uint8(0))
-	if got := say(&f, s, 2*time.Second); len(got) != 0 {
-		t.Fatal("cadencia de 30 s", got)
+	if got := say(&f, s, 2*time.Second); !slices.Equal(got, []Intent{DisengageLimiter}) {
+		t.Fatal("quitar no espera al límite de poner", got)
 	}
-	if got := say(&f, s, 30*time.Second-time.Nanosecond); len(got) != 0 {
-		t.Fatal("cadencia de 30 s", got)
+	// Cada uno sí respeta el suyo.
+	again := func(in bool, limiter bool, now time.Duration) []Intent {
+		s.State.Cars[0].InPits, s.State.Player.PitLimiterActive = domain.Reliable(in), domain.Reliable(limiter)
+		return say(&f, s, now)
 	}
-	if got := say(&f, s, 30*time.Second); !slices.Equal(got, []Intent{DisengageLimiter}) {
+	if got := again(true, false, 3*time.Second); len(got) != 0 {
+		t.Fatal("cadencia de 30 s de poner", got)
+	}
+	again(true, true, 4*time.Second)
+	if got := again(false, true, 5*time.Second); len(got) != 0 {
+		t.Fatal("cadencia de 30 s de quitar", got)
+	}
+	again(false, false, 6*time.Second)
+	if got := again(true, false, 30*time.Second); !slices.Equal(got, []Intent{EngageLimiter}) {
 		t.Fatal(got)
 	}
+	s.State.Cars[0].InPits, s.State.Player.PitLimiterActive = domain.Reliable(false), domain.Reliable(true)
 
 	exit := message(t, DisengageLimiter, s)
 	invalid := func(change func()) {
@@ -687,7 +695,8 @@ func TestStatusConnectionHistoryAndMissingVoice(t *testing.T) {
 // fakeVoice no abre ningún dispositivo de audio.
 type fakeVoice struct{ until time.Duration }
 
-func (v *fakeVoice) play(_ Locale, _ Intent, _, _ uint8, now time.Duration) (bool, error) {
+func (v *fakeVoice) clip(Locale, Intent, uint8) (time.Duration, error) { return 2 * time.Second, nil }
+func (v *fakeVoice) play(_ Locale, _ Intent, _, _, _ uint8, now time.Duration) (bool, error) {
 	v.until = now + 4*time.Second
 	return true, nil
 }

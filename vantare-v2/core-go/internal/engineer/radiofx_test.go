@@ -142,12 +142,14 @@ func TestPlayedClipCarriesTheRadio(t *testing.T) {
 	playMemory = func([]byte) bool { return true }
 	root := t.TempDir()
 	for intent, seconds := range map[Intent]float64{FuelOne: 2, CarLeft: 2.9} {
-		check(t, os.WriteFile(filepath.Join(root, clipNames(LocaleEs, intent)[0]), toneWav(16000, 1, seconds), 0o600))
+		name, _ := clipName(LocaleEs, intent, 1)
+		check(t, os.MkdirAll(filepath.Join(root, "es"), 0o700))
+		check(t, os.WriteFile(filepath.Join(root, name), toneWav(16000, 1, seconds), 0o600))
 	}
 	voice, err := newVoice(root)
 	check(t, err)
 	for _, noise := range []uint8{0, 100} {
-		started, err := voice.play(LocaleEs, FuelOne, 100, noise, 0)
+		started, err := voice.play(LocaleEs, FuelOne, 1, 100, noise, 0)
 		check(t, err)
 		want, _ := radioWav(toneWav(16000, 1, 2), noise)
 		if !started || !bytes.Equal(sounding, want) || voice.until < 2260*time.Millisecond || voice.until > 4*time.Second {
@@ -155,7 +157,7 @@ func TestPlayedClipCarriesTheRadio(t *testing.T) {
 		}
 	}
 	// 2,9 s más la radio pasan de los 3 s de «coche a la izquierda»: manda el TTL.
-	_, err = voice.play(LocaleEs, CarLeft, 100, 30, 0)
+	_, err = voice.play(LocaleEs, CarLeft, 1, 100, 30, 0)
 	check(t, err)
 	if voice.until != CarLeft.TTL() {
 		t.Fatal(voice.until)
@@ -167,9 +169,9 @@ type noisyVoice struct {
 	noise []uint8
 }
 
-func (v *noisyVoice) play(l Locale, intent Intent, volume, noise uint8, now time.Duration) (bool, error) {
+func (v *noisyVoice) play(l Locale, intent Intent, variant, volume, noise uint8, now time.Duration) (bool, error) {
 	v.noise = append(v.noise, noise)
-	return v.fakeVoice.play(l, intent, volume, noise, now)
+	return v.fakeVoice.play(l, intent, variant, volume, noise, now)
 }
 
 // El ajuste llega a la prueba de voz, y cambiarlo se nota en la siguiente.

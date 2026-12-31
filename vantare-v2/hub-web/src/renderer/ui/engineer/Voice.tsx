@@ -59,8 +59,12 @@ export function Voice({
   const missing = view.missingVoices.includes(settings.locale);
   const silent = settings.volume === 0;
   // A volumen cero ya lo dice la línea de abajo: no dos veces.
-  const result =
-    silent && preview.result === "volumeZero" ? undefined : preview.result;
+  // Encendido, «enciéndelo» sería falso: es que aún no se ha enterado.
+  const answer =
+    preview.result === "disabled" && settings.enabled
+      ? "noAnswer"
+      : preview.result;
+  const result = silent && answer === "volumeZero" ? undefined : answer;
   const warning =
     state.notice ??
     (result

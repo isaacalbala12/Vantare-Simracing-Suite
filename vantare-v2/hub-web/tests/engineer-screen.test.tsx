@@ -224,7 +224,7 @@ it("stops asking a running one that never takes the order, and says so", async (
   const host = mount("apagadosordo");
   await ready(text.offVoice);
   await turnOn();
-  await waitFor(() => expect(warnings()).toEqual([text.results.disabled]), {
+  await waitFor(() => expect(warnings()).toEqual([text.results.noAnswer]), {
     timeout: 9000,
   });
   await wait(2000);

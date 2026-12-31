@@ -713,9 +713,6 @@ function useReportsState() {
   async function flushShots() {
     const epoch = generation.current;
     const removed = await flushRemovals(client ?? document);
-    process.stdout.write(
-      `DBG ${JSON.stringify(removed)} ${epoch} ${generation.current}\n`,
-    );
     if (!removed.ok || epoch !== generation.current)
       throw new HostFailure({ kind: "rejected" });
     return removed.had;

@@ -330,21 +330,25 @@ export function Applications({
         '.v-launcher-applications input[type="search"]',
       )
       ?.focus();
-    removals.remove(app.id, undoText.app(app.name), async () => {
+    removals.remove(app.id, undoText.app(app.name), async (alive) => {
       try {
         const fresh = await client.request({ method: "launcher.catalog" });
         if (fresh.method !== "launcher.catalog") throw new Error("catalog");
+        if (!alive()) return;
         const result = await client.request({
           method: "launcher.app.remove",
           id: app.id,
           baseRevision: fresh.value.revision,
         });
         if (result.method !== "launcher.app.remove") throw new Error("remove");
+        if (!alive()) return;
         cache.setQueryData(launcherKey, result.value);
         const next = await client.request({ method: "launcher.catalog" });
-        if (next.method === "launcher.catalog") setCatalog(next.value);
-      } catch {
-        toast.add({ title: text.failed, type: "err" });
+        if (alive() && next.method === "launcher.catalog")
+          setCatalog(next.value);
+      } catch (error) {
+        if (alive()) toast.add({ title: text.failed, type: "err" });
+        throw error;
       }
     });
   }

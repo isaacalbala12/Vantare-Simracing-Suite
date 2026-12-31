@@ -342,7 +342,9 @@ export function PilotProvider({ children }: { children: ReactNode }) {
   latestSave.current = save;
   async function removePhoto() {
     const photo = view?.fields.photo;
+    const epoch = drafts.epoch();
     if (!photo || !(await persist({ photo: null }))) return;
+    if (drafts.epoch() !== epoch) return;
     return () => void latestSave.current({ photo });
   }
   async function retry() {

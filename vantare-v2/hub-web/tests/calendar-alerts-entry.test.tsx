@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -28,6 +29,7 @@ import {
   ToastViewport,
   TooltipProvider,
 } from "../src/renderer/ui/Layers";
+import { drafts, GrabDrafts } from "./drafts-grab";
 
 const render = (ui: ReactNode) => renderTree(ui, { wrapper: ToastProvider });
 const api = vi.hoisted(() => ({
@@ -732,4 +734,39 @@ it("removes an alert at once and Undo saves it again over what is stored then", 
   expect(config.alerts.slots).toEqual([]);
   fireEvent.click(await screen.findByText(undoText.undo));
   await vi.waitFor(() => expect(config.alerts.slots).toEqual([slot]));
+});
+
+it("does not restore a removed alert once the account is another one", async () => {
+  const slot = {
+    seriesId: fixture.series[0]?.id ?? "",
+    at: Math.floor(Date.parse(fixture.validFrom) / 1000) + 48 * 3600,
+  };
+  let config: CalendarConfigView = {
+    utc: true,
+    prefsRevision: "a".repeat(64),
+    following: [],
+    followingRevision: "b".repeat(64),
+    alerts: { ...calendarDefaultAlerts, bands: [], slots: [slot] },
+    alertsRevision: "c".repeat(64),
+    documents: { prefs: "ready", following: "ready", alerts: "ready" },
+  };
+  api.request.mockImplementation(async (request) => {
+    if (request.method === "calendar.alertsSave")
+      config = { ...config, alerts: request.alerts };
+    return { method: request.method, value: config };
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <GrabDrafts />
+      {content()}
+      <ToastViewport closeLabel={text.close} />
+    </QueryClientProvider>,
+  );
+  await act(async () => {});
+  fireEvent.click(screen.getByRole("button", { name: /^Configurar avisos/ }));
+  fireEvent.click(await screen.findByRole("button", { name: text.removeSlot }));
+  await screen.findByText(undoText.undo);
+  act(() => drafts.clear());
+  await vi.waitFor(() => expect(screen.queryByText(undoText.undo)).toBeNull());
+  expect(config.alerts.slots).toEqual([]);
 });

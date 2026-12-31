@@ -32,6 +32,7 @@ import {
   ToastViewport,
   TooltipProvider,
 } from "../src/renderer/ui/Layers";
+import { drafts, GrabDrafts } from "./drafts-grab";
 
 const mail = "marco@ejemplo.com";
 
@@ -512,4 +513,57 @@ it("does not switch buttons off while it checks the account, and keeps the press
   expect(sent).not.toContain("account.portal");
   await act(async () => finish?.());
   await waitFor(() => expect(sent).toContain("account.portal"));
+});
+
+it("forgets the removed photo when the account changes, with Undo still in sight", async () => {
+  const original = Client.prototype.request;
+  const saves: (string | null)[] = [];
+  vi.spyOn(Client.prototype, "request").mockImplementation(async function (
+    this: Client,
+    ...args: Parameters<typeof original>
+  ) {
+    const [request] = args;
+    const reply = await original.apply(
+      this,
+      request.method === "pilot.save"
+        ? [{ ...request, fields: { ...request.fields, photo: null } }]
+        : args,
+    );
+    if (request.method === "pilot.save") saves.push(request.fields.photo);
+    if (reply.method !== "pilot.load") return reply;
+    return {
+      ...reply,
+      value: {
+        ...reply.value,
+        fields: { ...reply.value.fields, photo: "/9j/2Q==" },
+      },
+    };
+  });
+  window.history.replaceState(null, "", "/?escena=cuenta-tester");
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <HostProvider>
+        <CSPProvider disableStyleElements>
+          <TooltipProvider>
+            <ToastProvider>
+              <GrabDrafts />
+              <Content />
+              <ToastViewport closeLabel="Cerrar" />
+            </ToastProvider>
+          </TooltipProvider>
+        </CSPProvider>
+      </HostProvider>
+    </QueryClientProvider>,
+  );
+  const camera = await button(text.photoChange);
+  camera.focus();
+  await user.keyboard("{Enter}");
+  await user.click(
+    await screen.findByRole("menuitem", { name: text.photoRemove }),
+  );
+  await screen.findByText(undoText.undo);
+  act(() => drafts.clear());
+  await waitFor(() => expect(screen.queryByText(undoText.undo)).toBeNull());
+  expect(saves).toEqual([null]);
 });

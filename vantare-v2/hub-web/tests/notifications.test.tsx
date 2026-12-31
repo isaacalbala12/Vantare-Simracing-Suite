@@ -40,6 +40,7 @@ import {
 } from "../src/renderer/screens/notifications/NotificationsState";
 import { ToastViewport } from "../src/renderer/ui/Layers";
 import { NotificationsLayout } from "../src/renderer/ui/NotificationsLayout";
+import { drafts, GrabDrafts } from "./drafts-grab";
 import { NotificationsProvider } from "./notifications-provider";
 
 afterEach(() => {
@@ -683,4 +684,28 @@ it("clears the notices at once and Undo brings them back", async () => {
   expect(screen.queryByText("Aviso de prueba")).toBeNull();
   await user.click(await screen.findByText(undoText.undo));
   expect(screen.getByText("Aviso de prueba")).toBeTruthy();
+});
+
+it("does not give the cleared notices to another account", async () => {
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <NotificationsProvider>
+        <UiProvider>
+          <SectionChromeProvider>
+            <GrabDrafts />
+            <Seed />
+            <Notifications />
+            <ToastViewport closeLabel="Cerrar" />
+          </SectionChromeProvider>
+        </UiProvider>
+      </NotificationsProvider>
+    </QueryClientProvider>,
+  );
+  await screen.findByText("Aviso de prueba");
+  await user.click(screen.getByRole("button", { name: "Borrar avisos" }));
+  await screen.findByText(undoText.undo);
+  act(() => drafts.clear());
+  await waitFor(() => expect(screen.queryByText(undoText.undo)).toBeNull());
+  expect(screen.queryByText("Aviso de prueba")).toBeNull();
 });

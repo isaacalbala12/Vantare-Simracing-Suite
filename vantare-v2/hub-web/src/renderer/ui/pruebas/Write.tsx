@@ -24,7 +24,7 @@ import { Button } from "../Button";
 import { Callout } from "../Data";
 import { DiscardReportDialog } from "../DiscardReportDialog";
 import { Checkbox, Segmented, Select, Switch, Textarea } from "../Forms";
-import { useDelayedRemoval } from "../undo";
+import { flushRemovals, useDelayedRemoval } from "../undo";
 
 /** El registro sin los dos campos del texto, que se enseña aparte. */
 function logOnly(payload: string) {
@@ -117,6 +117,11 @@ export function Write() {
       ?.focus();
   }
   function open(retry = false) {
+    const removing = removals.hidden.size > 0;
+    if (removing)
+      run(async () => {
+        await flushRemovals(client ?? document);
+      });
     if (sending && !retry) {
       if (fields.observedText.trim().length < 3) return fail("text");
       if (fields.module === "unknown") return fail("where");
@@ -130,7 +135,8 @@ export function Write() {
     setProblem(undefined);
     setPanel(true);
     if (retry) run(() => state.prepare(true));
-    else if (sending && !preview) run(() => state.prepare(false, log));
+    else if (sending && (!preview || removing))
+      run(() => state.prepare(false, log));
     else if (log && !triage.preview) triage.accept(true);
   }
   // Sin envío, el registro que iría se pide solo para enseñarlo.
@@ -264,11 +270,7 @@ export function Write() {
 
   const shownLog = sending ? preview?.log : log && triage.preview?.payload;
   const prepareBlocked =
-    blocked ||
-    !state.loaded ||
-    !valid ||
-    tooLong ||
-    state.screenshots.length > 0;
+    blocked || !state.loaded || !valid || tooLong || visibleShots.length > 0;
   return (
     <>
       <div className="h-pruebas-title">
@@ -517,7 +519,7 @@ export function Write() {
                     blocked ||
                     !state.consent ||
                     state.dirty ||
-                    state.screenshots.length > 0
+                    visibleShots.length > 0
                   }
                   onClick={() => run(state.send)}
                 >

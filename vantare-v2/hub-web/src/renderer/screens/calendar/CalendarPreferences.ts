@@ -44,6 +44,7 @@ function copiesOf(client: object) {
 export async function restoreAlert(
   client: NonNullable<ReturnType<typeof useHost>["client"]>,
   change: CalendarAlertChange,
+  alive: () => boolean,
 ) {
   const loaded = await client.request({ method: "calendar.configLoad" });
   if (
@@ -51,6 +52,7 @@ export async function restoreAlert(
     loaded.value.alertsRevision === null
   )
     throw new HostFailure({ kind: "rejected" });
+  if (!alive()) return;
   const alerts = applyAlertChange(loaded.value.alerts, change);
   if (!isCalendarAlerts(alerts)) throw new HostFailure({ kind: "rejected" });
   await client.request({

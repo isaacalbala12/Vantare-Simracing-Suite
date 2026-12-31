@@ -9,6 +9,7 @@ import {
   calendarSeriesLimit,
   calendarStartsLimit,
 } from "../../../contract/generated/calendar";
+import { useDrafts } from "../../app/drafts";
 import { useHost } from "../../app/Host";
 import { useRace } from "../../app/Race";
 import { SectionChrome, SectionPanel } from "../../app/SectionChrome";
@@ -214,13 +215,17 @@ export default function CalendarEntry() {
   const alertsValid = isCalendarAlerts(alerts);
   // Quitar un aviso se hace al momento y ofrece «Deshacer».
   const offerUndo = useUndo();
+  const drafts = useDrafts();
   const changeAlert = async (change: CalendarAlertChange) => {
     const inverse = undoAlertChange(alerts, change);
+    const epoch = drafts.epoch();
+    const alive = () => drafts.epoch() === epoch;
     if (!(await preferences.alertSaved(change)) || !inverse || !client) return;
+    if (!alive()) return;
     offerUndo({
       title: inverse.kind === "band" ? undoText.band : undoText.alert,
       undo: () =>
-        void restoreAlert(client, inverse).catch(() =>
+        void restoreAlert(client, inverse, alive).catch(() =>
           toast.add({ title: undoText.restoreFailed, type: "err" }),
         ),
     });

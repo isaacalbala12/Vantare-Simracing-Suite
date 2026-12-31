@@ -45,12 +45,16 @@ type r13Race struct {
 	clockDead              [2]float64 // el reloj marca 0 entre estos instantes
 	ve                     float64    // depósitos de energía por depósito de gasolina; 0, sin energía
 	config                 Config
+	stored                 Stored  // consumo guardado de otras sesiones
+	openLaps               float64 // Vantare no se abre hasta que queden estas vueltas
+	alone                  bool    // abierto Vantare, el piloto solo entra si se lo dicen
 	step                   float64 // s entre fotos
 	see                    func(at float64, laps int, done, level float64, a Advice)
 }
 
 type r13Score struct {
 	dry, dryBlind    int // tirado: con consejo a la vista, o sin ninguno
+	dryClosed        int // de los ciegos, los de antes de abrir Vantare
 	rescue           int // entró por su cuenta porque no había ventana
 	falseRuns        int
 	falseEnd         int // en la entrada a boxes, sin gasolina para volver a ella
@@ -118,6 +122,7 @@ func r13Run(r r13Race) (s r13Score) {
 	nucleus := core.New(1)
 	defer nucleus.Close()
 	engine := New(r.config)
+	engine.SetStored(r.stored)
 	player := domain.Player{Car: 1}
 	o := domain.Observation{State: domain.State{SourceState: domain.SourceStateLive, Player: &player, Cars: make([]domain.Car, len(cars)),
 		Session: domain.Session{ID: 1, Kind: domain.Reliable(domain.SessionKind{Tag: domain.SessionKindRace})}}}
@@ -145,6 +150,7 @@ func r13Run(r r13Race) (s r13Score) {
 	in, target, addTo, through := false, 0.0, 0.0, false
 	garageUntil, decided, promised := 0.0, -1, 0
 	zero := r.zeroLevel
+	opened := false
 	for at := 0.0; !end && at < 3*r.dur+7200; at += dt {
 		yellow, wet := r13In(r.yellows, at), r13In(r.rains, at)
 		lead := 0
@@ -228,6 +234,9 @@ func r13Run(r r13Race) (s r13Score) {
 		if level <= 0 || r.ve > 0 && energy <= 0 {
 			if advice.Shown() == "" {
 				s.dryBlind++
+				if !opened {
+					s.dryClosed++
+				}
 			} else {
 				s.dry++
 				if s.fact == "" {
@@ -261,7 +270,9 @@ func r13Run(r r13Race) (s r13Score) {
 				if r.ve > 0 {
 					addTo = max(addTo, advice.Energy.Add*capacity*r.ve)
 				}
-			case level < 1.06*perLap: // último recurso
+			case r.alone && opened && advice.Shown() == Stop && advice.LastStopLap == 0: // «no llegas», sin ventana
+				want, target = true, capacity
+			case level < 1.06*perLap && !(r.alone && opened): // último recurso
 				want, target = true, capacity
 				s.rescue++
 				if s.note == "" {
@@ -307,9 +318,10 @@ func r13Run(r r13Race) (s r13Score) {
 		if in || yellow || garage || r13In(r.losses, at) || wet {
 			eventUntil = max(eventUntil, at+3.2*r.pace)
 		}
-		if at < next || at < r.open*r.dur {
+		if at < next || !opened && (at < r.open*r.dur || r.openLaps > 0 && level > r.openLaps*base) {
 			continue
 		}
+		opened = true
 		next = at + r.step
 		if r13In(r.losses, at) {
 			next = at + dt

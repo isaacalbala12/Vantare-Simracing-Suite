@@ -31,6 +31,9 @@ type strategist struct {
 
 	reserves *planReserves // nil, sin reserva
 	choice   reserveChoice
+
+	use    *consumption // nil, no se guarda el consumo
+	stored livestrategy.Stored
 }
 
 func newStrategist(demand Demand, reserves *planReserves) *strategist {
@@ -72,6 +75,7 @@ func (a *strategist) reset() {
 				cut = false
 			}
 		}
+		engine.SetStored(a.stored)
 		advice := engine.Update(s, s.Origin.ReceivedAt)
 		if advice.ReserveCut && !cut {
 			cut = true
@@ -82,9 +86,21 @@ func (a *strategist) reset() {
 	a.last, a.broken = domain.Quality[domain.Strategy]{}, false
 }
 
+// measure guarda el consumo aunque nadie pida el consejo. Un pánico lo apaga
+// sin tocar el resto.
+func (a *strategist) measure(s *domain.Snapshot) {
+	a.stored = livestrategy.Stored{}
+	if a.use == nil || s.State.Player == nil {
+		return
+	}
+	defer guard.Catch("consumo guardado", func() { a.use = nil })
+	a.stored = a.use.observe(s)
+}
+
 // Derive es core.Derivation.
 func (a *strategist) Derive(s *domain.Snapshot) {
 	a.raceLaps(s)
+	a.measure(s)
 	player := s.State.Player
 	if player == nil || !ipc.DemandFromMask(a.demand.Mask()).Contains(ipc.LiveStrategy) {
 		a.last = domain.Quality[domain.Strategy]{}

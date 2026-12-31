@@ -101,6 +101,7 @@ const (
 
 type Engine struct {
 	config       Config
+	stored       Stored
 	epoch        uint64
 	session      domain.SessionID
 	me           lapTrack
@@ -139,6 +140,9 @@ func New(config Config) *Engine { return &Engine{config: config} }
 // SetConfig cambia la reserva sin olvidar lo medido.
 func (e *Engine) SetConfig(config Config) { e.config = config }
 
+// SetStored da el consumo guardado del coche y circuito de la foto que sigue.
+func (e *Engine) SetStored(stored Stored) { e.stored = stored }
+
 func waiting(reason string) Advice {
 	return Advice{Version: Version, Action: Waiting, Confidence: Indicative, Reason: reason}
 }
@@ -176,7 +180,7 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	s := &photo.State
 	car := s.PlayerCar()
 	if car != nil && (photo.Epoch != e.epoch || s.Session.ID != e.session || car.ID != e.me.car) {
-		*e = Engine{config: e.config, epoch: photo.Epoch, session: s.Session.ID, me: lapTrack{car: car.ID}}
+		*e = Engine{config: e.config, stored: e.stored, epoch: photo.Epoch, session: s.Session.ID, me: lapTrack{car: car.ID}}
 	}
 	if s.DrivingSituation.OffTrack() {
 		return e.forget("piloto fuera de pista")
@@ -257,10 +261,10 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 			fuelSamples = history
 		}
 	}
-	fuel := makeTank(level, capacity, e.fuel.used(), at, fuelSamples, f.PerLapL, e.config.Fuel)
+	fuel := makeTank(level, capacity, e.fuel.used(), at, fuelSamples, f.PerLapL, e.stored.Fuel, e.config.Fuel)
 	var ve tank
 	if hasEnergy {
-		ve = makeTank(energy, 1, e.energy.used(), at, energySamples, f.EnergyPerLap, e.config.Energy)
+		ve = makeTank(energy, 1, e.energy.used(), at, energySamples, f.EnergyPerLap, e.stored.Energy, e.config.Energy)
 	}
 	if e.waitWet { // hasta entonces, el peor consumo de los dos
 		fuel.atLeast(e.fuel.samples(0, e.wetLap))
@@ -291,6 +295,10 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	}
 	e.fuelShort = false
 	a := plan(race, at.laps, fuel, ve, &e.window)
+	if a.Action == Stop && (fuel.stored || ve.stored) && a.LastStopLap > uint64(at.laps)+storedSoon &&
+		!fuel.surelyShort(race, storedSure) && !(ve.rate > 0 && ve.surelyShort(race, storedSure)) {
+		return e.hold(reasonFewLaps, now)
+	}
 	e.anchor(&a)
 	a.ReserveCut = fuel.cut || ve.cut
 	a.Version, a.ValidUntil = Version, photo.Origin.ReceivedAt+domain.StallLimit

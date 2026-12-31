@@ -159,10 +159,16 @@ func Serve(ctx context.Context, args Args, product *Product) (err error) {
 		out.host, out.events, out.journal = host, events, journal
 	}
 	var reserves *planReserves
+	var use *consumption
 	if root, err := ipc.RootFromEnv(); err == nil {
 		reserves = watchReserves(ctx, filepath.Join(root.Hub(), planreserve.Name))
+		if args.Live { // una reproducción no es consumo propio
+			use = watchConsumption(ctx, filepath.Join(root.Native(), "consumo"))
+		}
 	}
-	c.Strategy = newStrategist(publisher.DemandSource(), reserves)
+	strategy := newStrategist(publisher.DemandSource(), reserves)
+	strategy.use = use
+	c.Strategy = strategy
 	return Drive(ctx, c, adapter, speed, publisher.DemandSource(),
 		func(failure error) { fmt.Fprintln(stderr, "núcleo:", failure) }, out.cycle)
 }

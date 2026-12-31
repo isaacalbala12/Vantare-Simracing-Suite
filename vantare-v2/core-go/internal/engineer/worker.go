@@ -248,6 +248,12 @@ func (r *Radio) allows(m *Message, now time.Duration) bool {
 		return false
 	}
 	if class == classSafety {
+		// Si un aviso de lado está esperando la foto, nada se le cuela: lo cortaría
+		// a los 50 ms. La espera dura como mucho spotterClear; luego, o vuelve el
+		// coche o ese aviso se cae.
+		if !m.Intent.spotter() && r.families.seenAt < r.latestAt && r.queue.waitingSide() {
+			return false
+		}
 		return !m.onceClear || r.families.side == IntentNone && (!r.beside || now-r.besideAt >= calm)
 	}
 	switch {
@@ -386,9 +392,11 @@ func (r *Radio) cancelAudio(why TraceReason) error {
 	if err := r.voice.stop(); err != nil {
 		return err
 	}
-	// Cortado antes de entenderse no cuenta como oído.
-	if r.activeDelivery != 0 && r.sounding.Intent.spotter() && r.latestAt-r.soundingAt < spotterGrace {
-		r.heard = heard{}
+	// Cortado, por tarde que sea, no cuenta como oído ni como dicho: repetir es
+	// aceptable, callar un coche no.
+	if r.activeDelivery != 0 && r.sounding.Intent.spotter() {
+		r.heard.forget()
+		r.families.spotter = IntentNone
 	}
 	if r.activeDelivery != 0 {
 		r.traceActive(TraceCut, why)
@@ -522,6 +530,7 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 	}
 	if reset {
 		r.queue.clear()
+		r.heard = heard{}
 	}
 	if reset || r.presentation != nil && !r.current(*r.presentation, snapshot, true) {
 		why := TraceOutdated
@@ -563,10 +572,16 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 			message.Intent != PitEntry && message.Intent != PitExit && r.queue.has(message.Intent, message.subject) {
 			continue
 		}
-		// Lo recién oído sigue siendo verdad: no se repite.
-		if message.Intent.spotter() && r.heard.still(message.Intent, now) {
-			r.families.started(&message)
-			continue
+		// Lo que se está diciendo no se encola otra vez, y no se da por dicho: si
+		// se corta, vuelve. Lo oído entero que sigue siendo verdad no se repite.
+		if message.Intent.spotter() {
+			if r.hearing(message.Intent) {
+				continue
+			}
+			if r.heard.still(message.Intent) {
+				r.families.started(&message)
+				continue
+			}
 		}
 		if !r.queue.submit(message) {
 			if _, err := io.WriteString(output, `{"version":"vantare.radio.status.v1","radio":"saturated"}`+"\n"); err != nil {
@@ -607,6 +622,9 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 	}
 	if finished {
 		r.traceActive(TraceEnded, "")
+		if r.activeDelivery != 0 && r.sounding.Intent.spotter() {
+			r.heard.say(r.sounding.Intent, r.soundingAt)
+		}
 		r.finishAudio(ipc.AudioOutcomeFinished)
 		r.queue.finish()
 	}
@@ -678,7 +696,8 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 			r.decks.spend(message.Intent, message.Variant)
 		}
 		r.families.started(&message) // Confirmación visual, no acústica.
-		if message.Intent.spotter() {
+		// Sin voz, salir escrito es todo lo que se va a oír.
+		if message.Intent.spotter() && audio != ipc.AudioOutcomeStarted {
 			r.heard.say(message.Intent, now)
 		}
 		r.record(&message, audio)

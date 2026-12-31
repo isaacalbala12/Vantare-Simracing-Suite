@@ -6,43 +6,51 @@ import (
 	"vantare/core/internal/domain"
 )
 
-// spotterRecent es cuánto dura «lo acabo de oír»: dentro, lo que sigue siendo
-// verdad no se repite.
-const spotterRecent = 5 * time.Second
-
-// heard es el último aviso de coche al lado que le llegó al piloto. Deja de
-// valer en cuanto alguno de los lados que nombró queda libre spotterClear: quien
-// vuelva entonces es otro coche.
+// heard es el último aviso de coche al lado que se oyó entero. No caduca: con el
+// coche sin moverse de ahí no se repite. Deja de valer con cualquier corte, con
+// un reinicio y en cuanto alguno de los lados que nombró queda libre
+// spotterClear, porque quien vuelva entonces es otro coche.
 type heard struct {
-	intent  Intent
-	at      time.Duration
-	covered [2]time.Duration // última vez que se vio ocupado cada lado
+	intent Intent
+	// covered es la última vez que se vio ocupado cada lado y freed la última en
+	// que se dio por libre.
+	covered, freed [2]time.Duration
 }
 
 func sides(intent Intent) [2]bool {
 	return [2]bool{intent == CarLeft || intent == ThreeWide, intent == CarRight || intent == ThreeWide}
 }
 
-func (h *heard) say(intent Intent, now time.Duration) {
-	h.intent, h.at, h.covered = intent, now, [2]time.Duration{now, now}
-}
+func (h *heard) forget() { h.intent = IntentNone }
 
-// see es lo que se ve en cada foto.
-func (h *heard) see(occupied Intent, now time.Duration) {
-	is, was := sides(occupied), sides(h.intent)
-	for side := range is {
-		switch {
-		case is[side]:
-			h.covered[side] = now
-		case was[side] && now-h.covered[side] >= spotterClear:
+// say apunta lo que se ha acabado de decir, empezado en since. Si mientras
+// sonaba alguno de sus lados quedó libre, ya no habla de quien hay ahora.
+func (h *heard) say(intent Intent, since time.Duration) {
+	h.intent = intent
+	for side, named := range sides(intent) {
+		if named && h.freed[side] > since {
 			h.intent = IntentNone
 		}
 	}
 }
 
-func (h *heard) still(intent Intent, now time.Duration) bool {
-	return h.intent == intent && now-h.at < spotterRecent
+// see es lo que se ve en cada foto.
+func (h *heard) see(occupied Intent, now time.Duration) {
+	named := sides(h.intent)
+	for side, is := range sides(occupied) {
+		switch {
+		case is:
+			h.covered[side] = now
+		case now-h.covered[side] >= spotterClear:
+			h.freed[side] = now
+			if named[side] {
+				h.intent = IntentNone
+			}
+		}
+	}
 }
+
+func (h *heard) still(intent Intent) bool { return h.intent == intent }
 
 // closedAfter: el núcleo publica «congelada» tanto si el juego se para como si se
 // cierra, así que pasado este tiempo sin fotos en marcha se da por cerrado.

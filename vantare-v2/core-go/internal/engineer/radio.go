@@ -164,6 +164,10 @@ func (q *Queue) has(intent Intent, about subject) bool {
 	return false
 }
 
+func (q *Queue) waitingSide() bool {
+	return slices.ContainsFunc(q.pending, func(m Message) bool { return m.Intent.spotter() })
+}
+
 func (q *Queue) submit(message Message) bool {
 	for i := range q.pending {
 		if p := &q.pending[i]; p.Intent == message.Intent && p.subject == message.subject {

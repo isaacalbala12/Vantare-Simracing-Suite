@@ -155,6 +155,7 @@ try{
         [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))|Out-Null
         Copy-Item -LiteralPath $item.FullName -Destination $dest
     }
+    Copy-PayloadVoice $payload
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README.md') -Destination (Join-Path $payload 'README.md')
     # Inter va en Overlays y en el Relative nuevo; Rajdhani y Space Mono, en el Relative.
     foreach($pair in @(@('OFL-Inter.txt','OFL-Inter.txt'),@('Rajdhani-OFL.txt','OFL-Rajdhani.txt'),@('SpaceMono-OFL.txt','OFL-SpaceMono.txt'))){

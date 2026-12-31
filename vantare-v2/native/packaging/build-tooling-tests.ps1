@@ -39,7 +39,7 @@ if(-not $rejected){throw 'El Hub GPUI sustituyó al anfitrión Electron'}
 $rejected=$false;try{Assert-PublicBins ($bins+@($qaProbe,'surprise')) $inventory}catch{$rejected=$true}
 if(-not $rejected){throw 'Binario desconocido aceptado'}
 $payload=Join-Path $root 'payload'
-foreach($name in @('README.md','licenses/OFL-Inter.txt','licenses/OFL-Rajdhani.txt','licenses/OFL-SpaceMono.txt','dependencies.json','licenses/hub-web-notices.txt')+@($inventory.executables|ForEach-Object {"bin/$_";"bin/$_.sha256"})+@($inventory.resources|ForEach-Object {"bin/fixtures/$_"})){
+foreach($name in @('README.md','licenses/OFL-Inter.txt','licenses/OFL-Rajdhani.txt','licenses/OFL-SpaceMono.txt','dependencies.json','licenses/hub-web-notices.txt')+@($inventory.executables|ForEach-Object {"bin/$_";"bin/$_.sha256"})+@($inventory.resources|ForEach-Object {"bin/fixtures/$_"})+@(Get-VoiceMembers|ForEach-Object {"bin/voz/$_"})){
     $file=Join-Path $payload $name
     [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))|Out-Null
     [IO.File]::WriteAllText($file,'x')
@@ -49,6 +49,35 @@ foreach($name in $inventory.executables){
     [IO.File]::WriteAllText("$file.sha256","$(Get-NativeHash $file)  $name`n")
 }
 Assert-PublicInventory $payload $inventory
+# La voz real del repositorio entra entera en el paquete, byte a byte.
+$voiceSource=Join-Path $PSScriptRoot '../resources/voz'
+$voicePayload=Join-Path $root 'voice-payload'
+Copy-PayloadVoice $voicePayload
+foreach($relative in Get-VoiceMembers){
+    if((Get-NativeHash (Join-Path $voicePayload "bin/voz/$relative")) -cne (Get-NativeHash (Join-Path $voiceSource $relative))){throw "Voz distinta en el paquete: $relative"}
+}
+# Un aviso nuevo entra con solo dejar sus clips; un archivo ajeno o sin licencia, no.
+$voiceCopy=Join-Path $root 'voice-source'
+Copy-Item -LiteralPath $voiceSource -Destination $voiceCopy -Recurse
+[IO.File]::WriteAllText((Join-Path $voiceCopy 'es/radio.check-1.wav'),'x')
+if('es/radio.check-1.wav' -cnotin @(Get-VoiceMembers $voiceCopy)){throw 'Aviso nuevo fuera del paquete'}
+foreach($name in @('es/guion.txt','muestra.wav')){
+    $file=Join-Path $voiceCopy $name
+    [IO.File]::WriteAllText($file,'x')
+    $rejected=$false;try{Get-VoiceMembers $voiceCopy|Out-Null}catch{$rejected=$true}
+    if(-not $rejected){throw "Voz aceptó $name"}
+    [IO.File]::Delete($file)
+}
+[IO.File]::Delete((Join-Path $voiceCopy 'NOTICE.txt'))
+$rejected=$false;try{Get-VoiceMembers $voiceCopy|Out-Null}catch{$rejected=$true}
+if(-not $rejected){throw 'Voz sin licencia aceptada'}
+foreach($relative in @('NOTICE.txt','es/flags.blue-1.wav')){
+    $file=Join-Path $payload "bin/voz/$relative"
+    [IO.File]::Delete($file)
+    $rejected=$false;try{Assert-PublicInventory $payload $inventory}catch{$rejected=$true}
+    if(-not $rejected){throw "Paquete sin $relative aceptado"}
+    [IO.File]::WriteAllText($file,'x')
+}
 foreach($extra in @('bin/root-launch-probe.exe','bin/vantare-hub-host.exe','bin/unknown.exe','bin/fixtures/telemetry-real/unwanted.json')){
     $file=Join-Path $payload $extra
     [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))|Out-Null

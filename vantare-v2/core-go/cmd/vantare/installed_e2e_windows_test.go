@@ -28,6 +28,60 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// shippedVoice es la voz que mete en el paquete build-candidate.ps1: todo lo de
+// native/resources/voz. version cambia una grabación por versión y la 1.2.3
+// lleva además una frase que luego se retira.
+func shippedVoice(t *testing.T, version string) map[string][]byte {
+	t.Helper()
+	const source = "../../../native/resources/voz"
+	members := map[string][]byte{}
+	err := filepath.WalkDir(source, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		name, _ := filepath.Rel(source, path)
+		members["bin/voz/"+filepath.ToSlash(name)], err = os.ReadFile(path)
+		return err
+	})
+	if err != nil || len(members) == 0 {
+		t.Fatal("sin voz que empaquetar:", err)
+	}
+	clip := members["bin/voz/es/flags.blue-1.wav"]
+	clip[len(clip)-1] ^= version[len(version)-1]
+	if version == "1.2.3" {
+		members["bin/voz/es/retirada-1.wav"] = clip
+	}
+	return members
+}
+
+// voiceInstalled exige en la generación activa la voz de su paquete, sin restos,
+// y que el anfitrión instalado la dé por completa sin voz del usuario.
+func (i *installed) voiceInstalled(version string) {
+	t := i.t
+	t.Helper()
+	want := shippedVoice(t, version)
+	root := filepath.Join(i.bin, "voz")
+	found := 0
+	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		name, _ := filepath.Rel(i.generation, path)
+		got, err := os.ReadFile(path)
+		if err == nil && !bytes.Equal(got, want[filepath.ToSlash(name)]) {
+			t.Errorf("%s: %s no es el de su paquete", version, name)
+		}
+		found++
+		return err
+	})
+	if err != nil || found != len(want) {
+		t.Fatalf("%s: %d archivos de voz instalados de %d: %v", version, found, len(want), err)
+	}
+	if answer := string(i.answers()["engineer.get"]); !strings.Contains(answer, `"missingVoices":["en","it","pt-BR"]`) {
+		t.Errorf("%s: el Hub instalado no encuentra la voz: %s", version, answer)
+	}
+}
+
 const (
 	rootLauncher = "Vantare.exe"
 	brokenUI     = "no-abre"
@@ -149,6 +203,7 @@ func (i *installed) pack(version string, broken bool) (archive, sha string) {
 		members[name] = raw
 		members[name+".sha256"] = fmt.Appendf(nil, "%x  %s\n", sha256.Sum256(raw), filepath.Base(name))
 	}
+	maps.Copy(members, shippedVoice(t, version))
 	if broken {
 		members["hub-ui/resources/"+brokenUI] = []byte("x")
 	}
@@ -295,12 +350,14 @@ func (i *installed) close(p *process) {
 
 func TestTheUserInstallsOpensUpdatesAndGoesBack(t *testing.T) {
 	i := newInstalled(t)
-	hub := []step{corpusRequest(t, "core.get")}
+	hub := []step{corpusRequest(t, "core.get"), corpusRequest(t, "engineer.get")}
 
 	// Instalar y abrir: el Hub contesta y cerrar lo cierra todo.
 	i.runSetup("1.2.3")
 	i.plan(hub)
-	i.close(i.open())
+	p := i.open()
+	i.voiceInstalled("1.2.3")
+	i.close(p)
 	mine := []byte("lo que hizo el usuario")
 	i.file(filepath.Join(i.hubDir, "mio.bin"), mine)
 	kept := func(when string) {
@@ -315,7 +372,8 @@ func TestTheUserInstallsOpensUpdatesAndGoesBack(t *testing.T) {
 	i.update("1.2.4", false)
 	kept("actualizada")
 	i.launcherIs("1.2.3")
-	p := i.open()
+	p = i.open()
+	i.voiceInstalled("1.2.4")
 	for deadline := time.Now().Add(time.Minute); ; time.Sleep(200 * time.Millisecond) {
 		if doc := i.ledger(); doc.Generations[doc.Active].Status == "confirmed" {
 			break

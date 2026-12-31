@@ -38,7 +38,8 @@ func errorKind(err error) string {
 
 var errBadWav = clipError{"InvalidData", "clip requiere WAV PCM16 canónico, 16–48 kHz, mono/estéreo, máximo 8 s"}
 
-// DefaultCacheRoot es la carpeta de la voz del producto; "" si no hay dónde.
+// DefaultCacheRoot es la carpeta de la voz del usuario; "" si no hay dónde.
+// Cuando falta o está incompleta suena la instalada (Packs).
 func DefaultCacheRoot() string {
 	root, ok := os.LookupEnv("VANTARE_NATIVE_DATA_ROOT")
 	if !ok {
@@ -48,6 +49,16 @@ func DefaultCacheRoot() string {
 		return ""
 	}
 	return filepath.Join(root, "Vantare", "Ingeniero", "voz")
+}
+
+// installedVoiceRoot es la voz que instala el paquete, junto al ejecutable: la
+// radio y el anfitrión del Hub viven en la misma carpeta bin.
+var installedVoiceRoot = func() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(exe), "voz")
 }
 
 // clipName es el clip de una variante, relativo a la carpeta: es/<aviso>-<n>.wav.
@@ -151,21 +162,36 @@ type speaker interface {
 // cachedVoice reproduce clips ya grabados con WinMM: quien la use debe fijar la
 // goroutine con runtime.LockOSThread.
 type cachedVoice struct {
-	root    string
+	root    string // carpeta pedida; "" desactiva la voz
+	packs   Packs
+	scanAt  time.Time
 	playing bool
 	until   time.Duration
 	stopper func() error
 }
 
 func newVoice(root string) (*cachedVoice, error) {
-	if info, err := os.Stat(root); root != "" && err == nil && !info.IsDir() {
+	packs := NewPacks(root)
+	if info, err := os.Stat(root); root != "" && err == nil && !info.IsDir() && !isDir(packs.installed) {
 		return nil, errors.New("clips necesita carpeta local")
 	}
-	return &cachedVoice{root: root}, nil
+	return &cachedVoice{root: root, packs: packs}, nil
+}
+
+// dir es la carpeta de la que suena un idioma; mira cambios una vez por segundo.
+func (v *cachedVoice) dir(locale Locale) string {
+	if v.packs.installed == "" {
+		return v.root
+	}
+	if time.Since(v.scanAt) >= time.Second {
+		v.packs.Scan()
+		v.scanAt = time.Now()
+	}
+	return v.packs.Root(locale)
 }
 
 func (v *cachedVoice) clip(locale Locale, intent Intent, variant uint8) (time.Duration, error) {
-	_, duration, err := resolveClip(v.root, locale, intent, variant)
+	_, duration, err := resolveClip(v.dir(locale), locale, intent, variant)
 	if err != nil {
 		return 0, err
 	}
@@ -178,7 +204,7 @@ func (v *cachedVoice) play(locale Locale, intent Intent, variant, volume, noise 
 		return false, nil
 	}
 	calledAt := time.Now()
-	wav, _, err := resolveClip(v.root, locale, intent, variant)
+	wav, _, err := resolveClip(v.dir(locale), locale, intent, variant)
 	if err != nil {
 		return false, err
 	}

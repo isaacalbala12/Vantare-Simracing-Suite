@@ -212,6 +212,26 @@ function Assert-RuneLock([string]$Path,[string]$ExpectedHash) {
     $hash
 }
 
+# La voz del Ingeniero viaja junto al programa (bin/voz), con su aviso de licencia.
+# La carpeta es la única lista: un aviso nuevo entra dejando ahí sus clips. Que
+# estén todos los del catálogo lo exige la prueba Go de la radio.
+$script:BuildVoiceSource=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../resources/voz'))
+function Get-VoiceMembers([string]$Source=$script:BuildVoiceSource) {
+    $source=Assert-BuildPath $Source
+    $members=@(Get-ChildItem -LiteralPath $source -Recurse -File -Force|ForEach-Object {$_.FullName.Substring($source.Length+1).Replace('\','/')})
+    if('NOTICE.txt' -cnotin $members){throw 'Voz sin aviso de licencia'}
+    if(@($members|Where-Object {$_ -cne 'NOTICE.txt' -and $_ -cnotmatch '^es/[a-z0-9_.]+-[0-9]+\.wav\z'}).Count){throw 'Archivo de voz no permitido'}
+    if($members.Count -lt 2){throw 'Voz sin clips'}
+    $members
+}
+function Copy-PayloadVoice([string]$Payload,[string]$Source=$script:BuildVoiceSource) {
+    foreach($relative in Get-VoiceMembers $Source){
+        $dest=Join-Path $Payload ('bin/voz/'+$relative)
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))|Out-Null
+        Copy-Item -LiteralPath (Assert-BuildPath (Join-Path $Source $relative)) -Destination $dest
+    }
+}
+
 function Assert-PublicInventory([string]$Payload,[object]$Inventory,$HubFiles=@()) {
     $null=Assert-PublicExternalBins $Inventory
     $listed=@($Inventory.executables)
@@ -224,6 +244,7 @@ function Assert-PublicInventory([string]$Payload,[object]$Inventory,$HubFiles=@(
     $expected=@('README.md','licenses/OFL-Inter.txt','licenses/OFL-Rajdhani.txt','licenses/OFL-SpaceMono.txt','dependencies.json','licenses/hub-web-notices.txt')
     $expected+=@($listed|ForEach-Object {"bin/$_";"bin/$_.sha256"})
     $expected+=@($Inventory.resources|ForEach-Object {"bin/fixtures/$_"})
+    $expected+=@(Get-VoiceMembers|ForEach-Object {"bin/voz/$_"})
     if(@($HubFiles).Count){
         Assert-SealedFiles (Join-Path $Payload 'hub-ui') $HubFiles
         $expected+=@($HubFiles|ForEach-Object {'hub-ui/'+$_.path})

@@ -237,31 +237,46 @@ func (l *Local) answer(radio *Radio, r request, granted bool, now time.Duration,
 	l.status.Request = &ipc.EngineerAnswer{ID: r.ID, Result: result}
 }
 
-// Packs dice qué idiomas tienen su voz completa en una carpeta de clips.
+// Packs dice qué idiomas tienen su voz completa y de qué carpeta suena cada uno.
+// La radio y el Hub preguntan aquí, así que miran lo mismo: la voz del usuario
+// manda si está completa; si no, suena la que viene con el programa.
 type Packs struct {
-	clips    string
-	stamps   []stamp
-	Complete map[string]bool // por código de idioma, con los cuatro
+	clips     string
+	installed string // voz instalada; "" si clips no es la carpeta del producto
+	stamps    []stamp
+	chosen    [len(localeCodes)]string
+	Complete  map[string]bool // por código de idioma, con los cuatro
 }
 
 func NewPacks(clips string) Packs {
-	complete := map[string]bool{}
-	for _, code := range localeCodes {
-		complete[code] = false
+	p := Packs{clips: clips, Complete: map[string]bool{}}
+	// Una carpeta pedida a mano (-clips) no se sustituye por otra.
+	if clips != "" && clips == DefaultCacheRoot() {
+		p.installed = installedVoiceRoot()
 	}
-	return Packs{clips: clips, Complete: complete}
+	for locale, code := range localeCodes {
+		p.chosen[locale], p.Complete[code] = clips, false
+	}
+	return p
 }
+
+// Root es la carpeta de la que suena un idioma según el último Scan.
+func (p *Packs) Root(locale Locale) string { return p.chosen[locale] }
 
 // Scan valida los packs solo cuando cambian sus archivos, no cada segundo en pista.
 func (p *Packs) Scan() {
 	var stamps []stamp
-	if p.clips != "" {
+	for _, root := range []string{p.clips, p.installed} {
+		if root == "" {
+			continue
+		}
 		// Listar las carpetas son cinco llamadas; preguntar por cada archivo, 170.
 		for _, dir := range append([]string{"."}, localeCodes[:]...) {
-			entries, _ := os.ReadDir(filepath.Join(p.clips, dir)) // sin carpeta no hay clips
+			folder := filepath.Join(root, dir)
+			entries, _ := os.ReadDir(folder) // sin carpeta no hay clips
 			for _, entry := range entries {
 				if info, err := entry.Info(); err == nil && !info.IsDir() {
-					stamps = append(stamps, stamp{dir, info.Name(), info.ModTime(), info.Size()})
+					stamps = append(stamps, stamp{folder, info.Name(), info.ModTime(), info.Size()})
 				}
 			}
 		}
@@ -271,15 +286,31 @@ func (p *Packs) Scan() {
 	}
 	p.stamps = stamps
 	for locale, code := range localeCodes {
-		p.Complete[code] = p.clips != "" && !slices.ContainsFunc(Intents, func(intent Intent) bool {
-			for variant := uint8(1); variant <= Variants; variant++ {
-				if _, _, err := resolveClip(p.clips, Locale(locale), intent, variant); err != nil {
-					return true
-				}
-			}
-			return false
-		})
+		root := p.clips
+		ok := completeVoice(root, Locale(locale))
+		if !ok && isDir(p.installed) {
+			root = p.installed
+			ok = completeVoice(root, Locale(locale))
+		}
+		p.chosen[locale], p.Complete[code] = root, ok
 	}
+}
+
+// completeVoice dice si están todos los avisos y variantes, y se pueden sonar.
+func completeVoice(root string, locale Locale) bool {
+	return root != "" && !slices.ContainsFunc(Intents, func(intent Intent) bool {
+		for variant := uint8(1); variant <= Variants; variant++ {
+			if _, _, err := resolveClip(root, locale, intent, variant); err != nil {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return path != "" && err == nil && info.IsDir()
 }
 
 // Publish escribe el estado v2 solo si cambió; el heartbeat avanza cada segundo.

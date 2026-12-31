@@ -20,6 +20,11 @@ const (
 // menos de clearAheadM por delante o por detrás (al lado se deja de estar a
 // 5 m), aunque vaya casi en línea, aunque llegue mucho más deprisa y aunque su
 // velocidad no se sepa.
+//
+// «Libre» solo se dice sin nadie al lado (con un coche al otro se dice ese), y
+// pasados clearNews de quedar vacío ya no es noticia.
+const clearNews = 2 * time.Second
+
 const (
 	clearAheadM = 6
 	inLineM     = 1   // menos de esto a un costado no es de un lado
@@ -87,6 +92,9 @@ func (a *alongside) see(snapshot *domain.Snapshot, watching bool, now time.Durat
 		}
 	}
 	for side := range a.busy {
+		if !a.busy[side] && now-a.busyAt[side] >= clearNews {
+			a.open[side] = false
+		}
 		if a.busy[side] {
 			a.busyAt[side], a.lost[side] = now, false
 			a.who[side] = append(a.who[side][:0], found[side][:n[side]]...)
@@ -104,10 +112,12 @@ func (a *alongside) see(snapshot *domain.Snapshot, watching bool, now time.Durat
 }
 
 // told apunta un coche al lado oído entero; closed, un «libre» oído entero.
+// Quien oye «coche a la derecha» ya sabe que solo hay ese: del otro lado no
+// quedará un «libre» pendiente.
 func (a *alongside) told(intent Intent) {
 	for side, named := range sides(intent) {
 		// Sin haberlo visto desde el último olvido no se sabe quién era.
-		a.open[side] = a.open[side] || named && len(a.who[side]) > 0
+		a.open[side] = named && (a.open[side] || len(a.who[side]) > 0)
 	}
 }
 
@@ -122,7 +132,16 @@ func (a *alongside) closed(intent Intent) {
 func (a *alongside) clear(now time.Duration) Intent {
 	var free [2]bool
 	for side := range free {
-		free[side] = a.open[side] && !a.busy[side] && !a.lost[side] && now-a.busyAt[side] >= spotterClear
+		age := now - a.busyAt[side]
+		if age >= clearNews {
+			continue
+		}
+		// Perdido de vista quien estaba, o uno de los dos aún sin confirmar: se
+		// calla.
+		if a.lost[side] || a.open[side] && (a.busy[side] || age < spotterClear) {
+			return IntentNone
+		}
+		free[side] = a.open[side]
 	}
 	switch {
 	case free[0] && free[1]:

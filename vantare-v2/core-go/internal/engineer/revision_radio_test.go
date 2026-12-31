@@ -260,7 +260,7 @@ func TestAFlagCutBeforeItIsUnderstoodIsRepeated(t *testing.T) {
 		want  []Intent
 	}{
 		{time.Second, []Intent{Yellow, CarLeft, Yellow}},
-		{2500 * ms, []Intent{Yellow, CarLeft, ClearLeft}}, // más de la mitad de 4 s
+		{2500 * ms, []Intent{Yellow, CarLeft}}, // más de la mitad de 4 s
 	} {
 		k := newTalk(t)
 		k.s.State.Flags = domain.Reliable([]domain.Flag{yellow(session)})

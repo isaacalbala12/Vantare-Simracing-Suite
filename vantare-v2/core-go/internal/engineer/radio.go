@@ -180,7 +180,11 @@ func (q *Queue) has(intent Intent, about subject) bool {
 }
 
 func (q *Queue) waitingSide() bool {
-	return slices.ContainsFunc(q.pending, func(m Message) bool { return m.Intent.spotter() })
+	return slices.ContainsFunc(q.pending, func(m Message) bool { return m.Intent.beside() })
+}
+
+func (q *Queue) waitingFlag() bool {
+	return slices.ContainsFunc(q.pending, func(m Message) bool { return m.Intent.flag() })
 }
 
 func (q *Queue) submit(message Message) bool {

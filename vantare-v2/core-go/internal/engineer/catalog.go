@@ -67,13 +67,13 @@ var intents = [...]intentSpec{
 		[3]string{}},
 	// Los de Extra, solo en español. Sin sus cinco tomas, con la voz puesta no
 	// salen.
-	StillThere: {"spotter.still_there", 2, classSafety, 3 * time.Second,
+	StillThere: {"spotter.still_there", 1, classSafety, 3 * time.Second,
 		[Variants]string{"Sigue ahí", "Sigue ahí", "Sigue ahí", "Sigue a tu lado", "Sigue a tu lado"}, [3]string{}},
-	ClearLeft: {"spotter.clear_left", 3, classSafety, 2 * time.Second,
+	ClearLeft: {"spotter.clear_left", 1, classSafety, 2 * time.Second,
 		[Variants]string{"Libre por la izquierda", "Libre por la izquierda", "Izquierda libre", "Izquierda libre", "Libre a la izquierda"}, [3]string{}},
-	ClearRight: {"spotter.clear_right", 3, classSafety, 2 * time.Second,
+	ClearRight: {"spotter.clear_right", 1, classSafety, 2 * time.Second,
 		[Variants]string{"Libre por la derecha", "Libre por la derecha", "Derecha libre", "Derecha libre", "Libre a la derecha"}, [3]string{}},
-	ClearAll: {"spotter.clear_all", 3, classSafety, 2 * time.Second,
+	ClearAll: {"spotter.clear_all", 1, classSafety, 2 * time.Second,
 		[Variants]string{"Libre", "Libre", "Ya estás libre", "Ya estás libre", "Libre por los dos lados"}, [3]string{}},
 	YellowSector1: {"flags.yellow_sector_1", 2, classSafety, 10 * time.Second,
 		five("Bandera amarilla en el sector uno"), [3]string{}},
@@ -110,8 +110,13 @@ func (i Intent) TTL() time.Duration { return intents[i].ttl }
 func (i Intent) beside() bool       { return i == CarLeft || i == CarRight || i == ThreeWide }
 func (i Intent) clears() bool       { return i == ClearLeft || i == ClearRight || i == ClearAll }
 func (i Intent) spotter() bool      { return i.beside() || i.clears() || i == StillThere }
-func (i Intent) hazard() bool       { return i == SlowCar || i == StoppedCar }
-func (i Intent) fuel() bool         { return i == FuelOne || i == FuelTwo || i == FuelHalf }
+
+// flag es lo que sale de flags.*: va por delante de «sigue ahí» y de «libre».
+func (i Intent) flag() bool {
+	return i == Yellow || i == Blue || i >= YellowSector1 && i <= StoppedCar
+}
+func (i Intent) hazard() bool { return i == SlowCar || i == StoppedCar }
+func (i Intent) fuel() bool   { return i == FuelOne || i == FuelTwo || i == FuelHalf }
 
 // Text es el texto sin variante elegida: en español, el de la primera.
 func (i Intent) Text(l Locale) string { return i.variantText(l, 1) }

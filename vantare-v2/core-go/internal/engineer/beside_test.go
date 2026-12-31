@@ -136,10 +136,8 @@ func TestAGapDoesNotSlipAFlagAheadOfAWaitingSideCall(t *testing.T) {
 // cuentan los segundos en marcha, fuera de boxes y por encima de la velocidad
 // mínima.
 //
-// Dos pasadas. Con la voz de hoy, sin las grabaciones nuevas, valen los límites
-// de siempre. Con «libre» y «sigue ahí» se exige que ninguno sea falso; la tabla
-// de lo que tarda en oírse el lado solo se anota, y es peor: tras «uno a cada
-// lado», el «libre» va delante del recordatorio del otro.
+// Dos pasadas con los mismos límites, los de nightly: con la voz de hoy y con
+// todas las grabaciones, donde además ningún «libre» ni «sigue ahí» es falso.
 func TestWhatWasLastHeardMatchesWhoIsBeside(t *testing.T) {
 	for _, full := range []bool{false, true} {
 		sidesUnderTraffic(t, full)
@@ -167,9 +165,10 @@ func sidesUnderTraffic(t *testing.T, full bool) {
 		noise   float64
 		churn   int
 		longest time.Duration
+		yellow  time.Duration // lo más que espera una amarilla
 	}{
-		{800 * ms, 1, 0, 3400 * ms}, {1500 * ms, 1, 15, 7900 * ms},
-		{800 * ms, 0.05, 0, 4450 * ms}, {1500 * ms, 0.05, 3, 7000 * ms},
+		{800 * ms, 1, 0, 3400 * ms, 1950 * ms}, {1500 * ms, 1, 15, 7900 * ms, 5750 * ms},
+		{800 * ms, 0.05, 0, 4450 * ms, 2000 * ms}, {1500 * ms, 0.05, 3, 7000 * ms, 4550 * ms},
 	} {
 		clip, noise := c.clip, c.noise
 		r, voice := voiced(t, LocaleEs)
@@ -313,8 +312,6 @@ func sidesUnderTraffic(t *testing.T, full bool) {
 						for k, named := range sides(c) {
 							told[k] = told[k] && !named
 						}
-						// «Libre por un lado»: lo que queda oído es el otro.
-						knows = map[[2]bool]Intent{{true, false}: CarLeft, {false, true}: CarRight, {true, true}: ThreeWide}[told]
 					}
 				}
 				if !side {
@@ -433,7 +430,7 @@ func sidesUnderTraffic(t *testing.T, full bool) {
 			t.Error("libre", noise, clip)
 		}
 		t.Logf("ruido %v, clip %v: lo oído llegó a estar %v sin ser verdad", noise, clip, longest)
-		if falseStarts != 0 || repeated != 0 || stuck != 0 || !full && (stale > c.churn || longest > c.longest) {
+		if falseStarts != 0 || repeated != 0 || stuck != 0 || stale > c.churn || longest > c.longest || yellowWorst > c.yellow {
 			t.Error("tráfico", noise, clip)
 		}
 	}

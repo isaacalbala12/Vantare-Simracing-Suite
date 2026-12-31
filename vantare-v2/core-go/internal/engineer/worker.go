@@ -91,10 +91,8 @@ type Radio struct {
 	heard        heard         // lo último oído de los lados
 	alongside    alongside     // de qué lados se puede decir «libre»
 	stillAt      time.Duration // cuándo toca «sigue ahí»; 0, todavía no
-	// startBusy y startSide son los lados al empezar el que suena.
-	startBusy [2]bool
-	startSide Intent
-	road      road // coches lentos y parados delante
+	startSide    Intent        // los lados al empezar el que suena
+	road         road          // coches lentos y parados delante
 	// voiced recuerda qué avisos de Extra tienen voz: 0 sin mirar, 1 sí, 2 no.
 	voiced   [len(intents)]uint8
 	trace    func(Trace) // solo para carreras simuladas; nil = nadie mira
@@ -283,11 +281,9 @@ func (r *Radio) allows(m *Message, now time.Duration) bool {
 	if !m.Intent.spotter() && r.families.seenAt < r.latestAt && r.queue.waitingSide() {
 		return false
 	}
-	// Lo que esperaba a que se despejara no se adelanta al «libre» que toca.
-	if m.onceClear {
-		if due := r.alongside.clear(r.latestAt); due != IntentNone && r.can(due) {
-			return false
-		}
+	// Con una bandera esperando, ni «libre» ni «sigue ahí».
+	if (m.Intent.clears() || m.Intent == StillThere) && r.queue.waitingFlag() {
+		return false
 	}
 	// Un coche que acaba de desaparecer cuenta como presente medio segundo, para
 	// no rearmar el aviso; pero empezar a decirlo entonces sería decir algo falso.
@@ -295,7 +291,7 @@ func (r *Radio) allows(m *Message, now time.Duration) bool {
 		return false
 	}
 	// «Libre» se vuelve a mirar en la última foto justo antes de sonar.
-	if m.Intent.clears() && r.alongside.clear(r.latestAt) != m.Intent {
+	if m.Intent.clears() && r.clearDue(r.latestAt) != m.Intent {
 		return false
 	}
 	if class == classSafety {
@@ -362,34 +358,19 @@ func (r *Radio) shortest(m *Message) {
 // combustible tienen memoria: mandan ellas, no la foto suelta.
 //
 // Lo que ya suena se acaba aunque deje de ser verdad: media palabra no informa.
-// Solo lo corta un coche al lado, o lo que vacía la radio entera. «Libre» y
-// «sigue ahí» son la excepción: falsos, se cortan al momento.
+// Solo lo corta un coche al lado, o lo que vacía la radio entera. A «libre» y a
+// «sigue ahí» los corta cualquier cambio en los lados: el aviso nuevo no espera.
 func (r *Radio) current(m Message, snapshot *domain.Snapshot, sounding bool) bool {
 	switch {
 	case sounding && m.Intent.clears():
 		// Despacio o en boxes ya no se mira: silencio.
-		if !r.families.moving {
-			return false
-		}
-		// Falso: alguien en un lado que da por libre, o un coche que no estaba.
-		for side, claimed := range sides(m.Intent) {
-			if r.alongside.busy[side] && (claimed || !r.startBusy[side]) {
-				return false
-			}
-		}
-		return true
+		return r.families.moving && !r.taken(m.Intent)
 	case sounding && m.Intent == StillThere:
-		now := sides(r.families.side)
-		for side, was := range sides(r.startSide) {
-			if was && !now[side] {
-				return false
-			}
-		}
-		return true
+		return r.families.side == r.startSide
 	case sounding:
 		return !r.replaced(m)
 	case m.Intent.clears():
-		return m.same(snapshot) && r.alongside.clear(r.latestAt) == m.Intent
+		return m.same(snapshot) && r.clearDue(r.latestAt) == m.Intent
 	case m.Intent == StillThere:
 		return m.same(snapshot) && r.families.side != IntentNone && r.heard.still(r.families.side)
 	case m.Intent.beside():
@@ -429,12 +410,7 @@ func (r *Radio) replaced(m Message) bool {
 func (r *Radio) shown(m Message, snapshot *domain.Snapshot) bool {
 	switch {
 	case m.Intent.clears():
-		for side, claimed := range sides(m.Intent) {
-			if claimed && r.alongside.busy[side] {
-				return false
-			}
-		}
-		return m.same(snapshot)
+		return m.same(snapshot) && !r.taken(m.Intent)
 	case m.Intent == StillThere:
 		return m.same(snapshot) && r.families.side != IntentNone
 	case m.Intent.beside():
@@ -459,10 +435,30 @@ func (r *Radio) heardNow(m *Message, since time.Duration) {
 	}
 }
 
+// taken dice si un «libre» ya es falso: alguien al lado, o cerca en un lado
+// que da por libre.
+func (r *Radio) taken(clear Intent) bool {
+	for side, claimed := range sides(clear) {
+		if claimed && r.alongside.busy[side] {
+			return true
+		}
+	}
+	return r.families.side != IntentNone
+}
+
+// clearDue es el «libre» que toca. Con un coche al otro lado no hay ninguno: se
+// dice ese.
+func (r *Radio) clearDue(now time.Duration) Intent {
+	if r.families.side != IntentNone {
+		return IntentNone
+	}
+	return r.alongside.clear(now)
+}
+
 // side son los avisos de los lados que no salen de un cambio: «libre» y «sigue
 // ahí».
 func (r *Radio) side(snapshot *domain.Snapshot, now time.Duration) (Message, bool) {
-	intent := r.alongside.clear(now)
+	intent := r.clearDue(now)
 	if intent == IntentNone {
 		if side := r.families.side; side == IntentNone || r.stillAt == 0 || now < r.stillAt || !r.heard.still(side) ||
 			r.activeDelivery != 0 && r.sounding.Intent.spotter() {
@@ -723,9 +719,8 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 	if r.spotterOn() {
 		r.spotter = availability(snapshot, r.families.spotterFloor())
 	}
-	// «Libre» va delante del lado que queda, que sale de la misma foto.
 	if message, ok := r.side(snapshot, now); ok {
-		messages = append([]Message{message}, messages...)
+		messages = append(messages, message)
 	}
 	if target, intent := r.road.ahead(snapshot, now); intent != IntentNone && r.can(intent) {
 		if message, ok := newMessage(intent, r.locale, snapshot, now); ok {
@@ -738,6 +733,11 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 		// foto la volvería eterna. Cada paso por boxes sí es uno nuevo.
 		if !r.settings.Enabled || !r.enabled(message.Intent) ||
 			message.Intent != PitEntry && message.Intent != PitExit && r.queue.has(message.Intent, message.subject) {
+			continue
+		}
+		// Con una bandera esperando, «sigue ahí» se salta el turno.
+		if message.Intent == StillThere && r.queue.waitingFlag() {
+			r.stillAt = now + stillAgain
 			continue
 		}
 		// Lo que se está diciendo no se encola otra vez: un dato que parpadea a
@@ -891,7 +891,7 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 			if message.Intent.beside() {
 				r.heard.forget()
 			}
-			r.startBusy, r.startSide = r.alongside.busy, r.families.side
+			r.startSide = r.families.side
 			r.sounding, r.soundingAt, r.soundingFor = message, now, message.length
 			r.soundingTrue = true
 			if intents[message.Intent].class == classSafety && !message.Intent.spotter() {

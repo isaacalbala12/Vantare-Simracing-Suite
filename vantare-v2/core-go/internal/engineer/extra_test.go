@@ -193,7 +193,7 @@ func TestAPackOfTenDoesNotChainCuts(t *testing.T) {
 			break
 		}
 	}
-	if !slices.Contains(voice.intents, ClearAll) && !slices.Contains(voice.intents, ClearLeft) {
+	if !slices.ContainsFunc(voice.intents, Intent.clears) {
 		t.Error("nunca dice «libre»", voice.intents)
 	}
 }
@@ -410,6 +410,57 @@ func TestStoppedCarAheadOnlyWhenItIsReal(t *testing.T) {
 	} {
 		if got := run(spoil, 0); len(got) != 0 {
 			t.Error(name, got)
+		}
+	}
+}
+
+// Tras «uno a cada lado» se va uno: se dice el que queda, sin «libre». «Libre
+// por la izquierda» es para cuando solo había uno; «libre», para los dos.
+func TestClearOnlyWhenNobodyIsLeft(t *testing.T) {
+	for name, c := range map[string]struct {
+		run  func(k *lane, park func(left, right bool, d time.Duration))
+		want []Intent
+	}{
+		"queda el derecho y luego se va": {func(_ *lane, p func(bool, bool, time.Duration)) {
+			p(true, true, 3*time.Second)
+			p(false, true, 3*time.Second)
+			p(false, false, 3*time.Second)
+		}, []Intent{ThreeWide, CarRight, ClearRight}},
+		"se van los dos": {func(_ *lane, p func(bool, bool, time.Duration)) {
+			p(true, true, 3*time.Second)
+			p(false, false, 3*time.Second)
+		}, []Intent{ThreeWide, ClearAll}},
+		"solo había uno": {func(_ *lane, p func(bool, bool, time.Duration)) {
+			p(true, false, 3*time.Second)
+			p(false, false, 3*time.Second)
+		}, []Intent{CarLeft, ClearLeft}},
+		// La amarilla pasa delante y el «libre», ya viejo, se calla.
+		"libre viejo": {func(k *lane, p func(bool, bool, time.Duration)) {
+			k.r.voice = sized{k.voice, 3 * time.Second}
+			p(true, false, 500*ms)
+			p(false, false, 10*time.Second)
+		}, []Intent{CarLeft}},
+	} {
+		k := newLane(t)
+		// Los que no están al lado se quedan detrás: se les sigue viendo.
+		park := func(left, right bool, d time.Duration) {
+			for end := k.at + d; k.at < end; k.at += 50 * ms {
+				k.s.Sequence++
+				k.s.State.Cars = k.s.State.Cars[:1]
+				for i, on := range []bool{left, right} {
+					x := 0.0
+					if !on {
+						x = -30
+					}
+					k.s.State.Cars = append(k.s.State.Cars, domain.Car{ID: domain.CarID(i + 2), InPits: domain.Reliable(false),
+						Pose: domain.Reliable(domain.Pose{XM: x, YM: []float64{3, -3}[i]}), VelocityMps: domain.Reliable([2]float64{40, 0})})
+				}
+				ingest(t, k.r, k.s, Applied{}, k.at, &k.out)
+			}
+		}
+		c.run(k, park)
+		if got := noStill(k.voice.intents); !slices.Equal(got, c.want) {
+			t.Error(name, got, "quería", c.want)
 		}
 	}
 }

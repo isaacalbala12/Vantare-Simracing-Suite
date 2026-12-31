@@ -203,6 +203,13 @@ export const help = {
   availableHelp: (mb: number) =>
     `Son ${mb} MB. Se baja sola cuando cierres el juego.`,
   download: "Bajarla ahora",
+  starting: "Empezando la descarga…",
+  unknownSize: "Tamaño sin saber",
+  unknownLeft: "Aún no se sabe cuánto queda.",
+  left: (seconds: number) =>
+    seconds < 60
+      ? "Queda menos de un minuto."
+      : `Quedan unos ${Math.ceil(seconds / 60)} min.`,
   downloading: (v: string) => `Bajando la ${v}`,
   progress: (done: number, total: number) => `${done} de ${total} MB`,
   progressLabel: "Descarga",

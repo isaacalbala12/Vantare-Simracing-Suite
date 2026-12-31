@@ -2,6 +2,7 @@
 import { CSPProvider } from "@base-ui/react/csp-provider";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -19,6 +20,7 @@ import { UiProvider } from "../src/renderer/app/UiState";
 import { Client } from "../src/renderer/bridge/client";
 import { engineer as text } from "../src/renderer/i18n/engineer.es";
 import Engineer from "../src/renderer/ui/engineer/Engineer";
+import { drafts, GrabDrafts } from "./drafts-grab";
 
 afterEach(() => {
   cleanup();
@@ -32,21 +34,25 @@ function mount(scene: string) {
   const cache = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  render(
+  const tree = (screen: boolean) => (
     <QueryClientProvider client={cache}>
       <HostProvider>
         <UiProvider>
           <CSPProvider disableStyleElements>
             <SectionChromeProvider>
+              <GrabDrafts />
               <SectionTabsSlot />
-              <Engineer />
+              {screen && <Engineer />}
             </SectionChromeProvider>
           </CSPProvider>
         </UiProvider>
       </HostProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const ui = render(tree(true));
   return {
+    cache,
+    leave: () => ui.rerender(tree(false)),
     saves: () =>
       sent.mock.calls.flatMap(([request]) =>
         request.method === "engineer.save" ? [request.settings] : [],
@@ -235,13 +241,13 @@ it("saves the radio noise from its own row, under the volume", async () => {
 const send = Client.prototype.request;
 
 // Retiene cada guardado hasta que la prueba lo suelta.
-function heldSaves(failing = false) {
+function heldSaves(failing = false, method = "engineer.save") {
   const release: (() => void)[] = [];
   vi.spyOn(Client.prototype, "request").mockImplementation(async function (
     this: Client,
     ...args: Parameters<typeof send>
   ) {
-    if (args[0].method === "engineer.save") {
+    if (args[0].method === method) {
       await new Promise<void>((done) => release.push(done));
       if (failing) throw new Error("disk full");
     }
@@ -291,4 +297,57 @@ it("says so and goes back to what is really saved when saving fails", async () =
     for (const [i, control] of [first, second].entries())
       expect(control?.getAttribute("aria-checked")).toBe(was[i]);
   });
+});
+
+it("keeps the volume and the radio noise changed while the other is being saved", async () => {
+  const { saves } = mount("encendido");
+  const next = heldSaves();
+  await ready(text.on);
+  const slider = (name: string) => screen.getByRole("slider", { name });
+  fireEvent.keyDown(slider(text.volume), { key: "ArrowRight" });
+  await waitFor(() => expect(saves()).toHaveLength(1));
+  fireEvent.keyDown(slider(text.radioNoise), { key: "ArrowRight" });
+  await waitFor(() =>
+    expect(slider(text.radioNoise).getAttribute("aria-valuenow")).toBe("31"),
+  );
+  await next();
+  await next();
+  await waitFor(() =>
+    expect(saves().at(-1)).toMatchObject({ volume: 71, radioNoise: 31 }),
+  );
+  expect(slider(text.volume).getAttribute("aria-valuenow")).toBe("71");
+  expect(slider(text.radioNoise).getAttribute("aria-valuenow")).toBe("31");
+});
+
+it.each(["saved", "failed"])(
+  "after an account change, a half-done save (%s) writes nothing for the next person",
+  async (outcome) => {
+    const { cache, leave, saves } = mount("encendido");
+    const next = heldSaves(outcome === "failed");
+    await ready(text.on);
+    const [first, second] = screen.getAllByRole("switch");
+    fireEvent.click(first as HTMLElement);
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    fireEvent.click(second as HTMLElement);
+    // Fuera de la pantalla: nada vuelve a pedir la vista por su cuenta.
+    leave();
+    act(() => drafts.clear());
+    await next();
+    await act(() => new Promise((done) => setTimeout(done, 100)));
+    // Lo que quedaba por mandar no sale, y la vista anterior no vuelve.
+    expect(saves()).toHaveLength(1);
+    expect(cache.getQueryData(["engineer"])).toBeUndefined();
+  },
+);
+
+it("after an account change, a half-done restart does not put the old view back", async () => {
+  const { cache, leave } = mount("parado");
+  const next = heldSaves(false, "engineer.restart");
+  await ready(text.notRunning);
+  fireEvent.click(button(text.restart));
+  leave();
+  act(() => drafts.clear());
+  await next();
+  await act(() => new Promise((done) => setTimeout(done, 100)));
+  expect(cache.getQueryData(["engineer"])).toBeUndefined();
 });

@@ -11,6 +11,7 @@ import type {
   EngineerPrefs,
   EngineerView,
 } from "../../../contract/generated/contract";
+import { useDrafts } from "../../app/drafts";
 import { useHost } from "../../app/Host";
 import { HostFailure } from "../../bridge/client";
 import { engineer as text } from "../../i18n/engineer.es";
@@ -22,6 +23,8 @@ type Change = {
   rejected?: (why: EngineerKeyRejection) => void;
 };
 type Saver = {
+  /** De quién es: la época de `useDrafts()` al empezar. */
+  epoch: number;
   /** Lo último que el núcleo dio por guardado. */
   saved: EngineerView;
   flying?: Partial<EngineerPrefs>;
@@ -45,8 +48,14 @@ function shown({ saved, flying, next }: Saver): EngineerView {
 export function useEngineer() {
   const { client } = useHost();
   const cache = useQueryClient();
+  const drafts = useDrafts();
   const [notice, setNotice] = useState<string>();
-  const [saving, setSaving] = useState(() => savers.has(cache));
+  const [saving, setSaving] = useState(() => !!saverOf());
+  // El de la persona anterior ya no cuenta: ni se le añade ni se le pinta.
+  function saverOf() {
+    const saver = savers.get(cache);
+    return saver?.epoch === drafts.epoch() ? saver : undefined;
+  }
   const query = useQuery({
     queryKey: key,
     enabled: !!client,
@@ -63,7 +72,7 @@ export function useEngineer() {
     const off = client?.listen((message) => {
       if (message.kind !== "event" || message.event.topic !== "engineer")
         return;
-      const saver = savers.get(cache);
+      const saver = saverOf();
       if (!saver) return void cache.setQueryData(key, message.event.value);
       // Mientras se guarda, lo que el usuario ha cambiado sigue a la vista.
       saver.saved = message.event.value;
@@ -74,13 +83,15 @@ export function useEngineer() {
       off?.();
       unsubscribe?.();
     };
-  }, [client, cache]);
+  }, [client, cache, drafts]);
 
   // Se manda un guardado cada vez. Lo que se cambie mientras tanto se junta y
   // sale a continuación, encima de lo que de verdad quedó guardado.
   async function drain(saver: Saver) {
+    // Si cambia la persona, lo que quede no se manda ni se pinta.
+    const theirs = () => drafts.epoch() !== saver.epoch;
     await cache.cancelQueries({ queryKey: key, exact: true });
-    while (saver.next) {
+    while (saver.next && !theirs()) {
       const { patch, rejected } = saver.next;
       saver.next = undefined;
       saver.flying = patch;
@@ -90,11 +101,13 @@ export function useEngineer() {
           settings: { ...saver.saved.settings, ...patch },
           baseRevision: saver.saved.revision,
         });
+        if (theirs()) break;
         if (reply?.method !== "engineer.save")
           throw new Error("Engineer not saved");
         saver.saved = reply.value;
         if (reply.rejected) rejected?.(reply.rejected);
       } catch (error) {
+        if (theirs()) break;
         if (
           error instanceof HostFailure &&
           error.detail.kind === "engineerConflict"
@@ -107,6 +120,8 @@ export function useEngineer() {
       saver.flying = undefined;
       cache.setQueryData(key, shown(saver));
     }
+    // Otra persona puede haber empezado ya el suyo.
+    if (savers.get(cache) !== saver) return;
     savers.delete(cache);
     setSaving(false);
   }
@@ -118,8 +133,13 @@ export function useEngineer() {
         throw new Error("Engineer not restarted");
       return reply.value;
     },
-    onMutate: () => setNotice(undefined),
-    onSuccess: (value) => cache.setQueryData(key, value),
+    onMutate: () => {
+      setNotice(undefined);
+      return drafts.epoch();
+    },
+    onSuccess: (value, _, epoch) => {
+      if (epoch === drafts.epoch()) cache.setQueryData(key, value);
+    },
     onError: () => setNotice(text.notRestarted),
   });
 
@@ -138,8 +158,8 @@ export function useEngineer() {
     ) {
       const current = cache.getQueryData<EngineerView>(key);
       if (!current) return;
-      const busy = savers.get(cache);
-      const saver: Saver = busy ?? { saved: current };
+      const busy = saverOf();
+      const saver: Saver = busy ?? { epoch: drafts.epoch(), saved: current };
       saver.next = {
         patch: { ...saver.next?.patch, ...patch },
         rejected: rejected ?? saver.next?.rejected,

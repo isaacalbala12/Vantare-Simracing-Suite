@@ -50,6 +50,9 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const running = useRef(0);
   const sequence = useRef(0);
   const intents = useRef(new Set<string>());
+  // La comprobación que se hace sola al entrar, y lo pulsado mientras dura.
+  const refreshing = useRef<Promise<void>>(undefined);
+  const queued = useRef(new Set<string>());
   const act = useCallback(
     async (request: AccountRequest, onSent?: () => void) => {
       const method = request.method;
@@ -86,6 +89,22 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         discardAccountSecrets(request);
         return;
       }
+      if (
+        !priority &&
+        !secretKind &&
+        refreshing.current &&
+        running.current === 1
+      ) {
+        // No se rechaza: espera a que acabe la comprobación y sale.
+        if (queued.current.has(key)) return;
+        queued.current.add(key);
+        const person = session.getSnapshot().generation;
+        await refreshing.current;
+        queued.current.delete(key);
+        if (session.getSnapshot().generation === person)
+          await act(request, onSent);
+        return;
+      }
       if (running.current && !priority) {
         discardAccountSecrets(request);
         setError(text.busy);
@@ -102,6 +121,11 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         "account.deviceReset",
       ].includes(method);
       if (transition) session.invalidate();
+      let refreshed: (() => void) | undefined;
+      if (method === "account.refresh")
+        refreshing.current = new Promise((done) => {
+          refreshed = done;
+        });
       const current = ++sequence.current;
       intents.current.add(key);
       running.current++;
@@ -165,6 +189,10 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       } finally {
         intents.current.delete(key);
         running.current--;
+        if (refreshed) {
+          refreshing.current = undefined;
+          refreshed();
+        }
         if (active.current) {
           setPending(running.current > 0);
           if (running.current === 0 || sequence.current === current)

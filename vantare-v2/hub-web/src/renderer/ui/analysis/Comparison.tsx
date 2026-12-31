@@ -24,6 +24,7 @@ import {
 } from "../../app/analysis-comparison";
 import { recordingZone } from "../../app/analysis-dates";
 import { lapTime, orderedSessions } from "../../app/analysis-laps";
+import { useKept } from "../../app/kept";
 import {
   analysisText as at,
   decimal,
@@ -132,7 +133,7 @@ function Traces({
   controller?: AnalysisController;
   data: Compared;
 }) {
-  const [time, setTime] = useState(false);
+  const [time, setTime] = useKept("analysis.time", false);
   const help = useId();
   const [fraction, setFraction] = useState<number | null>(null);
   const [dismissed, setDismissed] = useState(false);

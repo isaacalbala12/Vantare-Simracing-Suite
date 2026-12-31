@@ -131,6 +131,10 @@ it("shows the log and retries Busy without losing the selection", async () => {
   await waitFor(() =>
     expect(document.querySelector(".h-pruebas-log")).toBeTruthy(),
   );
+  // Leído como texto; el código queda plegado.
+  expect(
+    document.querySelector("details:not([open]) > .h-pruebas-log"),
+  ).toBeTruthy();
   const attached = {
     method: "triage.prepare",
     selection: { items: ["system", "session", "app_log"] },

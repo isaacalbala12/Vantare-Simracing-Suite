@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { CalendarView } from "../../../contract/generated/calendar";
 import type { HostError } from "../../../contract/generated/contract";
 import { coreKey, offline, useHost } from "../../app/Host";
+import { useKept } from "../../app/kept";
 import { HostFailure } from "../../bridge/client";
 import { useVisibleNow } from "../../ui/useVisibleNow";
 /** `period`: cada cuánto se mueve su reloj. */
@@ -16,11 +17,20 @@ export function useCalendar(period = 1000) {
   const allowed =
     core.access.verified && !core.access.blocked && core.access.calendar;
   const connected = core.services === "connected";
-  const [view, setView] = useState<CalendarView>();
+  const [view, setView] = useKept<CalendarView | undefined>(
+    "calendar.view",
+    undefined,
+  );
   const [busy, setBusy] = useState(false);
-  const [loaded, setLoaded] = useState(false);
   const [failure, setFailure] = useState<HostError["kind"]>();
   const now = useVisibleNow(period, allowed);
+  // Lo que pasa con «Buscar horario nuevo», que se pide a mano.
+  const [check, setCheck] = useState<"working" | "done" | "failed">();
+  useEffect(() => {
+    if (check !== "done" && check !== "failed") return;
+    const timer = setTimeout(() => setCheck(undefined), 4000);
+    return () => clearTimeout(timer);
+  }, [check]);
   const generation = useRef(0),
     pending = useRef(false),
     access = useRef(allowed),
@@ -41,7 +51,7 @@ export function useCalendar(period = 1000) {
           update !== updates.current ||
           !access.current
         )
-          return;
+          return true;
         if (
           reply.method !== method ||
           (reply.method !== "calendar.load" &&
@@ -49,7 +59,7 @@ export function useCalendar(period = 1000) {
         )
           throw new HostFailure({ kind: "rejected" });
         setView(reply.value);
-        setLoaded(true);
+        return true;
       } catch (error) {
         if (
           sequence === generation.current &&
@@ -61,6 +71,7 @@ export function useCalendar(period = 1000) {
               ? error.detail.kind
               : "coreUnavailable",
           );
+        return false;
       } finally {
         if (sequence === generation.current) {
           pending.current = false;
@@ -68,21 +79,22 @@ export function useCalendar(period = 1000) {
         }
       }
     },
-    [client],
+    [client, setView],
   );
   useEffect(() => {
     generation.current++;
     pending.current = false;
     updates.current++;
-    setView(undefined);
-    setLoaded(false);
+    // Sin permiso se olvida; con él, lo anterior se queda hasta que llega.
+    if (!allowed) setView(undefined);
     setFailure(undefined);
     setBusy(false);
+    setCheck(undefined);
     if (allowed) void read("calendar.load");
     return () => {
       generation.current++;
     };
-  }, [allowed, read]);
+  }, [allowed, read, setView]);
   useEffect(() => {
     if (!client || !allowed) return;
     const unlisten = client.listen((message) => {
@@ -94,22 +106,27 @@ export function useCalendar(period = 1000) {
         return;
       updates.current++;
       setView(message.event.value);
-      setLoaded(true);
       setFailure(message.event.error ?? undefined);
     });
     return () => {
       unlisten();
     };
-  }, [client, allowed]);
+  }, [client, allowed, setView]);
   return {
     view,
     allowed,
     connected,
     busy,
-    loaded,
+    loaded: view !== undefined,
     failure,
     now,
-    refresh: () => read("calendar.refresh"),
+    check,
+    refresh: async () => {
+      if (pending.current) return;
+      setCheck("working");
+      const ok = await read("calendar.refresh");
+      setCheck(ok === undefined ? undefined : ok ? "done" : "failed");
+    },
     reload: () => read("calendar.load"),
   };
 }

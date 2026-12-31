@@ -24,6 +24,7 @@ import {
 } from "../src/renderer/app/SectionChrome";
 import { UiProvider, useUi } from "../src/renderer/app/UiState";
 import type { Client, RequestObservation } from "../src/renderer/bridge/client";
+import { undoText } from "../src/renderer/i18n/undo.es";
 import {
   type Center,
   dateGroup,
@@ -37,7 +38,9 @@ import {
   createNotifications,
   useNotifications,
 } from "../src/renderer/screens/notifications/NotificationsState";
+import { ToastViewport } from "../src/renderer/ui/Layers";
 import { NotificationsLayout } from "../src/renderer/ui/NotificationsLayout";
+import { drafts, GrabDrafts } from "./drafts-grab";
 import { NotificationsProvider } from "./notifications-provider";
 
 afterEach(() => {
@@ -645,4 +648,64 @@ it("records each analysis deletion batch once and keeps a repeated batch read", 
   expect(result.current.records.map((record) => record.dedupeKey)).toEqual([
     "analysis.prune.200",
   ]);
+});
+
+function Seed() {
+  const add = useNotifications().add;
+  useEffect(() => {
+    add({
+      source: "system",
+      severity: "info",
+      dedupeKey: "undo.test",
+      title: "Aviso de prueba",
+      text: "Texto",
+    });
+  }, [add]);
+  return null;
+}
+
+it("clears the notices at once and Undo brings them back", async () => {
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <NotificationsProvider>
+        <UiProvider>
+          <SectionChromeProvider>
+            <Seed />
+            <Notifications />
+            <ToastViewport closeLabel="Cerrar" />
+          </SectionChromeProvider>
+        </UiProvider>
+      </NotificationsProvider>
+    </QueryClientProvider>,
+  );
+  await screen.findByText("Aviso de prueba");
+  await user.click(screen.getByRole("button", { name: "Borrar avisos" }));
+  expect(screen.queryByText("Aviso de prueba")).toBeNull();
+  await user.click(await screen.findByText(undoText.undo));
+  expect(screen.getByText("Aviso de prueba")).toBeTruthy();
+});
+
+it("does not give the cleared notices to another account", async () => {
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <NotificationsProvider>
+        <UiProvider>
+          <SectionChromeProvider>
+            <GrabDrafts />
+            <Seed />
+            <Notifications />
+            <ToastViewport closeLabel="Cerrar" />
+          </SectionChromeProvider>
+        </UiProvider>
+      </NotificationsProvider>
+    </QueryClientProvider>,
+  );
+  await screen.findByText("Aviso de prueba");
+  await user.click(screen.getByRole("button", { name: "Borrar avisos" }));
+  await screen.findByText(undoText.undo);
+  act(() => drafts.clear());
+  await waitFor(() => expect(screen.queryByText(undoText.undo)).toBeNull());
+  expect(screen.queryByText("Aviso de prueba")).toBeNull();
 });

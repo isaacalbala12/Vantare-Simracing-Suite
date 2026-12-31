@@ -14,24 +14,28 @@ import (
 // Prefs es lo que se cambia desde la pantalla. Lo que el documento guarda y
 // ella no enseña (estrategia, rearranques) se conserva al escribir.
 type Prefs struct {
-	Enabled  bool   `json:"enabled"`
-	Locale   string `json:"locale"`
-	Volume   uint8  `json:"volume"`
-	MuteKey  string `json:"muteKey"`
-	Spotter  bool   `json:"spotter"`
-	Flags    bool   `json:"flags"`
-	Fuel     bool   `json:"fuel"`
-	Pitstops bool   `json:"pitstops"`
-	Laps     bool   `json:"laps"`
+	Enabled bool   `json:"enabled"`
+	Locale  string `json:"locale"`
+	Volume  uint8  `json:"volume"`
+	// RadioNoise va de 0 a 100.
+	RadioNoise uint8  `json:"radioNoise"`
+	MuteKey    string `json:"muteKey"`
+	Spotter    bool   `json:"spotter"`
+	Flags      bool   `json:"flags"`
+	Fuel       bool   `json:"fuel"`
+	Pitstops   bool   `json:"pitstops"`
+	Laps       bool   `json:"laps"`
 }
 
 func prefsOf(s ipc.EngineerSettings2) Prefs {
-	return Prefs{Enabled: s.Enabled, Locale: s.Locale, Volume: s.Volume, MuteKey: s.MuteKey, Spotter: s.Spotter,
+	return Prefs{Enabled: s.Enabled, Locale: s.Locale, Volume: s.Volume, RadioNoise: s.RadioNoise,
+		MuteKey: s.MuteKey, Spotter: s.Spotter,
 		Flags: s.Families.Flags, Fuel: s.Families.Fuel, Pitstops: s.Families.Pitstops, Laps: s.Families.Laps}
 }
 
 func (p Prefs) apply(s ipc.EngineerSettings2) ipc.EngineerSettings2 {
 	s.Enabled, s.Locale, s.Volume, s.MuteKey, s.Spotter = p.Enabled, p.Locale, p.Volume, p.MuteKey, p.Spotter
+	s.RadioNoise = p.RadioNoise
 	s.Families = ipc.EngineerFamilies{Fuel: p.Fuel, Flags: p.Flags, Pitstops: p.Pitstops, Laps: p.Laps}
 	return s
 }

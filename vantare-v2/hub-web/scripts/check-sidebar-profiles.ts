@@ -4,7 +4,7 @@ import type { Page } from "playwright-core";
 /**
  * #2632. Los perfiles del Lanzador salen en un panel flotante junto al menú de
  * sección. En Chromium (jsdom no mide):
- * - la tira de iconos se ve entera: las seis secciones y Ajustes, sin cortes;
+ * - la tira de iconos se ve entera: las siete secciones y Ajustes, sin cortes;
  * - el panel cabe en la ventana, lista todos los perfiles y el primero se ve
  *   entero; si no caben todos, se llega al último desplazando la lista;
  * - la cuenta queda al pie del menú, dentro de la ventana;
@@ -39,7 +39,7 @@ export async function checkSidebarProfiles(page: Page, base: string) {
             };
           }),
         );
-      assert.equal(rail.length, 7, `${at}: seis secciones y Ajustes`);
+      assert.equal(rail.length, 8, `${at}: siete secciones y Ajustes`);
       for (const item of rail) {
         assert.equal(item.height, 44, `${at}: «${item.id}» mide 44 px`);
         assert.ok(

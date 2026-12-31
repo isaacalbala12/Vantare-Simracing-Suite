@@ -21,6 +21,7 @@ function prefs(value: unknown): boolean {
       "enabled",
       "locale",
       "volume",
+      "radioNoise",
       "muteKey",
       "spotter",
       "flags",
@@ -34,6 +35,8 @@ function prefs(value: unknown): boolean {
     oneOf(value.locale, engineerLocales) &&
     integer(value.volume) &&
     value.volume <= 100 &&
+    integer(value.radioNoise) &&
+    value.radioNoise <= 100 &&
     text(value.muteKey)
   );
 }

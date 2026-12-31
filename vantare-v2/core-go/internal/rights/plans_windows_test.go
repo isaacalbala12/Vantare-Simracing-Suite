@@ -93,7 +93,8 @@ func TestARefundLeavesOnlyWhatIsFree(t *testing.T) {
 	}
 }
 
-// El Hub pide el interruptor justo para lo que el núcleo tiene en pruebas.
+// El Hub pide el interruptor para lo que el núcleo tiene en pruebas, salvo el
+// Ingeniero: va solo con su permiso, no con «Análisis y Estrategia» (#3049).
 func TestTheHubKnowsTheSameModulesInTesting(t *testing.T) {
 	source, err := os.ReadFile("../../../hub-web/src/renderer/app/navigation.ts")
 	must(t, err)
@@ -106,7 +107,8 @@ func TestTheHubKnowsTheSameModulesInTesting(t *testing.T) {
 		hub = append(hub, "vantare.module."+string(name[1]))
 	}
 	slices.Sort(hub)
-	if core := slices.Sorted(slices.Values(inTesting)); !slices.Equal(hub, core) {
+	core := slices.DeleteFunc(slices.Sorted(slices.Values(inTesting)), func(key string) bool { return key == moduleEngineer })
+	if !slices.Equal(hub, core) {
 		t.Fatalf("Hub %v, núcleo %v", hub, core)
 	}
 }

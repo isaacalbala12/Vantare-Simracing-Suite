@@ -126,6 +126,30 @@
   border-collapse: collapse;
   font-size: var(--h-control);
 }
+/* Larga, solo se dibujan las filas visibles: circuito y coche se reparten lo
+   que dejan las demás. */
+.h-an-long {
+  table-layout: fixed;
+}
+.h-an-long th:nth-child(1) {
+  width: 130px;
+}
+.h-an-long th:nth-child(4),
+.h-an-long th:nth-child(5) {
+  width: 80px;
+}
+.h-an-long th:nth-child(6) {
+  width: 108px;
+}
+.h-an-long th:nth-child(7) {
+  width: 90px;
+}
+.h-an-long th:nth-child(9) {
+  width: 124px;
+}
+.h-an-long th:nth-child(8) {
+  width: 140px;
+}
 .h-an-table th {
   position: sticky;
   top: 0;

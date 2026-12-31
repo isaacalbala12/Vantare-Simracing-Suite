@@ -40,6 +40,8 @@ import { WindowControls } from "../src/renderer/app/WindowControls";
 import { Client, HostFailure } from "../src/renderer/bridge/client";
 import { cuentaText } from "../src/renderer/i18n/account.es";
 import {
+  ajustes,
+  comun,
   help,
   privacy as privacyPage,
   track as trackText,
@@ -235,6 +237,41 @@ async function miniLaunch() {
     return button;
   });
 }
+
+function SettingsAt({ page }: { page: string }) {
+  const open = useUi((state) => state.openSettings);
+  useEffect(() => open(page), [open, page]);
+  return (
+    <SectionChromeProvider>
+      <Settings />
+    </SectionChromeProvider>
+  );
+}
+
+describe("un ajuste que falla se ve en cualquier página de Ajustes", () => {
+  it.each([
+    "general",
+    "appearance",
+    "performance",
+    "shortcuts",
+    "privacy",
+    "help",
+  ] as const)("%s lo dice una sola vez", async (page) => {
+    const hook = mount("ajustes-error", <SettingsAt page={page} />);
+    await loaded(hook);
+    await screen.findByRole("heading", { name: ajustes[page] });
+    // Lo que hace Ctrl +.
+    act(() => hook.result.current.update({ field: "zoom", value: 110 }));
+    await waitFor(() => expect(hook.result.current.error).toBeDefined());
+    await waitFor(() =>
+      expect(screen.getAllByText(comun.unsaved)).toHaveLength(1),
+    );
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: comun.discard }));
+    await waitFor(() => expect(screen.queryByText(comun.unsaved)).toBeNull());
+  });
+});
 
 describe("Menú de la cuenta", () => {
   it("conserva los apartados de Ajustes y lleva al elegido", async () => {
@@ -666,15 +703,6 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
       );
       expect(hook.result.current.view?.general.minimized).toBe(false);
       expect(await hook.guard("window")).toBe(false);
-      expect(
-        (
-          await screen.findAllByText(
-            scene === "ajustes-error"
-              ? t("settings.failed")
-              : t("settings.protected"),
-          )
-        ).length,
-      ).toBeGreaterThan(0);
     },
   );
   it("does not send another update while a request is busy", async () => {
@@ -693,42 +721,57 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
     );
     expect(hook.result.current.view?.appearance.palette).toBe("vantare");
   });
-  it("keeps an error and recovery actions visible outside Settings", async () => {
-    // Inicio mide su tamaño y jsdom no trae ResizeObserver.
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    );
-    const hook = mount(
-      "ajustes-error",
-      <>
-        <Outside />
-        <Hub />
-      </>,
-    );
-    await loaded(hook);
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Fuera de Ajustes" }));
-    fireEvent.keyDown(window, { key: "=", ctrlKey: true });
-    await waitFor(() =>
-      expect(hook.result.current.error?.detail.kind).toBe("io"),
-    );
-    expect(
-      screen.getByRole("button", { name: t("settings.retry") }),
-    ).toBeDefined();
-    expect(
-      screen.getByRole("button", { name: t("settings.discard") }),
-    ).toBeDefined();
-    expect(screen.getAllByText(t("settings.failed")).length).toBeGreaterThan(1);
-    await user.click(
-      screen.getByRole("button", { name: t("settings.discard") }),
-    );
-    await waitFor(() => expect(hook.result.current.error).toBeUndefined());
-  });
+  it.each([
+    ["ajustes-error", "settings.failed"],
+    ["ajustes-conflicto", "settings.conflict"],
+  ] as const)(
+    "keeps %s and its actions once, outside Settings",
+    async (scene, title) => {
+      // Inicio mide su tamaño y jsdom no trae ResizeObserver.
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+        },
+      );
+      const hook = mount(
+        scene,
+        <>
+          <Outside />
+          <Hub />
+        </>,
+      );
+      await loaded(hook);
+      const user = userEvent.setup();
+      await user.click(
+        screen.getByRole("button", { name: "Fuera de Ajustes" }),
+      );
+      fireEvent.keyDown(window, { key: "=", ctrlKey: true });
+      await waitFor(() => expect(hook.result.current.error).toBeDefined());
+      expect(
+        screen.getByRole("button", { name: t("settings.retry") }),
+      ).toBeDefined();
+      expect(
+        screen.getByRole("button", { name: t("settings.discard") }),
+      ).toBeDefined();
+      // Una sola vez: en la barra, sin repetirlo en un mensaje ni explicarlo.
+      expect(screen.getAllByText(t(title))).toHaveLength(1);
+      // La explicación no se ve; llega por teclado y lector desde sus botones.
+      const retry = screen.getByRole("button", { name: t("settings.retry") });
+      const help = document.getElementById(
+        retry.getAttribute("aria-describedby") ?? "",
+      );
+      expect(help?.textContent).toBe(t(`${title}Help`));
+      expect(help?.closest(".v-callout")).toBeNull();
+      expect(help?.closest("[hidden]")).not.toBeNull();
+      await user.click(
+        screen.getByRole("button", { name: t("settings.discard") }),
+      );
+      await waitFor(() => expect(hook.result.current.error).toBeUndefined());
+    },
+  );
   it("does not relaunch a favorite on repeated keydown or while pending", async () => {
     const pending = hold("launcher.launchChecked");
     const hook = mount("launcher-ready", <Hub />);

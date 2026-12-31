@@ -66,6 +66,7 @@ function mount(
   clock = () => analysisQaNow,
   timeZone = "UTC",
   listen?: Client["listen"],
+  shared?: QueryClient,
 ) {
   vi.spyOn(host, "useHost").mockReturnValue({
     client: { request, listen } as unknown as Client,
@@ -73,9 +74,11 @@ function mount(
   vi.spyOn(settings, "useSettings").mockReturnValue({
     view: { general: { grabacion: enabled } },
   } as unknown as ReturnType<typeof settings.useSettings>);
-  const cache = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const cache =
+    shared ??
+    new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
   cache.setQueryData(host.coreKey, {
     ...host.offline,
     access: { ...access, analysis },
@@ -143,7 +146,10 @@ it("filters locally and clears search by keyboard", async () => {
   ).toBeTruthy();
   await userEvent.clear(screen.getByRole("searchbox"));
   expect(screen.getAllByText("Coche sin identificar")).toHaveLength(10);
-  expect(request.mock.calls.length).toBe(before);
+  // Buscando se leen las que faltan (#3049); no se relee el catálogo.
+  expect(request.mock.calls.slice(before).map(([r]) => r.method)).not.toContain(
+    "analysis.catalog",
+  );
 });
 it("lists the date in words, concise, and the unidentified fallback text", async () => {
   mount();
@@ -651,4 +657,77 @@ it("turns recording off from the list", async () => {
     screen.getByRole("switch", { name: "Grabar mis vueltas" }),
   );
   expect(update).toHaveBeenCalledWith({ field: "grabacion", value: false });
+});
+
+function sharedCache() {
+  const cache = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  cache.setQueryData(host.coreKey, { ...host.offline, access });
+  return cache;
+}
+it("al volver enseña las grabaciones al momento y no pisa lo leído (#3049)", async () => {
+  const request = bridge();
+  const cache = sharedCache();
+  const first = mount(request, true, true, undefined, "UTC", undefined, cache);
+  await toList();
+  await screen.findAllByText("Coche sin identificar");
+  await userEvent.type(screen.getByRole("searchbox"), "coche");
+  first.unmount();
+  const silent = vi.fn(() => new Promise<never>(() => {}));
+  mount(silent, true, true, undefined, "UTC", undefined, cache);
+  expect(screen.getAllByText("Coche sin identificar")).toHaveLength(10);
+  expect(screen.getByRole<HTMLInputElement>("searchbox").value).toBe("coche");
+  expect(screen.queryByText("Leyendo las grabaciones…")).toBeNull();
+});
+it("busca en las grabaciones que no se han pintado y dice que sigue leyendo (#3049)", async () => {
+  const real = bridge();
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const request = vi.fn(async (r: AnalysisRequest) => {
+    if (r.method === "analysis.inspect") await gate;
+    return real(r);
+  });
+  mount(request);
+  await toList();
+  await screen.findAllByText("Coche sin identificar");
+  // Nada se ha visto en pantalla: ninguna se ha leído todavía.
+  await userEvent.type(screen.getByRole("searchbox"), "≈no-existe");
+  expect(screen.getByText(/Sigue leyendo: faltan/)).toBeTruthy();
+  expect(
+    screen.queryByText("Ninguna grabación coincide con la búsqueda"),
+  ).toBeNull();
+  release();
+  await screen.findByText("Ninguna grabación coincide con la búsqueda");
+  expect(
+    request.mock.calls.filter(([r]) => r.method === "analysis.inspect").length,
+  ).toBeGreaterThan(1);
+});
+it("con más de 100 grabaciones solo dibuja las que se ven (#3049)", async () => {
+  const real = bridge();
+  mount(
+    vi.fn(async (r: AnalysisRequest) => {
+      const reply = await real(r);
+      if (reply.method !== "analysis.catalog") return reply;
+      const one = reply.recordings[0] as (typeof reply.recordings)[number];
+      return {
+        ...reply,
+        recordings: Array.from({ length: 300 }, (_, index) => ({
+          ...one,
+          id: `r${index}`,
+          recording: false,
+          startedAtMs: one.startedAtMs - index * 86_400_000,
+        })),
+      };
+    }),
+  );
+  await toList();
+  await screen.findByRole("heading", { name: /300/ });
+  const drawn = screen.getAllByRole("row").length;
+  expect(drawn).toBeGreaterThan(1);
+  expect(drawn).toBeLessThan(100);
+  // Anchos fijos: si no, las columnas bailan al desplazar (visto en Chromium).
+  expect(screen.getByRole("table").classList.contains("h-an-long")).toBe(true);
 });

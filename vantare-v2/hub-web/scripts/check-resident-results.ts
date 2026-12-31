@@ -100,6 +100,8 @@ export async function prepareResidentResults(page: Page, state: string) {
       name: resultsText.steps,
       exact: true,
     });
+    // La lista de solo lectura se cambia por la editable al llegar los pasos.
+    await list.locator(".v-launcher-grip").first().waitFor();
     assert.equal(await list.locator("li").count(), residentStepLimit);
     // La lista es vertical: quien se desliza es el cuerpo de la ficha.
     const body = page.locator(".v-launcher-card-body");

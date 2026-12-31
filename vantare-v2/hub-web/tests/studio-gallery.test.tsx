@@ -302,7 +302,7 @@ describe("Studio Foco interactions", () => {
       requests.mock.calls.find(([r]) => r.method === "studio.track")?.[0],
     ).toEqual({ method: "studio.track", show: false });
   });
-  it("requires confirmation again after a removal conflict", async () => {
+  it("does not retry a removal by itself after a conflict", async () => {
     const requests = vi.spyOn(Client.prototype, "request");
     mount("studio-error");
     await screen.findByRole("button", {
@@ -310,8 +310,6 @@ describe("Studio Foco interactions", () => {
     });
     fireEvent.click(screen.getByRole("tab", { name: t.track }));
     await openRemove(userEvent.setup());
-    const dialog = await screen.findByRole("dialog", { name: t.removeTitle });
-    fireEvent.click(within(dialog).getByRole("button", { name: t.remove }));
     await screen.findByText(t.reconfirm);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("button", { name: t.retry })).toBeNull();
@@ -395,23 +393,18 @@ describe("Studio Foco interactions", () => {
       ).toBe(true),
     );
   });
-  it("opens the same confirmation with Delete without removing until confirmed", async () => {
+  it("removes with Delete without asking", async () => {
     const requests = vi.spyOn(Client.prototype, "request");
     mount();
     const card = await screen.findByRole("button", {
       name: /^Standings (?:Visible|Oculto)/,
     });
     fireEvent.keyDown(card, { key: "Delete" });
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(t.removeNamed("Standings"))).toBeTruthy();
-    expect(
-      requests.mock.calls.some(([r]) => r.method === "studio.remove"),
-    ).toBe(false);
-    fireEvent.click(within(dialog).getByRole("button", { name: t.cancel }));
+    await screen.findByText(t.removedName("Standings"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(
-      screen.getByRole("button", { name: /^Standings (?:Visible|Oculto)/ }),
-    ).toBeTruthy();
+      requests.mock.calls.filter(([r]) => r.method === "studio.remove"),
+    ).toHaveLength(1);
   });
   it("adds a suggested kind once and keeps its name and owned count in the catalog", async () => {
     const requests = vi.spyOn(Client.prototype, "request");
@@ -532,11 +525,6 @@ describe("Studio Foco interactions", () => {
     });
     await user.click(screen.getByRole("tab", { name: t.track }));
     await openRemove(user);
-    await user.click(
-      within(await screen.findByRole("dialog")).getByRole("button", {
-        name: t.remove,
-      }),
-    );
     await screen.findByText(t.removedName("Standings"));
     expect(
       screen.queryByRole("button", { name: /^Standings (?:Visible|Oculto)/ }),
@@ -568,9 +556,6 @@ describe("Studio Foco interactions", () => {
         key: "Delete",
       },
     );
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(t.removeNamed("Delta"))).toBeTruthy();
-    await user.click(within(dialog).getByRole("button", { name: t.remove }));
     await screen.findByText(t.removedName("Delta"));
     expect(
       screen.queryByRole("button", { name: /^Delta (?:Visible|Oculto)/ }),
@@ -587,41 +572,6 @@ describe("Studio Foco interactions", () => {
       await screen.findByRole("button", { name: /^Delta (?:Visible|Oculto)/ }),
     ).toBeTruthy();
   });
-  it.each(["card", "menu"])(
-    "returns focus to the %s when deletion is cancelled",
-    async (origin) => {
-      const requests = vi.spyOn(Client.prototype, "request");
-      mount();
-      const user = userEvent.setup();
-      const card = await screen.findByRole("button", {
-        name: /^Standings (?:Visible|Oculto)/,
-      });
-      const source =
-        origin === "card"
-          ? card
-          : screen.getByRole("button", { name: catalogText.moreLabel });
-      if (origin === "card") {
-        await tabTo(user, card);
-        await user.keyboard("{Delete}");
-      } else {
-        await openTrack();
-        expect(screen.queryByRole("button", { name: t.remove })).toBeNull();
-        await openRemove(user);
-      }
-      const dialog = await screen.findByRole("dialog");
-      await user.click(within(dialog).getByRole("button", { name: t.cancel }));
-      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      await waitFor(() => expect(document.activeElement).toBe(source));
-      expect(
-        screen.getByRole("button", { name: /^Standings (?:Visible|Oculto)/ }),
-      ).toBe(card);
-      expect(
-        requests.mock.calls.some(
-          ([request]) => request.method === "studio.remove",
-        ),
-      ).toBe(false);
-    },
-  );
   it("focuses Add after removing the final widget", async () => {
     mount("studio-pocos");
     const user = userEvent.setup();
@@ -636,13 +586,7 @@ describe("Studio Foco interactions", () => {
         }),
       );
       await user.keyboard("{Delete}");
-      await user.click(
-        within(await screen.findByRole("dialog")).getByRole("button", {
-          name: t.remove,
-        }),
-      );
       await screen.findByText(t.removedName(name));
-      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     }
     await screen.findByRole("heading", { name: t.emptyTitle });
     await waitFor(() =>
@@ -686,11 +630,6 @@ describe("Studio Foco interactions", () => {
     await user.click(screen.getByRole("button", { name: t.filters.visible }));
     await user.click(screen.getByRole("tab", { name: t.track }));
     await openRemove(user);
-    await user.click(
-      within(await screen.findByRole("dialog")).getByRole("button", {
-        name: t.remove,
-      }),
-    );
     await screen.findByText(t.removedName("Standings 1"));
     expect(screen.queryByRole("group", { name: t.filterLabel })).toBeNull();
     await user.click(screen.getByRole("button", { name: t.undo }));

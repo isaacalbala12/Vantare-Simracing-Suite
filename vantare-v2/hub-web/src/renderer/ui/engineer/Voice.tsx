@@ -239,7 +239,6 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
                   label={title}
                   hideLabel
                   checked={settings[family]}
-                  pending={state.saving}
                   onCheckedChange={(checked) =>
                     state.change({ [family]: checked })
                   }
@@ -285,6 +284,7 @@ export function Alone({
 function Sound({ state, missing }: { state: State; missing: boolean }) {
   const { settings, keyState } = state.view;
   const [volume, setVolume] = useState<number>();
+  const [noise, setNoise] = useState<number>();
   const [problem, setProblem] = useState<string>();
   const [listening, setListening] = useState(false);
   const [chosen, setChosen] = useState(false);
@@ -343,6 +343,20 @@ function Sound({ state, missing }: { state: State; missing: boolean }) {
               onValueCommitted={(value) => {
                 setVolume(undefined);
                 state.change({ volume: value });
+              }}
+            />
+          </Fila>
+          <Fila title={text.radioNoise}>
+            <Slider
+              label={text.radioNoise}
+              hideLabel
+              min={0}
+              max={100}
+              value={noise ?? settings.radioNoise}
+              onChange={setNoise}
+              onValueCommitted={(value) => {
+                setNoise(undefined);
+                state.change({ radioNoise: value });
               }}
             />
           </Fila>

@@ -271,7 +271,7 @@ it("keeps the catalogue open on conflict and does not announce a successful add"
   expect(added).not.toHaveBeenCalled();
 });
 
-it("explains unavailable More actions without sending anything, then opens RemoveWidget", async () => {
+it("explains unavailable More actions without sending anything, then removes without asking", async () => {
   const requests = vi.spyOn(Client.prototype, "request");
   mount();
   const trigger = await screen.findByRole("button", { name: text.moreLabel });
@@ -290,12 +290,14 @@ it("explains unavailable More actions without sending anything, then opens Remov
   await userEvent.click(
     within(menu).getByRole("menuitem", { name: /Eliminar Standings/ }),
   );
-  await screen.findByRole("dialog", { name: t.removeTitle });
-  expect(
-    requests.mock.calls.some(([request]) => request.method === "studio.remove"),
-  ).toBe(false);
-  fireEvent.click(screen.getByRole("button", { name: t.cancel }));
-  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  await waitFor(() =>
+    expect(
+      requests.mock.calls.some(
+        ([request]) => request.method === "studio.remove",
+      ),
+    ).toBe(true),
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 it("returns focus to More after Escape", async () => {

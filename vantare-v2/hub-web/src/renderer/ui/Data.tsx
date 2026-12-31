@@ -125,14 +125,18 @@ export function Callout({
   children,
   actions,
   tone = "info",
+  full,
 }: {
   title: string;
   children?: ReactNode;
   actions?: ReactNode;
   tone?: "info" | "warn" | "err";
+  /** El aviso entero, para leerlo al pasar por encima si va recortado. */
+  full?: string;
 }) {
   return (
     <div
+      title={full}
       role={tone === "err" ? "alert" : "status"}
       className={`v-callout v-callout--${tone}`}
     >

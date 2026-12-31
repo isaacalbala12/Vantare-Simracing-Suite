@@ -10,6 +10,11 @@
   flex-direction: column;
   gap: 18px;
 }
+/* El estado común de Ajustes va encima de la hoja de la página. */
+.h-ajustes + .h-ajustes {
+  margin-top: 18px;
+}
+
 .h .h-note {
   color: var(--h-text-2);
   font-size: var(--h-small);

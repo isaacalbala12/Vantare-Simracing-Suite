@@ -5,6 +5,7 @@
     "enabled": true,
     "locale": "es",
     "volume": 70,
+    "radioNoise": 30,
     "muteKey": "f8",
     "spotter": true,
     "flags": true,

@@ -46,6 +46,8 @@ func TestVolumeScalesWhatPlaysFromMemory(t *testing.T) {
 	check(t, os.WriteFile(clip, loud(), 0o600))
 	voice, err := newVoice(root)
 	check(t, err)
+	// Lo que suena ya lleva la radio; el volumen se aplica sobre eso.
+	heard, _ := radioWav(loud(), 30)
 	for _, c := range []struct {
 		volume uint8
 		want   []int16
@@ -54,10 +56,17 @@ func TestVolumeScalesWhatPlaysFromMemory(t *testing.T) {
 		{50, []int16{16383, -16384, 50, 0, 0}},
 		{1, []int16{327, -327, 1, 0, 0}},
 	} {
-		started, err := voice.play(LocaleEs, FuelOne, c.volume, 0)
+		scaled := loud()
+		attenuate(scaled, c.volume)
+		if !slices.Equal(samples(scaled), c.want) {
+			t.Fatal(c.volume, samples(scaled))
+		}
+		started, err := voice.play(LocaleEs, FuelOne, c.volume, 30, 0)
 		check(t, err)
 		runtime.GC()
-		if !started || !slices.Equal(samples(sounding), c.want) || &sounding[0] != &played[len(played)-1][0] {
+		want := slices.Clone(heard)
+		attenuate(want, c.volume)
+		if !started || !slices.Equal(samples(sounding), samples(want)) || &sounding[0] != &played[len(played)-1][0] {
 			t.Fatal(c.volume, samples(sounding))
 		}
 	}
@@ -72,7 +81,7 @@ func TestVolumeScalesWhatPlaysFromMemory(t *testing.T) {
 	eight := loud()
 	eight[34] = 8
 	check(t, os.WriteFile(clip, eight, 0o600))
-	if started, err := voice.play(LocaleEs, FuelOne, 50, 0); started || err == nil || !strings.Contains(err.Error(), "8 bits") {
+	if started, err := voice.play(LocaleEs, FuelOne, 50, 30, 0); started || err == nil || !strings.Contains(err.Error(), "8 bits") {
 		t.Fatal(started, err)
 	}
 }

@@ -1,4 +1,6 @@
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { AnalysisGameRow } from "../../../contract/analysis-validation";
 import type { AnalysisRow } from "../../../contract/generated/analysis";
 import type { HostError } from "../../../contract/generated/contract";
 import type {
@@ -17,6 +19,7 @@ import {
   folderUnusable,
   saveFailure,
 } from "../../app/analysis-recording-status";
+import { useKept } from "../../app/kept";
 import { Icon, type IconName } from "../../assets/icons/Icon";
 import {
   date,
@@ -102,7 +105,12 @@ function RecordingRow({
   now,
   timeZone,
   open,
+  index,
+  measure,
 }: {
+  index: number;
+  /** Solo en listas largas: mide la fila para colocar las demás. */
+  measure?: (node: HTMLTableRowElement | null) => void;
   row: AnalysisRow;
   state: AnalysisSnapshot;
   controller?: AnalysisController;
@@ -111,6 +119,9 @@ function RecordingRow({
   open: (row: AnalysisRow) => void;
 }) {
   const ref = useRef<HTMLTableRowElement>(null);
+  useEffect(() => {
+    measure?.(ref.current);
+  }, [measure]);
   useEffect(() => {
     if (!ref.current || row.recording || !controller) return;
     const observer = new IntersectionObserver(([entry]) =>
@@ -157,15 +168,18 @@ function RecordingRow({
           ? t.incompatibleShort
           : undefined;
   const track = latest?.trackName;
+  const recorded = (row as AnalysisGameRow).game;
+  const game = recorded ? t.games[recorded] : t.unknownGame;
   const car = [latest?.vehicle, latest?.className].filter(Boolean).join(" · ");
   const name = [
     track || t.track,
     car || t.car,
     ...(more ? [t.moreSessions(more)] : []),
+    game,
     date(row.startedAtMs, timeZone),
   ].join(", ");
   return (
-    <tr ref={ref} onClick={() => open(row)}>
+    <tr ref={ref} data-index={index} onClick={() => open(row)}>
       <td>
         <time
           dateTime={new Date(row.startedAtMs).toISOString()}
@@ -179,6 +193,7 @@ function RecordingRow({
         {more > 0 && (
           <small title={t.moreSessionsHelp(more)}>{t.moreSessions(more)}</small>
         )}
+        <small>{game}</small>
       </td>
       <td className="h-an-car">{car ? car : <em>{t.car}</em>}</td>
       <td className="h-an-session-col">{sessionType(latest) ?? t.dash}</td>
@@ -210,6 +225,98 @@ function RecordingRow({
   );
 }
 
+/** Con más filas que estas, solo se dibujan las que se ven. */
+const allRows = 100;
+const rowHeight = 45;
+
+function RecordingTable({
+  rows,
+  ...shared
+}: {
+  rows: AnalysisRow[];
+  state: AnalysisSnapshot;
+  controller?: AnalysisController;
+  now: number;
+  timeZone: string;
+  open: (row: AnalysisRow) => void;
+}) {
+  const scroll = useRef<HTMLDivElement>(null);
+  const long = rows.length > allRows;
+  const virtual = useVirtualizer({
+    count: long ? rows.length : 0,
+    getScrollElement: () => scroll.current,
+    estimateSize: () => rowHeight,
+    getItemKey: (index) => rows[index]?.id ?? index,
+    initialRect: { width: 1024, height: 640 },
+    overscan: 8,
+  });
+  const items = long ? virtual.getVirtualItems() : [];
+  const before = items[0]?.start ?? 0;
+  const after = long ? virtual.getTotalSize() - (items.at(-1)?.end ?? 0) : 0;
+  const spacer = (height: number) =>
+    height > 0 && (
+      <tr>
+        <td colSpan={9} style={{ height, padding: 0, border: 0 }} />
+      </tr>
+    );
+  const line = (row: AnalysisRow, index: number) => (
+    <RecordingRow
+      key={row.id}
+      index={index}
+      measure={long ? virtual.measureElement : undefined}
+      row={row}
+      {...shared}
+    />
+  );
+  return (
+    <section className="h-panel h-an-tablepanel">
+      <div className="h-an-scroll" ref={scroll}>
+        <table
+          // Anchos fijos: las columnas no bailan según las filas dibujadas.
+          className={long ? "h-an-table h-an-long" : "h-an-table"}
+          aria-rowcount={long ? rows.length + 1 : undefined}
+        >
+          <caption className="v-sr-only">{t.recordings}</caption>
+          <thead>
+            <tr>
+              {[
+                [t.when2],
+                [t.circuit],
+                [t.vehicle, "h-an-car"],
+                [t.session, "h-an-session-col"],
+                [t.sessionColumn, "h-an-number"],
+                [t.best, "h-an-number"],
+                [t.size, "h-an-number h-an-size"],
+                [t.state],
+                [t.open, "h-an-open"],
+              ].map(([label, name]) => (
+                <th scope="col" key={label} className={name}>
+                  {name === "h-an-open" ? (
+                    <span className="v-sr-only">{label}</span>
+                  ) : (
+                    label
+                  )}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {long ? (
+              <>
+                {spacer(before)}
+                {items.map((item) => line(rows[item.index], item.index))}
+                {spacer(after)}
+              </>
+            ) : (
+              rows.map(line)
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 export function AnalysisCatalog({
   state,
   controller,
@@ -232,7 +339,7 @@ export function AnalysisCatalog({
   timeZone?: string;
 }) {
   const now = useRecordingClock(clock, timeZone);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useKept("analysis.search", "");
   const [showLoading, setShowLoading] = useState(false);
   useEffect(() => {
     if (!state.loading) {
@@ -257,6 +364,23 @@ export function AnalysisCatalog({
       .toLocaleLowerCase("es")
       .includes(needle);
   });
+  // Las que aún no se han leído: la búsqueda no las puede encontrar todavía.
+  const unread = needle
+    ? state.rows.filter(
+        (row) =>
+          !row.recording &&
+          !state.inspections[row.id] &&
+          (!state.rowErrors[row.id] ||
+            state.rowErrors[row.id] === "analysisClosing"),
+      ).length
+    : 0;
+  const searching = !!needle && !state.loading;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: otras filas, otra pasada.
+  useEffect(() => {
+    if (!searching) return;
+    controller?.search?.(true);
+    return () => controller?.search?.(false);
+  }, [controller, searching, state.rows]);
   const total = state.rows.reduce((sum, row) => sum + row.sizeBytes, 0);
   const limits = state.recordingStatus?.limits;
   const known = !state.loading && !state.error && state.rows.length > 0;
@@ -304,52 +428,18 @@ export function AnalysisCatalog({
               onChange={setSearch}
             />
           </div>
-          {!rows.length ? (
-            <AnalysisNotice title={t.noResults} />
+          {unread > 0 && <p role="status">{t.stillReading(unread)}</p>}
+          {rows.length ? (
+            <RecordingTable
+              rows={rows}
+              state={state}
+              controller={controller}
+              now={now}
+              timeZone={timeZone}
+              open={open}
+            />
           ) : (
-            <section className="h-panel h-an-tablepanel">
-              <div className="h-an-scroll">
-                <table className="h-an-table">
-                  <caption className="v-sr-only">{t.recordings}</caption>
-                  <thead>
-                    <tr>
-                      {[
-                        [t.when2],
-                        [t.circuit],
-                        [t.vehicle, "h-an-car"],
-                        [t.session, "h-an-session-col"],
-                        [t.sessionColumn, "h-an-number"],
-                        [t.best, "h-an-number"],
-                        [t.size, "h-an-number h-an-size"],
-                        [t.state],
-                        [t.open, "h-an-open"],
-                      ].map(([label, name]) => (
-                        <th scope="col" key={label} className={name}>
-                          {name === "h-an-open" ? (
-                            <span className="v-sr-only">{label}</span>
-                          ) : (
-                            label
-                          )}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((row) => (
-                      <RecordingRow
-                        key={row.id}
-                        row={row}
-                        state={state}
-                        controller={controller}
-                        now={now}
-                        timeZone={timeZone}
-                        open={open}
-                      />
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
+            !unread && <AnalysisNotice title={t.noResults} />
           )}
         </>
       )}

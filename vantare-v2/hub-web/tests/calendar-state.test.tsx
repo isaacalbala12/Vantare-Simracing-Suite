@@ -120,6 +120,34 @@ it("preserves cached data on transport failure and locks simultaneous refreshes"
   expect(hook.result.current.view).toEqual(value);
   expect(hook.result.current.failure).toBe("coreUnavailable");
   expect(hook.result.current.busy).toBe(false);
+  expect(hook.result.current.check).toBe("failed");
+});
+it("says it is working on a manual refresh and when it has ended", async () => {
+  const value = calendarReference();
+  host.client.request.mockResolvedValueOnce({ method: "calendar.load", value });
+  const hook = mount();
+  await act(async () => {});
+  expect(hook.result.current.check).toBeUndefined();
+  let finish: (reply: unknown) => void = () => {};
+  host.client.request.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  vi.useFakeTimers();
+  let pending: Promise<void> = Promise.resolve();
+  act(() => {
+    pending = hook.result.current.refresh();
+  });
+  expect(hook.result.current.check).toBe("working");
+  await act(async () => {
+    finish({ method: "calendar.refresh", value });
+    await pending;
+  });
+  expect(hook.result.current.check).toBe("done");
+  act(() => vi.advanceTimersByTime(4000));
+  expect(hook.result.current.check).toBeUndefined();
 });
 it("drops late data when calendar access is revoked", async () => {
   const value = calendarReference();

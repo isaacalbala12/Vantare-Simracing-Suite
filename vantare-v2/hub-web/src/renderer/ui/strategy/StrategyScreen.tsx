@@ -52,6 +52,8 @@ import {
 } from "../../screens/strategy/useStrategy";
 import { Button } from "../Button";
 import { Empty, MenuButton, type MenuEntry, Page, PageHead } from "../kit";
+import { ActionGroup } from "../ShellLayout";
+import { WindowAlertDialog as AlertDialog } from "../WindowDialog";
 import type { OverlayCheck } from "./BeforeStart";
 import { PlanTab } from "./PlanTab";
 import { type Draft, RaceTab } from "./RaceTab";
@@ -564,6 +566,8 @@ export function StrategyScreen({
     return () => window.removeEventListener("keydown", saveShortcut);
   });
 
+  // «Descartar cambios» no tiene vuelta atrás: se pregunta antes.
+  const [discarding, setDiscarding] = useState(false);
   async function pick(mode: "open" | "saveAs") {
     setAnnouncement("");
     const result = await act({ method: "strategy.pickFile", mode });
@@ -734,7 +738,7 @@ export function StrategyScreen({
             label: t.discard,
             danger: true,
             disabled: pending || !actions.discard,
-            onSelect: () => void discard(),
+            onSelect: () => setDiscarding(true),
           },
         ]}
       >
@@ -828,6 +832,35 @@ export function StrategyScreen({
               {editing ? t.confirmConflict : t.calc.changedOutside}
             </div>
           )}
+          <AlertDialog.Root
+            open={discarding && !!view?.dirty}
+            onOpenChange={setDiscarding}
+          >
+            <AlertDialog.Portal>
+              <AlertDialog.Backdrop className="v-backdrop" />
+              <AlertDialog.Popup className="v-dialog">
+                <AlertDialog.Title>{t.discardTitle}</AlertDialog.Title>
+                <AlertDialog.Description>
+                  {t.discardHelp}
+                </AlertDialog.Description>
+                <ActionGroup>
+                  <Button onClick={() => setDiscarding(false)}>
+                    {t.discardKeep}
+                  </Button>
+                  <Button
+                    variant="danger"
+                    disabled={pending}
+                    onClick={() => {
+                      setDiscarding(false);
+                      void discard();
+                    }}
+                  >
+                    {t.discard}
+                  </Button>
+                </ActionGroup>
+              </AlertDialog.Popup>
+            </AlertDialog.Portal>
+          </AlertDialog.Root>
           {fileError && (
             <div className="strategy-notice" data-tone="error" role="alert">
               {fileError}

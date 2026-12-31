@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 import type { CatalogView } from "../../../contract/generated/contract";
+import { useKept } from "../../app/kept";
 import { SectionChrome, SectionPanel } from "../../app/SectionChrome";
 import { launcherText as text } from "../../i18n/launcher";
 import { ResidentControlNotice } from "../../ui/launcher/ResidentControlNotice";
@@ -30,7 +30,10 @@ export default function LauncherEntry() {
 function LauncherContent() {
   const editor = useProfileEditorState();
   const query = useQueryClient();
-  const [catalog, setCatalog] = useState<CatalogView>();
+  const [catalog, setCatalog] = useKept<CatalogView | undefined>(
+    "launcher.catalog",
+    undefined,
+  );
   const resident = useResident();
   const removal = useResidentRemoval(resident);
   const answer = useResidentAnswer(resident);

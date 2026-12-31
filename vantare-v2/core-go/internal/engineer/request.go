@@ -117,7 +117,7 @@ func (r *Radio) Preview(intent string, now time.Duration) ipc.PreviewResult {
 	case r.activeDelivery != 0:
 		return ipc.PreviewBusy
 	}
-	played, err := r.voice.play(r.locale, Intents[i], r.settings.Volume, now)
+	played, err := r.voice.play(r.locale, Intents[i], r.settings.Volume, r.settings.RadioNoise, now)
 	switch {
 	case err != nil && errorKind(err) != "NotFound":
 		fmt.Fprintf(os.Stderr, "prueba de voz Engineer: %v\n", err)

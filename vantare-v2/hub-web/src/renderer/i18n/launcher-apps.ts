@@ -49,9 +49,7 @@ export const appText = {
   remove: "Eliminar",
   retry: "Reintentar guardado",
   discard: "Descartar",
-  confirmHelp:
-    "No se borra nada de tu disco. Si algún perfil la usa como paso, quítala del perfil primero.",
-  removeMessage: (name: string) => `Se eliminará ${name} de la lista.`,
+  inUse: "Algún perfil la usa como paso. Quítala del perfil primero.",
   favorite: (name: string) => `Favorito: ${name}`,
   removeLabel: (name: string) => `Eliminar ${name}`,
   edit: (name: string) => `Editar ${name}`,

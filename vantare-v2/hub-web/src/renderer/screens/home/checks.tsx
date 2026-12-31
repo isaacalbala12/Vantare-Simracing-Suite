@@ -4,6 +4,7 @@ import { useHost } from "../../app/Host";
 import { closed } from "../../app/navigation";
 import { useNewProfile } from "../../app/new-profile";
 import { type LaunchStep, useRace } from "../../app/Race";
+import { useRefreshFailed } from "../../app/refresh-failed";
 import { useSettings } from "../../app/SettingsState";
 import { useUi } from "../../app/UiState";
 import type { GlyphName } from "../../assets/icons/Glyph";
@@ -29,8 +30,9 @@ function usePlan(track: string | undefined) {
   const open =
     !!track &&
     !closed("strategy", core.access, settings.view?.general.analisisBeta);
-  const { data } = useQuery({
+  const { data, isError } = useQuery({
     queryKey: ["home", "strategy"],
+    gcTime: Number.POSITIVE_INFINITY,
     enabled: !!client && open,
     staleTime: 0,
     queryFn: async () => {
@@ -48,6 +50,7 @@ function usePlan(track: string | undefined) {
         : null;
     },
   });
+  useRefreshFailed(isError && !!data);
   if (!open || !track || !data) return undefined;
   const name = circuit(track).name.toLowerCase();
   const here = data.filter((item) => item.track.toLowerCase().includes(name));

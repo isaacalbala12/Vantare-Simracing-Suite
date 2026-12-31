@@ -1,7 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import { AnalysisController } from "./AnalysisController";
+import {
+  AnalysisController,
+  type AnalysisSnapshot,
+  keepable,
+} from "./AnalysisController";
 import { coreKey, offline, useHost } from "./Host";
+import { useMemory } from "./kept";
 export function useAnalysis() {
   const { client } = useHost();
   const { data: core = offline } = useQuery({
@@ -11,10 +16,23 @@ export function useAnalysis() {
   });
   const allowed =
     core.access.verified && !core.access.blocked && core.access.analysis;
+  const memory = useMemory();
+  const epoch = useSyncExternalStore(memory.subscribe, memory.epoch);
   const controller = useMemo(
-    () => (client && allowed ? new AnalysisController(client) : undefined),
-    [client, allowed],
+    () =>
+      client && allowed && epoch === memory.epoch()
+        ? new AnalysisController(
+            client,
+            globalThis,
+            memory.get<AnalysisSnapshot>(key),
+          )
+        : undefined,
+    [client, allowed, memory, epoch],
   );
+  // Sin permiso se olvida.
+  useEffect(() => {
+    if (core.access.verified && !allowed) memory.delete(key);
+  }, [core.access.verified, allowed, memory]);
   useEffect(() => {
     if (!controller) return;
     let closing = false;
@@ -40,15 +58,19 @@ export function useAnalysis() {
       window.removeEventListener("pagehide", stop);
       unsubscribe?.();
       revoke?.();
+      const last = keepable(controller.snapshot());
+      // Cambiada la persona, lo suyo ya no se guarda.
+      if (last && epoch === memory.epoch()) memory.set(key, last);
       controller.dispose();
     };
-  }, [client, controller]);
+  }, [client, controller, memory, epoch]);
   const snapshot = useSyncExternalStore(
     controller?.subscribe ?? noop,
     controller?.snapshot ?? emptySnapshot,
   );
   return { ...snapshot, controller, access: core.access };
 }
+const key = "analysis.snapshot";
 const empty = {
   rows: [],
   inspections: {},

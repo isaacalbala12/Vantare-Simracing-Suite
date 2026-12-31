@@ -11,7 +11,13 @@ export function Hoja({ children }: { children: ReactNode }) {
 }
 
 /** Lo que afecta a toda la página: archivo ilegible o un cambio sin guardar. */
-export function EstadoAjustes({ state }: { state: Ajustes }) {
+export function EstadoAjustes({
+  state,
+}: {
+  state: Pick<Ajustes, "view" | "error" | "pending" | "retry" | "discard"> & {
+    failed?: Ajustes["failed"];
+  };
+}) {
   if (state.view?.protected)
     return (
       <Apartado>

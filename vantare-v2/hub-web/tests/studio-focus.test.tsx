@@ -221,16 +221,14 @@ describe("Studio Foco structure", () => {
     );
     expect(document.activeElement).toBe(first);
   });
-  it("opens removal with Delete, returns focus on cancellation, and Esc never opens the catalogue", async () => {
+  it("removes with Delete without asking, and Esc never opens the catalogue", async () => {
     mount();
     const user = userEvent.setup();
     const first = await listRow("Standings");
     await tabTo(user, first);
     await user.keyboard("{Delete}");
-    await screen.findByRole("dialog", { name: t.removeTitle });
-    await user.click(screen.getByRole("button", { name: t.cancel }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(first));
+    await screen.findByText(t.removedName("Standings"));
+    expect(screen.queryByRole("dialog")).toBeNull();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("searchbox", { name: t.search })).toBeNull();
   });

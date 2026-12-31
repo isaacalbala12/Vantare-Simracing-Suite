@@ -10,6 +10,7 @@ import {
 } from "../../../contract/generated/calendar";
 import type { HostError, Request } from "../../../contract/generated/contract";
 import { useHost } from "../../app/Host";
+import { useKept } from "../../app/kept";
 import { HostFailure } from "../../bridge/client";
 import {
   applyAlertChange,
@@ -37,13 +38,41 @@ function copiesOf(client: object) {
   copies.set(client, set);
   return set;
 }
+/**
+ * «Deshacer» de un aviso quitado: sobre lo que haya guardado ahora, aunque ya
+ * se haya salido de Calendario.
+ */
+export async function restoreAlert(
+  client: NonNullable<ReturnType<typeof useHost>["client"]>,
+  change: CalendarAlertChange,
+  alive: () => boolean,
+) {
+  const loaded = await client.request({ method: "calendar.configLoad" });
+  if (
+    loaded.method !== "calendar.configLoad" ||
+    loaded.value.alertsRevision === null
+  )
+    throw new HostFailure({ kind: "rejected" });
+  if (!alive()) return;
+  const alerts = applyAlertChange(loaded.value.alerts, change);
+  if (!isCalendarAlerts(alerts)) throw new HostFailure({ kind: "rejected" });
+  await client.request({
+    method: "calendar.alertsSave",
+    alerts,
+    expectedRevision: loaded.value.alertsRevision,
+  });
+  for (const reread of copiesOf(client)) reread();
+}
 export function useCalendarPreferences(allowed: boolean) {
   const { client } = useHost();
-  const [config, setConfig] = useState<CalendarConfigView>();
+  const [config, setConfig] = useKept<CalendarConfigView | undefined>(
+    "calendar.config",
+    undefined,
+  );
   const [busy, setBusy] = useState(false),
     [failure, setFailure] = useState<CalendarPreferenceFailure>();
   const [failureIntent, setFailureIntent] = useState<Intent["kind"]>();
-  const current = useRef<CalendarConfigView | undefined>(undefined),
+  const current = useRef<CalendarConfigView | undefined>(config),
     intent = useRef<Intent | undefined>(undefined),
     generation = useRef(0),
     pending = useRef(false),
@@ -175,7 +204,7 @@ export function useCalendarPreferences(allowed: boolean) {
         }
       }
     },
-    [client],
+    [client, setConfig],
   );
   useEffect(() => {
     if (!client) return;
@@ -194,8 +223,10 @@ export function useCalendarPreferences(allowed: boolean) {
     generation.current++;
     pending.current = false;
     intent.current = undefined;
-    current.current = undefined;
-    setConfig(undefined);
+    if (!allowed) {
+      current.current = undefined;
+      setConfig(undefined);
+    }
     setBusy(false);
     setFailure(undefined);
     setFailureIntent(undefined);
@@ -203,7 +234,7 @@ export function useCalendarPreferences(allowed: boolean) {
     return () => {
       generation.current++;
     };
-  }, [allowed, apply]);
+  }, [allowed, apply, setConfig]);
   return {
     config,
     busy,
@@ -246,6 +277,9 @@ export function useCalendarPreferences(allowed: boolean) {
     alert: async (change: CalendarAlertChange) => {
       await apply({ kind: "alerts", change });
     },
+    /** Como `alert`, y dice si quedó guardado. */
+    alertSaved: async (change: CalendarAlertChange) =>
+      !!(await apply({ kind: "alerts", change })),
     band: async (id: string, value: CalendarBand | undefined) => {
       if (current.current)
         await apply({

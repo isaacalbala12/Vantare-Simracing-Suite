@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { AnalysisRow } from "../../../contract/generated/analysis";
 import { useAnalysis } from "../../app/AnalysisState";
 import type { Pair } from "../../app/analysis-comparison";
@@ -8,6 +8,8 @@ import {
   deletedRecordings,
   folderUnusable,
 } from "../../app/analysis-recording-status";
+import { useKept, useMemory } from "../../app/kept";
+import { useRefreshFailed } from "../../app/refresh-failed";
 import { SectionChrome, SectionPanel } from "../../app/SectionChrome";
 import { useSettings } from "../../app/SettingsState";
 import { useUi } from "../../app/UiState";
@@ -48,13 +50,21 @@ export default function Analysis({
   const goSettings = useUi((s) => s.openSettings);
   const dismissed = useUi((s) => s.acknowledgedAnalysisPrune);
   const acknowledge = useUi((s) => s.acknowledgeAnalysisPrune);
-  const [tab, setTab] = useState<Tab>("laps");
+  const [tab, setTab] = useKept<Tab>("analysis.tab", "laps");
   // Lo que se estaba mirando, para volver a ello desde Grabaciones.
-  const memory = useRef<{ id?: string; pair?: Pair; restore?: boolean }>({});
+  const store = useMemory();
+  const memory = useRef(
+    store.get<{ id?: string; pair?: Pair; restore?: boolean }>(
+      "analysis.looking",
+    ) ?? {},
+  );
   // Cada grabación se abre sola una vez: si el host la cancela, no se insiste.
   const tried = useRef(new Set<string>());
   // Circuitos ya leídos: el catálogo no los da y no se adivinan.
-  const tracks = useRef(new Map<string, string>());
+  const tracks = useRef(
+    store.get<Map<string, string>>("analysis.tracks") ??
+      new Map<string, string>(),
+  );
   const controller = state.controller;
   const denied =
     !state.access.analysis || !state.access.verified || state.access.blocked;
@@ -86,6 +96,17 @@ export default function Analysis({
     memory.current.restore = candidate.id === memory.current.id;
     controller.open(candidate);
   });
+
+  useRefreshFailed(!!state.stale);
+  // Lo mirado y los circuitos leídos, para la vuelta.
+  useEffect(() => {
+    const epoch = store.epoch();
+    return () => {
+      if (epoch !== store.epoch()) return;
+      store.set("analysis.looking", memory.current);
+      store.set("analysis.tracks", tracks.current);
+    };
+  }, [store]);
 
   // Se abre ya comparado: tu mejor vuelta y la segunda.
   const { opened, pair, compareView, compareError } = state;

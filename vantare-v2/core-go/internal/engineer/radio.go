@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"vantare/core/internal/domain"
+	"vantare/core/internal/ipc"
 )
 
 // MaxPending es la capacidad de la cola de avisos.
@@ -73,6 +74,7 @@ type Message struct {
 	chosen  bool
 	voiced  bool          // se eligió con la voz puesta, mirando los clips
 	length  time.Duration // lo que tarda en decirse
+	held    TraceReason   // lo último que lo hizo esperar; solo para mirarlo
 }
 
 // Text es el de la variante elegida.
@@ -104,6 +106,8 @@ func (m *Message) json() map[string]any {
 // gate dice si un aviso pendiente puede empezar ahora.
 type gate interface {
 	allows(*Message, time.Duration) bool
+	// current recibe una copia: así preguntar no reserva memoria.
+	current(_ Message, _ *domain.Snapshot, sounding bool) bool
 }
 
 // Queue es la cola única: coalesce por intención y sujeto, FIFO entre iguales y
@@ -111,10 +115,33 @@ type gate interface {
 type Queue struct {
 	pending []Message
 	active  *Message
-	gate    gate // nil: todo sale
+	gate    gate                       // nil: todo sale
+	drop    func(Message, TraceReason) // solo para carreras simuladas; nil = nadie mira
 }
 
-func (q *Queue) clear()  { q.pending, q.active = q.pending[:0], nil }
+func (q *Queue) dropped(m Message, why TraceReason) {
+	if q.drop != nil {
+		q.drop(m, why)
+	}
+}
+
+// discard retira de la cola lo que cumpla gone.
+func (q *Queue) discard(why TraceReason, gone func(Message) bool) {
+	q.pending = slices.DeleteFunc(q.pending, func(m Message) bool {
+		if !gone(m) {
+			return false
+		}
+		q.dropped(m, why)
+		return true
+	})
+}
+
+func (q *Queue) clear() {
+	for _, m := range q.pending {
+		q.dropped(m, TraceReset)
+	}
+	q.pending, q.active = q.pending[:0], nil
+}
 func (q *Queue) finish() { q.active = nil }
 
 func (q *Queue) has(intent Intent, about subject) bool {
@@ -138,8 +165,10 @@ func (q *Queue) submit(message Message) bool {
 	if len(q.pending) == MaxPending {
 		i := slices.IndexFunc(q.pending, func(p Message) bool { return p.Intent.Priority() < message.Intent.Priority() })
 		if i < 0 {
+			q.dropped(message, TraceFull)
 			return false
 		}
+		q.dropped(q.pending[i], TraceFull)
 		q.pending = slices.Delete(q.pending, i, i+1)
 	}
 	q.pending = append(q.pending, message)
@@ -149,7 +178,7 @@ func (q *Queue) submit(message Message) bool {
 // next saca el siguiente que pueda empezar; preempted pide parar el audio en
 // curso. Lo que espera se queda hasta que pueda, deje de ser verdad o caduque.
 func (q *Queue) next(now time.Duration) (message Message, preempted, ok bool) {
-	q.pending = slices.DeleteFunc(q.pending, func(m Message) bool { return m.ExpiresAt <= now })
+	q.discard(TraceExpired, func(m Message) bool { return m.ExpiresAt <= now })
 	if q.active != nil && q.active.ExpiresAt <= now {
 		q.finish()
 	}
@@ -176,10 +205,17 @@ func (q *Queue) next(now time.Duration) (message Message, preempted, ok bool) {
 	return message, preempted, true
 }
 
+func (q *Queue) stands(m Message, snapshot *domain.Snapshot, sounding bool) bool {
+	if q.gate != nil {
+		return q.gate.current(m, snapshot, sounding)
+	}
+	return m.isCurrent(snapshot)
+}
+
 // refresh retira lo que perdió la evidencia; true si hay que parar el audio.
 func (q *Queue) refresh(snapshot *domain.Snapshot) bool {
-	q.pending = slices.DeleteFunc(q.pending, func(m Message) bool { return !m.isCurrent(snapshot) })
-	stop := q.active != nil && !q.active.isCurrent(snapshot)
+	q.discard(TraceOutdated, func(m Message) bool { return !q.stands(m, snapshot, false) })
+	stop := q.active != nil && !q.stands(*q.active, snapshot, true)
 	if stop {
 		q.finish()
 	}
@@ -193,8 +229,17 @@ type families struct {
 	fuel             Intent
 	flags            uint8
 	spotter, limiter Intent
-	limiterWarned    bool
-	limiterWarnedAt  time.Duration
+	// El límite de 30 s es de cada aviso de limitador: poner y quitar.
+	limiterWarned   [2]bool
+	limiterWarnedAt [2]time.Duration
+	// fuelNow es el combustible que se puede decir; level y rising, para saber
+	// si el depósito se está llenando.
+	fuelNow Intent
+	level   float64
+	rising  bool
+	// side es la ocupación que se da por cierta y seenAt cuándo se vio entera.
+	side   Intent
+	seenAt time.Duration
 	// Reutilizados en cada foto: un aviso retenido no reserva memoria.
 	found []Intent
 	out   []Message
@@ -207,7 +252,8 @@ func (f *families) started(m *Message) {
 	case FuelOne, FuelTwo, FuelHalf:
 		f.fuel = m.Intent
 	case EngageLimiter, DisengageLimiter:
-		f.limiter, f.limiterWarned, f.limiterWarnedAt = m.Intent, true, m.CreatedAt
+		i := m.Intent - EngageLimiter
+		f.limiter, f.limiterWarned[i], f.limiterWarnedAt[i] = m.Intent, true, m.CreatedAt
 	case Yellow:
 		f.flags |= 1
 	case Blue:
@@ -237,7 +283,7 @@ func (f *families) evaluate(snapshot *domain.Snapshot, applied *Applied, locale 
 	found := f.found[:0]
 	car := snapshot.State.PlayerCar()
 	if event := applied.Event; event != nil && car != nil && event.Cursor.Epoch == snapshot.Epoch &&
-		event.Sequence == snapshot.Sequence && (subject{event.Cursor.Epoch, event.Session, event.Car}) == context &&
+		event.Sequence <= snapshot.Sequence && (subject{event.Cursor.Epoch, event.Session, event.Car}) == context &&
 		car.InPits == domain.Reliable(event.InPits) {
 		if event.InPits {
 			found = append(found, PitEntry)
@@ -248,11 +294,11 @@ func (f *families) evaluate(snapshot *domain.Snapshot, applied *Applied, locale 
 	// Condición actual de seguridad, no una transición; como mucho cada 30 s.
 	if limiter := limiterIntent(snapshot); f.limiter != limiter {
 		f.limiter = IntentNone
-		if limiter != IntentNone && (!f.limiterWarned || now-f.limiterWarnedAt >= 30*time.Second) {
+		if i := limiter - EngageLimiter; limiter != IntentNone && (!f.limiterWarned[i] || now-f.limiterWarnedAt[i] >= 30*time.Second) {
 			found = append(found, limiter)
 		}
 	}
-	if fuel := fuelIntent(snapshot); f.fuel != fuel {
+	if fuel := f.fuelState(snapshot); f.fuel != fuel {
 		f.fuel = IntentNone
 		if fuel != IntentNone {
 			found = append(found, fuel)
@@ -266,7 +312,7 @@ func (f *families) evaluate(snapshot *domain.Snapshot, applied *Applied, locale 
 	if flags&2 != 0 && f.flags&2 == 0 {
 		found = append(found, Blue)
 	}
-	if spotter := evaluateSpotter(snapshot, f.spotter); f.spotter != spotter {
+	if spotter := f.sideState(snapshot, now); f.spotter != spotter {
 		f.spotter = IntentNone
 		if spotter != IntentNone {
 			found = append(found, spotter)
@@ -280,6 +326,54 @@ func (f *families) evaluate(snapshot *domain.Snapshot, applied *Applied, locale 
 	}
 	f.found, f.out = found, messages
 	return messages, reset
+}
+
+// Un hueco en los datos no es un coche que se va. ACC manda los rivales por UDP
+// y el propio coche antes: con un rival pegado, el desfase lo saca del solape a
+// ratos. En la captura simulada el hueco dura 50 ms con UDP cada 100 ms y hasta
+// 200 ms con UDP cada 200 ms; medio segundo seguido sin verlo deja margen para
+// un datagrama perdido y aún suena a «ya no está».
+const spotterClear = 500 * time.Millisecond
+
+// sideState es la ocupación que se da por cierta. Lo nuevo vale al momento; lo
+// que desaparece, cuando lleva spotterClear seguido sin verse. Sin datos para
+// mirar (boxes, parado, sin señal), nada.
+func (f *families) sideState(snapshot *domain.Snapshot, now time.Duration) Intent {
+	if spotterAvailability(snapshot) != ipc.SpotterReady {
+		f.side = IntentNone
+		return IntentNone
+	}
+	seen := evaluateSpotter(snapshot, f.side)
+	lost := seen != f.side && (seen == IntentNone || f.side == ThreeWide)
+	if !lost {
+		f.side, f.seenAt = seen, now
+	} else if now-f.seenAt >= spotterClear {
+		f.side, f.seenAt = seen, now
+	}
+	return f.side
+}
+
+// fuelState es el combustible que se puede decir: en boxes ninguno, ni mientras
+// el depósito sube y hasta que vuelva a bajar.
+func (f *families) fuelState(snapshot *domain.Snapshot) Intent {
+	if player := snapshot.State.Player; player != nil {
+		if level, ok := reliable(player.Fuel.LevelL); ok && finite(level) {
+			// Menos de medio decilitro es ruido: la referencia no se mueve.
+			switch {
+			case f.level == 0:
+				f.level = level
+			case level > f.level+0.05:
+				f.level, f.rising = level, true
+			case level < f.level-0.05:
+				f.level, f.rising = level, false
+			}
+		}
+	}
+	f.fuelNow = fuelIntent(snapshot)
+	if car := snapshot.State.PlayerCar(); f.rising || car != nil && car.InPits == domain.Reliable(true) {
+		f.fuelNow = IntentNone
+	}
+	return f.fuelNow
 }
 
 func finite(values ...float64) bool {
@@ -355,11 +449,16 @@ func activeFlags(snapshot *domain.Snapshot) uint8 {
 	return result
 }
 
+// same dice si la foto es del mismo coche en la misma sesión, en directo.
+func (m *Message) same(snapshot *domain.Snapshot) bool {
+	player := snapshot.State.Player
+	return snapshot.State.SourceState == domain.SourceStateLive && player != nil &&
+		m.subject == (subject{snapshot.Epoch, snapshot.State.Session.ID, player.Car})
+}
+
 // isCurrent indica que la foto aún sostiene el aviso.
 func (m *Message) isCurrent(snapshot *domain.Snapshot) bool {
-	player := snapshot.State.Player
-	if snapshot.State.SourceState != domain.SourceStateLive || player == nil ||
-		m.subject != (subject{snapshot.Epoch, snapshot.State.Session.ID, player.Car}) {
+	if !m.same(snapshot) {
 		return false
 	}
 	switch m.Intent {

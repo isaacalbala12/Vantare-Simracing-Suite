@@ -283,7 +283,7 @@ func TestBoxesNeverComeFromPhoto(t *testing.T) {
 		t.Fatal(got)
 	}
 	old, other, epoch := event, event, event
-	old.Sequence, other.Car, epoch.Cursor.Epoch = 9, 8, 0
+	old.Sequence, other.Car, epoch.Cursor.Epoch = 11, 8, 0 // futuro
 	for _, wrong := range []flows.PitEvent{old, other, epoch} {
 		if got := evaluate(&f, s, Applied{Event: &wrong}, 0); len(got) != 0 {
 			t.Error(wrong, got)
@@ -485,6 +485,11 @@ func TestRadioDeliversSpotterAndRetiresIt(t *testing.T) {
 	s.Sequence++
 	s.State.Cars[1].VelocityMps = domain.Quality[[2]float64]{}
 	ingest(t, r, s, Applied{}, 2*ms, &out)
+	if out.Len() != 0 {
+		t.Fatal("un hueco no retira nada", out.String())
+	}
+	s.Sequence++
+	ingest(t, r, s, Applied{}, ms+spotterClear, &out) // medio segundo sin verlo
 	if !strings.Contains(out.String(), `"clear":true`) {
 		t.Fatal(out.String())
 	}
@@ -565,15 +570,26 @@ func TestLimiter(t *testing.T) {
 	say(&f, s, time.Second)
 	s.State.Cars[0].InPits = domain.Reliable(false)
 	s.State.Cars[0].CurrentSector = domain.Reliable(uint8(0))
-	if got := say(&f, s, 2*time.Second); len(got) != 0 {
-		t.Fatal("cadencia de 30 s", got)
+	if got := say(&f, s, 2*time.Second); !slices.Equal(got, []Intent{DisengageLimiter}) {
+		t.Fatal("quitar no espera al límite de poner", got)
 	}
-	if got := say(&f, s, 30*time.Second-time.Nanosecond); len(got) != 0 {
-		t.Fatal("cadencia de 30 s", got)
+	// Cada uno sí respeta el suyo.
+	again := func(in bool, limiter bool, now time.Duration) []Intent {
+		s.State.Cars[0].InPits, s.State.Player.PitLimiterActive = domain.Reliable(in), domain.Reliable(limiter)
+		return say(&f, s, now)
 	}
-	if got := say(&f, s, 30*time.Second); !slices.Equal(got, []Intent{DisengageLimiter}) {
+	if got := again(true, false, 3*time.Second); len(got) != 0 {
+		t.Fatal("cadencia de 30 s de poner", got)
+	}
+	again(true, true, 4*time.Second)
+	if got := again(false, true, 5*time.Second); len(got) != 0 {
+		t.Fatal("cadencia de 30 s de quitar", got)
+	}
+	again(false, false, 6*time.Second)
+	if got := again(true, false, 30*time.Second); !slices.Equal(got, []Intent{EngageLimiter}) {
 		t.Fatal(got)
 	}
+	s.State.Cars[0].InPits, s.State.Player.PitLimiterActive = domain.Reliable(false), domain.Reliable(true)
 
 	exit := message(t, DisengageLimiter, s)
 	invalid := func(change func()) {

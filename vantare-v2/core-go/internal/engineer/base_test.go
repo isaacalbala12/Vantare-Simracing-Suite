@@ -426,17 +426,18 @@ func TestMomentFloor(t *testing.T) {
 		s := photo()
 		race(s, 9, 9)
 		c.change(s)
-		if got := momentFloor(s, false); got != c.want {
+		if got, _ := momentFloor(s, false); got != c.want {
 			t.Error(name, got)
 		}
 	}
 	s := photo()
 	s.State.Session.Kind = domain.Reliable(domain.SessionKind{Tag: domain.SessionKindQualifying})
-	if momentFloor(s, false) != classCompany || momentFloor(s, true) != classMedium {
+	floor := func(flying bool) uint8 { got, _ := momentFloor(s, flying); return got }
+	if floor(false) != classCompany || floor(true) != classMedium {
 		t.Error("vuelta lanzada")
 	}
 	s.State.Player.LapInvalid = domain.Reliable(true)
-	if momentFloor(s, true) != classCompany {
+	if floor(true) != classCompany {
 		t.Error("lanzada anulada")
 	}
 }

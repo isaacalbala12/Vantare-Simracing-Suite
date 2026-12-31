@@ -20,40 +20,40 @@ func levelFloor(chatter string) uint8 {
 	return classCompany
 }
 
-// momentFloor es la clase mínima que pide lo que está pasando en pista. Lo que
-// no se sabe no cuenta.
-func momentFloor(snapshot *domain.Snapshot, flying bool) uint8 {
+// momentFloor es la clase mínima que pide lo que está pasando en pista, y si es
+// por una pelea. Lo que no se sabe no cuenta.
+func momentFloor(snapshot *domain.Snapshot, flying bool) (uint8, bool) {
 	session := &snapshot.State.Session
 	car := snapshot.State.PlayerCar()
 	kind, ok := session.Kind.Current()
 	if !ok || car == nil {
-		return classCompany
+		return classCompany, false
 	}
 	switch kind.Tag {
 	case domain.SessionKindQualifying:
 		invalid, known := snapshot.State.Player.LapInvalid.Current()
 		if flying && !(known && invalid) {
-			return classMedium
+			return classMedium, false
 		}
 	case domain.SessionKindRace:
 		nearest, ok := nearestGap(snapshot, car)
 		switch {
 		case ok && nearest < closeFightS:
-			return classImportant
+			return classImportant, true
 		case ok && nearest < fightS:
-			return classMedium
+			return classMedium, true
 		}
 		if laps, ok := car.Laps.Current(); ok && laps == 0 {
-			return classMedium
+			return classMedium, false
 		}
 		if left, ok := session.LapsRemaining.Current(); ok && left <= 2 {
-			return classMedium
+			return classMedium, false
 		}
 		if left, ok := session.RemainingS.Current(); ok && left > 0 && left <= lastSeconds {
-			return classMedium
+			return classMedium, false
 		}
 	}
-	return classCompany
+	return classCompany, false
 }
 
 // nearestGap son los segundos al coche de delante o de detrás en la

@@ -59,7 +59,10 @@ type Radio struct {
 	session         sessionKey  // la última vista en marcha
 	decks           decks
 	straight        straight
-	momentFloor     uint8 // lo que pide la pista según la última foto
+	momentFloor     uint8       // lo que pide la pista según la última foto
+	fighting        bool        // y si es por una pelea
+	trace           func(Trace) // solo para carreras simuladas; nil = nadie mira
+	sounding        Message     // el que suena, mientras activeDelivery != 0
 }
 
 // ToggleMute calla o devuelve la voz. Callar corta lo que suene; los avisos
@@ -72,7 +75,7 @@ func (r *Radio) ToggleMute() error {
 	if r.activeDelivery != 0 {
 		r.queue.finish()
 	}
-	return r.cancelAudio()
+	return r.cancelAudio(TraceMuted)
 }
 
 // KeepHistory guarda en dir un archivo por sesión; stop espera, con tope, a que
@@ -153,14 +156,39 @@ func (r *Radio) allows(m *Message, now time.Duration) bool {
 	if class == classSafety {
 		return true
 	}
-	if class < max(levelFloor(r.settings.Chatter), r.momentFloor) {
+	switch {
+	case class < levelFloor(r.settings.Chatter):
+		m.held = TraceLevel
+		return false
+	case class < r.momentFloor:
+		m.held = TraceMoment
+		if r.fighting {
+			m.held = TraceFight
+		}
 		return false
 	}
 	if !r.straight.mapped() || m.Intent.fuel() && m.ExpiresAt-now <= lastCall {
 		return true
 	}
 	r.prepare(m)
-	return r.straight.fits(m.length, now)
+	if r.straight.fits(m.length, now) {
+		return true
+	}
+	m.held = TraceStraight
+	return false
+}
+
+// current dice si la foto sigue sosteniendo un aviso. El coche al lado y el
+// combustible tienen memoria: mandan ellas, no la foto suelta. Lo que ya suena
+// de combustible se acaba aunque se entre en boxes.
+func (r *Radio) current(m Message, snapshot *domain.Snapshot, sounding bool) bool {
+	switch {
+	case m.Intent.spotter():
+		return m.same(snapshot) && r.families.side == m.Intent
+	case m.Intent.fuel() && !sounding:
+		return m.same(snapshot) && r.families.fuelNow == m.Intent
+	}
+	return m.isCurrent(snapshot)
 }
 
 // Configure aplica ajustes nuevos retirando antes la cola y la voz anteriores.
@@ -193,14 +221,14 @@ func (r *Radio) Clear() error {
 	r.queue.clear()
 	r.families.reset()
 	r.straight.cut()
-	r.momentFloor = classCompany
+	r.momentFloor, r.fighting = classCompany, false
 	r.presentation = nil
 	r.connection, r.telemetryPlayer = ipc.EngineerConnectionDisconnected, false
 	r.spotter = ipc.SpotterDisabled
 	if r.spotterOn() {
 		r.spotter = ipc.SpotterWaitingSource
 	}
-	return r.cancelAudio()
+	return r.cancelAudio(TraceReset)
 }
 
 func (r *Radio) finishAudio(outcome ipc.AudioOutcome) {
@@ -213,9 +241,12 @@ func (r *Radio) finishAudio(outcome ipc.AudioOutcome) {
 	r.activeDelivery = 0
 }
 
-func (r *Radio) cancelAudio() error {
+func (r *Radio) cancelAudio(why TraceReason) error {
 	if err := r.voice.stop(); err != nil {
 		return err
+	}
+	if r.activeDelivery != 0 {
+		r.traceActive(TraceCut, why)
 	}
 	r.finishAudio(ipc.AudioOutcomeCancelled)
 	return nil
@@ -323,17 +354,21 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 			r.straight.cut()
 		}
 		r.straight.observe(snapshot, now)
-		r.momentFloor = classCompany
+		r.momentFloor, r.fighting = classCompany, false
 		if snapshot.State.SourceState == domain.SourceStateLive && snapshot.State.Player != nil {
-			r.momentFloor = momentFloor(snapshot, r.straight.flying)
+			r.momentFloor, r.fighting = momentFloor(snapshot, r.straight.flying)
 		}
 	}
 	messages, reset := r.families.evaluate(snapshot, applied, r.locale, now)
 	if reset {
 		r.queue.clear()
 	}
-	if reset || r.presentation != nil && !r.presentation.isCurrent(snapshot) {
-		if err := r.cancelAudio(); err != nil {
+	if reset || r.presentation != nil && !r.current(*r.presentation, snapshot, true) {
+		why := TraceOutdated
+		if reset {
+			why = TraceReset
+		}
+		if err := r.cancelAudio(why); err != nil {
 			return err
 		}
 		r.presentation = nil
@@ -342,7 +377,7 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 		}
 	}
 	if r.queue.refresh(snapshot) {
-		if err := r.cancelAudio(); err != nil {
+		if err := r.cancelAudio(TraceOutdated); err != nil {
 			return err
 		}
 	}
@@ -406,6 +441,7 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		return err
 	}
 	if finished {
+		r.traceActive(TraceEnded, "")
 		r.finishAudio(ipc.AudioOutcomeFinished)
 		r.queue.finish()
 	}
@@ -423,7 +459,7 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		}
 		*r.queue.active = message
 		if preempted {
-			if err := r.cancelAudio(); err != nil {
+			if err := r.cancelAudio(TracePreempted); err != nil {
 				return err
 			}
 		}
@@ -468,7 +504,9 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		r.families.started(&message) // Confirmación visual, no acústica.
 		r.record(&message, audio)
 		r.presentation = &message
+		r.traceMessage(TraceStarted, message, "")
 		if audio == ipc.AudioOutcomeStarted {
+			r.sounding = message
 			r.activeDelivery, r.activeKey = r.deliveryID, sessionKey{message.subject.epoch, message.subject.session}
 			return nil
 		}

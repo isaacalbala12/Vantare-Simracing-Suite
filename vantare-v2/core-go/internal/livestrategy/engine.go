@@ -104,7 +104,7 @@ type Engine struct {
 	stored       Stored
 	fromStored   bool // el último cálculo salió de lo guardado
 	spent        [2]spent
-	unproven     bool // lo guardado aún no se ha contrastado con lo gastado
+	rained       bool // ya hubo agua: lo guardado, de seco, no vuelve
 	epoch        uint64
 	session      domain.SessionID
 	me           lapTrack
@@ -158,6 +158,7 @@ func (e *Engine) drop(reason string) Advice {
 
 // forget deja también la vuelta en curso: el coche no está corriendo.
 func (e *Engine) forget(reason string) Advice {
+	e.spent[0].on, e.spent[1].on = false, false
 	e.fuel.interrupt()
 	e.energy.interrupt()
 	e.fuelShort = false
@@ -235,18 +236,15 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 		e.fuel.observe(at, level, fuelOK, pits, 0.05)
 		e.energy.observe(at, energy, energyOK, pits, 0.005)
 	}
-	// Lo guardado es de seco, y nunca puede quedar muy por encima de lo que el
-	// coche gasta de verdad: pudo medirse con el consumo multiplicado.
-	stored, capped := e.stored, false
-	var used, usedVE float64
+	// Lo guardado de cada recurso entra solo cuando se ha medido su gasto y sin
+	// pasar de él: pudo medirse con el consumo multiplicado. Y es de seco.
 	if neutral {
-		e.spent = [2]spent{}
-	} else {
-		used, usedVE = e.spent[0].rate(at, level, fuelOK, 0.05), e.spent[1].rate(at, energy, energyOK, 0.005)
-		capped = limit(&stored.Fuel, &stored.FuelTypical, used)
-		capped = limit(&stored.Energy, &stored.EnergyTypical, usedVE) || capped
+		e.spent[0].on, e.spent[1].on = false, false
 	}
-	if e.wet || damp(&s.Session.Weather) {
+	stored := e.stored
+	limit(&stored.Fuel, &stored.FuelTypical, e.spent[0].measure(at, level, fuelOK && !neutral, 0.05))
+	limit(&stored.Energy, &stored.EnergyTypical, e.spent[1].measure(at, energy, energyOK && !neutral, 0.005))
+	if e.rained = e.rained || e.wet || damp(&s.Session.Weather); e.rained {
 		stored = Stored{}
 	}
 	if !fuelOK {
@@ -312,7 +310,7 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	}
 	// Lo guardado solo sirve para avisar de que no se llega, y solo si tampoco
 	// se llega con su consumo típico. Si no, se hace lo mismo que sin él.
-	if (fuel.stored || ve.stored) && (capped || e.last.Action != Stop && !e.fuelShort) && !fuel.short(race) && !ve.short(race) {
+	if (fuel.stored || ve.stored) && !(e.fromStored && e.last.Action == Stop) && !e.fuelShort && !fuel.short(race) && !ve.short(race) {
 		fuel, ve = tanks(Stored{})
 		if missing != "" {
 			ve = tank{}
@@ -324,7 +322,6 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 		e.last, e.window, e.finish, e.fuelShort = Advice{}, window{}, steady{}, false
 	}
 	e.fromStored = fuel.stored || ve.stored
-	e.unproven = e.fromStored && used <= 0 && !fuel.urgent() && !ve.urgent()
 	if fuel.rate == 0 {
 		return e.hold(reasonFewLaps, now)
 	}
@@ -340,7 +337,13 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	if fuel.stored || ve.stored { // con un consumo tan alto se abriría en falso
 		a.FirstStopLap = 0
 	}
-	e.soften(&a)
+	if fuel.stored != ve.stored {
+		measured := fuel
+		if fuel.stored {
+			measured = ve
+		}
+		keepAlert(&a, race, at.laps, measured, e.window)
+	}
 	a.ReserveCut = fuel.cut || ve.cut
 	a.Version, a.ValidUntil = Version, photo.Origin.ReceivedAt+domain.StallLimit
 	few := fuelSamples.count < minSamples || (ve.rate > 0 && energySamples.count < minSamples)
@@ -389,11 +392,14 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	return e.affirm(a, at.laps, now)
 }
 
-// soften quita las prisas a lo que sale de un consumo guardado sin contrastar:
-// dice que no llega y la última vuelta, no «para ya».
-func (e *Engine) soften(a *Advice) {
-	if e.unproven && (a.Alert == AlertNow || a.Alert == AlertSoon) {
-		a.Alert = AlertShort
+// keepAlert no deja que un recurso guardado rebaje el aviso del medido: con él
+// puede no haber ventana, y «vas corto» taparía su «para esta vuelta».
+func keepAlert(a *Advice, race int, completed uint32, measured tank, w window) {
+	if measured.rate == 0 {
+		return
+	}
+	if alone := plan(race, completed, measured, tank{}, &w).Alert; alone == AlertNow || alone == AlertSoon && a.Alert != AlertNow {
+		a.Alert = alone
 	}
 }
 
@@ -414,7 +420,6 @@ func (e *Engine) fuelAlone(photo *domain.Snapshot, missing string, race int, fue
 	if held := e.hold(missing, now); held.Held == Stop || !e.fuelShort {
 		return held
 	}
-	e.soften(&a)
 	return Advice{Version: Version, Action: Stop, Reason: missing, Confidence: Indicative, ValidUntil: photo.Origin.ReceivedAt + domain.StallLimit,
 		RaceLaps: race, MarginLaps: min(a.MarginLaps, 0), Fuel: Resource{LapsLeft: a.Fuel.LapsLeft, PerLap: a.Fuel.PerLap, Dispersion: a.Fuel.Dispersion},
 		MinimumStops: -1, Alert: a.Alert}

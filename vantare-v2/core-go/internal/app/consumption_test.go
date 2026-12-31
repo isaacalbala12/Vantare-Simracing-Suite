@@ -167,8 +167,8 @@ func TestConsumoLlegaAlConsejo(t *testing.T) {
 			a.use.run(consumptionJob{key, consumptionSession{1, laps(5, 2)}})
 		}
 		var got domain.Strategy
-		for second := 150; second <= 160; second++ {
-			s := vuelta(1, second, 10)
+		for second := 150; second <= 220; second++ {
+			s := vuelta(1, second, 10-float64(second-150)/50)
 			a.Derive(s)
 			got = s.State.Player.Strategy.Value
 			for len(a.use.jobs) > 0 {

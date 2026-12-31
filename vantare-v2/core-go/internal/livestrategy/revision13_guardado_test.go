@@ -44,13 +44,15 @@ func casiSeco(laps, scale float64) (dry int) {
 }
 
 func TestGuardadoCasiSeco(t *testing.T) {
-	// Con 1,3 vueltas quedan 2 de 450: se abren con el reloj ya a cero y sin
-	// reloj el motor no aconseja, haya o no consumo guardado.
-	for _, laps := range []float64{2, 3} {
+	for _, laps := range []float64{1.3, 2, 3} {
+		without := 0
 		for _, scale := range []float64{0, 0.85, 1, 1.15} {
 			dry := casiSeco(laps, scale)
 			t.Logf("abierto con %.1f vueltas, guardado x%.2f: %d tirados de 450", laps, scale, dry)
-			if scale > 0 && dry > 0 {
+			// La primera media vuelta es como sin nada guardado: algún caso no llega a tiempo.
+			if scale == 0 {
+				without = dry
+			} else if dry > without {
 				t.Errorf("abierto con %.1f vueltas, guardado x%.2f: %d tirados", laps, scale, dry)
 			}
 		}
@@ -243,11 +245,19 @@ func TestGuardadoNoEnMojado(t *testing.T) {
 		e := New(Config{})
 		e.SetStored(Stored{Fuel: 2, FuelTypical: 2})
 		var a Advice
-		for s := 120.0; s <= 130; s++ {
+		for s := 120.0; s <= 190; s++ {
 			a = carrera(e, s, 10, c.change)
 		}
 		if a.Shown() != c.want {
 			t.Errorf("%s: %+v", name, a)
+		}
+		// Una vez mojado no vuelve, aunque seque.
+		if c.want == "" {
+			for s := 191.0; s <= 198; s++ {
+				if a = carrera(e, s, 10, nil); a.Shown() != "" {
+					t.Errorf("%s y luego seco: %+v", name, a)
+				}
+			}
 		}
 	}
 }
@@ -257,7 +267,7 @@ func TestGuardadoEnergiaYReserva(t *testing.T) {
 	e := New(Config{})
 	e.SetStored(Stored{Fuel: 2, FuelTypical: 2, Energy: .08, EnergyTypical: .08})
 	var a Advice
-	for s := 120.0; s <= 130; s++ {
+	for s := 120.0; s <= 190; s++ {
 		a = carrera(e, s, 80, func(st *domain.State) {
 			st.Cars[0].Class = &domain.Class{Name: "LMGT3"}
 			st.Player.Fuel.Energy = domain.Reliable(.5 - (s-100)/1250)
@@ -273,5 +283,42 @@ func TestGuardadoEnergiaYReserva(t *testing.T) {
 	full.reserve = Reserve{Laps: 1}
 	if !full.short(5) {
 		t.Error("con la reserva del plan no llega")
+	}
+}
+
+// La gasolina ya medida por el núcleo dice «para esta vuelta» igual, y en la
+// misma foto, haya o no energía guardada: acertada, o tan alta que por ella no
+// habría ni ventana.
+func TestGuardadoNoTocaElRecursoMedido(t *testing.T) {
+	for name, c := range map[string]struct{ stored, energy float64 }{
+		"acertada": {.0167, .9}, "inflada": {.03, .025},
+	} {
+		engines := [2]*Engine{New(Config{}), New(Config{})}
+		engines[1].SetStored(Stored{Fuel: 2, FuelTypical: 2, Energy: c.stored, EnergyTypical: c.stored})
+		now := 0
+		for n := range 600 {
+			s := 120 + float64(n)*.2
+			var got [2]Advice
+			for i, e := range engines {
+				got[i] = carrera(e, s, 4.6, func(st *domain.State) {
+					st.Cars[0].Class = &domain.Class{Name: "LMGT3"}
+					st.Player.Fuel.Energy = domain.Reliable(c.energy - (s-100)/6000)
+					st.Player.Fuel.PerLapL = domain.Estimated(2.0)
+					for lap := range 3 {
+						st.Player.Fuel.History[lap] = domain.FuelLap{Lap: uint32(lap), Liters: 2, Ok: true}
+					}
+				})
+			}
+			if got[0].Alert != AlertNow {
+				continue // antes de «para esta vuelta» la energía puede pedirlo ya
+			}
+			now++
+			if got[1].Alert != AlertNow || got[0].Shown() != got[1].Shown() || got[0].Fuel.PerLap != got[1].Fuel.PerLap {
+				t.Fatalf("%s, %.1f s: sin guardado %+v\ncon él %+v", name, s, got[0], got[1])
+			}
+		}
+		if now == 0 {
+			t.Fatal(name, "no llega a «para esta vuelta»")
+		}
 	}
 }

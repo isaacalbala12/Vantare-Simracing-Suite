@@ -77,10 +77,11 @@ func newConsumption(dir string) *consumption {
 
 func watchConsumption(ctx context.Context, dir string) *consumption {
 	c := newConsumption(dir)
+	// Antes de la goroutine: al volver, ella ya no toca el disco sin trabajo.
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		log.Printf("vantare: sin carpeta para el consumo: %v", err)
+	}
 	guard.Go("consumo guardado", func() {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			log.Printf("vantare: sin carpeta para el consumo: %v", err)
-		}
 		for {
 			select {
 			case job := <-c.jobs:

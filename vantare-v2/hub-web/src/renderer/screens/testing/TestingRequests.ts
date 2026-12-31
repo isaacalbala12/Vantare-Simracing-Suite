@@ -26,11 +26,12 @@ export async function testingRequest(
   client: Client,
   request: Exclude<Request, { method: "window.close" }>,
   signal: AbortSignal,
+  apply = false,
 ) {
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted();
     try {
-      const reply = await client.request(request);
+      const reply = await client.request(request, undefined, undefined, apply);
       signal.throwIfAborted();
       return reply;
     } catch (error) {

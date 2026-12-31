@@ -21,7 +21,7 @@ import {
   it,
   vi,
 } from "vitest";
-import type { CatalogView } from "../src/contract/generated/contract";
+import type { CatalogView, Request } from "../src/contract/generated/contract";
 import { HostProvider } from "../src/renderer/app/Host";
 import { Client, HostFailure } from "../src/renderer/bridge/client";
 import { appText as text } from "../src/renderer/i18n/launcher-apps";
@@ -122,6 +122,22 @@ describe("el plazo de «Deshacer»", () => {
     await wait(1000);
     expect(sent()).toHaveLength(1);
   });
+  it("se para con el teclado en el aviso y sigue al salir", async () => {
+    const sent = await removed();
+    const action = screen.getByRole("button", { name: undoText.undo });
+    await wait(1000);
+    // jsdom no sabe qué foco viene del teclado: se le dice.
+    const matches = action.matches.bind(action);
+    vi.spyOn(action, "matches").mockImplementation(
+      (selector) => selector === ":focus-visible" || matches(selector),
+    );
+    act(() => action.focus());
+    await wait(undoMs * 2);
+    expect(sent()).toHaveLength(0);
+    act(() => action.blur());
+    await wait(undoMs);
+    expect(sent()).toHaveLength(1);
+  });
   it("se aplica antes de contestar al cierre de Vantare", async () => {
     const sends = vi.spyOn(
       Client.prototype as unknown as { send(message: unknown): void },
@@ -139,6 +155,148 @@ describe("el plazo de «Deshacer»", () => {
     expect(sends.mock.calls[answer()]?.[0]).toMatchObject({ allow: true });
     expect(sent()).toHaveLength(1);
   });
+});
+
+describe("cerrar con un borrado pendiente", () => {
+  type Message = {
+    kind: string;
+    id?: number;
+    allow?: boolean;
+    request?: Request;
+  };
+  type Wire = {
+    send(message: Message): void;
+    beginClose(why: string): void;
+    port: MessagePort;
+  };
+  /** Lo que va al anfitrión, con la opción de dejar peticiones sin salir. */
+  async function removed() {
+    const wire = Client.prototype as unknown as Wire;
+    const send = wire.send;
+    const held: (() => void)[] = [];
+    const messages: Message[] = [];
+    let muted: string | undefined;
+    let failing: string | undefined;
+    vi.spyOn(wire, "send").mockImplementation(function (
+      this: Wire,
+      message: Message,
+    ) {
+      messages.push(message);
+      if (message.request && message.request.method === muted)
+        held.push(() => send.call(this, message));
+      else if (message.request && message.request.method === failing)
+        queueMicrotask(() =>
+          this.port.onmessage?.({
+            data: { kind: "failure", id: message.id, error: { kind: "io" } },
+          } as MessageEvent),
+        );
+      else send.call(this, message);
+    });
+    const clients = vi.spyOn(Client.prototype, "subscribe");
+    mount();
+    const remove = await screen.findByRole("button", {
+      name: "Eliminar Vantare Overlay",
+    });
+    const client = clients.mock.contexts[0] as Client;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fireEvent.click(remove);
+    return {
+      client,
+      mute: (method: string) => {
+        muted = method;
+      },
+      fail: (method: string) => {
+        failing = method;
+      },
+      async release() {
+        muted = undefined;
+        await act(async () => {
+          for (const go of held.splice(0)) go();
+        });
+      },
+      sent: () =>
+        messages.filter((m) => m.request?.method === "launcher.app.remove")
+          .length,
+      answer: () => messages.find((m) => m.kind === "closeAnswer")?.allow,
+      /** Pide el cierre y espera a que el anfitrión lo devuelva. */
+      async close() {
+        let asked = false;
+        const off = client.listen((message) => {
+          asked ||= message.kind === "closeRequested";
+        });
+        act(() => client.closeWindow());
+        await waitFor(() => expect(asked).toBe(true));
+        off();
+      },
+    };
+  }
+  const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  afterEach(() => vi.useRealTimers());
+
+  it("borra aunque el plazo venza mientras el cierre espera otra petición", async () => {
+    const hub = await removed();
+    hub.mute("core.get");
+    void hub.client.request({ method: "core.get" }).catch(() => {});
+    await hub.close();
+    await wait(undoMs + 500);
+    await hub.release();
+    await waitFor(() => expect(hub.answer()).toBe(true));
+    expect(hub.sent()).toBe(1);
+  });
+  it("borra aunque la X caiga entre las dos peticiones del borrado", async () => {
+    const hub = await removed();
+    hub.mute("launcher.catalog");
+    await wait(undoMs + 100);
+    await hub.close();
+    await wait(100);
+    await hub.release();
+    await waitFor(() => expect(hub.answer()).toBe(true));
+    expect(hub.sent()).toBe(1);
+  });
+  it("aplica lo pendiente al salir desde la bandeja", async () => {
+    const hub = await removed();
+    act(() => (hub.client as unknown as Wire).beginClose("controlEof"));
+    await waitFor(() => expect(hub.answer()).toBe(true));
+    expect(hub.sent()).toBe(1);
+  });
+  it.each(["antes de la X", "con la X"])(
+    "con el núcleo mudo cierra a los pocos segundos (borrado empezado %s)",
+    async (when) => {
+      const hub = await removed();
+      hub.mute("launcher.catalog");
+      if (when === "antes de la X") await wait(undoMs + 100);
+      await hub.close();
+      await wait(1500);
+      expect(hub.answer()).toBeUndefined();
+      await wait(1000);
+      expect(hub.answer()).toBe(true);
+    },
+  );
+  it("una segunda X durante la espera cierra ya", async () => {
+    const hub = await removed();
+    hub.mute("launcher.catalog");
+    await hub.close();
+    await wait(300);
+    expect(hub.answer()).toBeUndefined();
+    await hub.close();
+    await wait(100);
+    expect(hub.answer()).toBe(true);
+  });
+  it.each(["al cerrar", "mientras el cierre espera otra cosa"])(
+    "no cierra si el borrado falla con respuesta %s",
+    async (when) => {
+      const hub = await removed();
+      hub.fail("launcher.app.remove");
+      if (when !== "al cerrar") {
+        hub.mute("core.get");
+        void hub.client.request({ method: "core.get" }).catch(() => {});
+        await hub.close();
+        await wait(undoMs + 500);
+        await hub.release();
+      } else await hub.close();
+      await waitFor(() => expect(hub.answer()).toBe(false));
+    },
+  );
 });
 
 function CatalogScreen() {

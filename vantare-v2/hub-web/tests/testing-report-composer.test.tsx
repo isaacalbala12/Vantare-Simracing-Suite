@@ -784,6 +784,20 @@ it("discarding the report cancels the pending screenshot removal", async () => {
   expect(screen.queryByText(undoText.undo)).toBeNull();
 });
 
+it("closing without saving cancels the pending screenshot removal", async () => {
+  const { after } = await removedShot(false, () =>
+    vi.useFakeTimers({ shouldAdvanceTime: true }),
+  );
+  try {
+    edit();
+    await act(async () => reports.confirmCloseWithoutSave());
+    await act(() => vi.advanceTimersByTimeAsync(undoMs + 1000));
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(after()).toEqual([]);
+});
+
 it("does not remove anything once the account is another one", async () => {
   // El plazo del aviso, con el reloj de la prueba.
   const { after, accountChanged } = await removedShot(false, () =>

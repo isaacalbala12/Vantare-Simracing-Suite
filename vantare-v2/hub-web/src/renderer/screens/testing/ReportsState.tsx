@@ -179,7 +179,11 @@ function useReportsState() {
     setMessage(draftConflictText);
     // Keep this editor's fields. The winning draft is an observation, not consent to resend.
   }
-  function request(request: Exclude<Request, { method: "window.close" }>) {
+  function request(
+    request: Exclude<Request, { method: "window.close" }>,
+    /** Se hace aunque Vantare se esté cerrando. */
+    apply = false,
+  ) {
     const epoch = generation.current;
     const signal = cancellation.current.signal;
     const operation = queue.current
@@ -192,7 +196,7 @@ function useReportsState() {
         setFailure(undefined);
         failedRequest.current = undefined;
         try {
-          const reply = await testingRequest(client, request, signal);
+          const reply = await testingRequest(client, request, signal, apply);
           if (epoch !== generation.current)
             throw new Error("report session changed");
           return reply;
@@ -689,11 +693,10 @@ function useReportsState() {
         setFailure("rejected");
         throw new HostFailure({ kind: "rejected" });
       }
-      const reply = await request({
-        method: "report.removeScreenshot",
-        id,
-        fields,
-      });
+      const reply = await request(
+        { method: "report.removeScreenshot", id, fields },
+        true,
+      );
       if (reply.method !== "report.removeScreenshot")
         throw new Error("unexpected screenshot reply");
       draftRevision.current = reply.value.revision;
@@ -798,6 +801,8 @@ function useReportsState() {
     };
     setCloseConfirmation(false);
     setCloseSaveFailed(false);
+    // Un borrado de captura mandaría también el texto que se descarta.
+    void cancelRemovals(client ?? document);
     // Start a new close negotiation after the veto. The guard only consumes this one-shot permission.
     client.closeWindow();
   }

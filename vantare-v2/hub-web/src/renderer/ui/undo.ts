@@ -2,7 +2,7 @@ import { useCallback, useSyncExternalStore } from "react";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { useDrafts } from "../app/drafts";
 import { useHost } from "../app/Host";
-import type { Client } from "../bridge/client";
+import { type Client, HostFailure } from "../bridge/client";
 import { undoText } from "../i18n/undo.es";
 import { useToastManager } from "./Layers";
 
@@ -102,13 +102,17 @@ export function useUndo() {
   );
 }
 
+/** `unanswered`: el núcleo no ha dicho nada, así que no retiene el cierre. */
+type Outcome = "done" | "failed" | "unanswered";
 type Held = {
   ids: ReadonlySet<string>;
   queue: Promise<unknown>;
   /** Los que aún se pueden deshacer. */
   waiting: Map<string, { apply: () => void; cancel: () => void }>;
-  /** Los que se están borrando; cada uno dice si lo consiguió. */
-  running: Set<Promise<boolean>>;
+  /** Los que se están borrando; cada uno dice cómo acabó. */
+  running: Set<Promise<Outcome>>;
+  /** Uno ha fallado con respuesta mientras Vantare se cerraba. */
+  refused: boolean;
 };
 const stores = new WeakMap<object, StoreApi<Held>>();
 function storeOf(scope: object) {
@@ -119,6 +123,7 @@ function storeOf(scope: object) {
       queue: Promise.resolve(),
       waiting: new Map(),
       running: new Set(),
+      refused: false,
     }));
     stores.set(scope, store);
   }
@@ -135,7 +140,7 @@ export async function flushRemovals(scope: object) {
   const had = waiting.size > 0 || running.size > 0;
   for (const removal of [...waiting.values()]) removal.apply();
   const results = await Promise.all([...running]);
-  return { had, ok: results.every(Boolean) };
+  return { had, ok: results.every((result) => result === "done") };
 }
 
 /**
@@ -155,10 +160,19 @@ function applyOnClose(client: Client, scope: object) {
   closing.set(client, scopes);
   if (scopes.has(scope)) return;
   scopes.add(scope);
+  const store = storeOf(scope);
+  client.onCloseSettled(() => store.setState({ refused: false }));
   client.addCloseTask(() => {
-    const { waiting, running } = storeOf(scope).getState();
+    const { waiting, running, refused } = store.getState();
+    if (refused) return Promise.resolve(false);
     if (waiting.size + running.size === 0) return;
-    return flushRemovals(scope).then(({ ok }) => ok);
+    for (const removal of [...waiting.values()]) removal.apply();
+    const all = [...running];
+    return new Promise((resolve) => {
+      for (const done of all)
+        void done.then((result) => result === "failed" && resolve(false));
+      void Promise.all(all).then(() => resolve(true));
+    });
   });
 }
 
@@ -206,8 +220,16 @@ export function useDelayedRemoval(scope: object) {
           const done = queue
             .then(() => (alive() ? commit(alive) : undefined))
             .then(
-              () => true,
-              () => false,
+              (): Outcome => "done",
+              (error: unknown): Outcome => {
+                if (
+                  error instanceof HostFailure &&
+                  error.detail.kind === "coreUnavailable"
+                )
+                  return "unanswered";
+                if (client?.isClosing) store.setState({ refused: true });
+                return "failed";
+              },
             )
             .finally(() => {
               running.delete(done);

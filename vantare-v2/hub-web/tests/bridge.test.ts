@@ -168,10 +168,12 @@ describe("lo pendiente al cerrar", () => {
       client.start();
       let applied = false;
       client.addCloseTask(() =>
-        client.request({ method: "core.get" }).then(() => {
-          applied = true;
-          return scene.ok;
-        }),
+        client
+          .request({ method: "core.get" }, undefined, undefined, true)
+          .then(() => {
+            applied = true;
+            return scene.ok;
+          }),
       );
       if (scene.live)
         void client.request({ method: "diagnostics.prepare" }).catch(() => {});

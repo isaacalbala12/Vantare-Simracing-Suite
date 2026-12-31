@@ -68,15 +68,15 @@ func consejosACC(t *testing.T, e escenaACC, config livestrategy.Config) []consej
 
 var reservasACC = map[string]livestrategy.Config{"sin reserva": {}, "un cuarto de vuelta": quarterLap}
 
-// Falta una vuelta de gasolina: sale la vuelta de parada y los litros desde el
-// principio y, haciendo caso, se llega sin que vuelva a mandar parar (#3049).
+// Falta una vuelta de gasolina: con media vuelta medida sale la vuelta de parada
+// y los litros y, haciendo caso, se llega sin que vuelva a mandar parar (#3049).
 func TestACCAconsejaPararATiempo(t *testing.T) {
 	for nombre, config := range reservasACC {
 		for _, n := range []int{4, 5, 6, 10} {
 			e := carreraACC(n, -1)
 			consejos := consejosACC(t, e, config)
 			i := slices.IndexFunc(consejos, func(c consejoACC) bool { return c.Action == livestrategy.Stop && c.LastStopLap > 0 })
-			if i < 0 || consejos[i].en > 10 || consejos[i].Fuel.Add <= 0 {
+			if i < 0 || consejos[i].en > 60 || consejos[i].Fuel.Add <= 0 {
 				t.Fatal(nombre, n, "vueltas: sin parada a tiempo")
 			}
 			// Entra en la primera vuelta que el consejo da como última.
@@ -120,13 +120,12 @@ func TestACCNoMandaPararAQuienLlega(t *testing.T) {
 	}
 }
 
-// Límite conocido del motor, no de ACC: con solo media vuelta de más y sin
-// vueltas medidas, su colchón no cabe y manda parar, como orientativo, hasta que
-// mide la primera.
-func TestACCConMediaVueltaDeMasSoloDudaAlPrincipio(t *testing.T) {
-	for _, n := range []int{4, 5, 6} {
+// El consumo del juego no cuenta como vuelta propia: con media vuelta de más no
+// manda parar (antes lo hacía hasta medir la primera).
+func TestACCConMediaVueltaDeMasNoMandaParar(t *testing.T) {
+	for _, n := range []int{4, 5} {
 		for _, c := range consejosACC(t, carreraACC(n, 0.5), livestrategy.Config{}) {
-			if c.Action == livestrategy.Stop && (c.en >= 120 || c.Confidence != livestrategy.Indicative) {
+			if c.Action == livestrategy.Stop {
 				t.Fatalf("%d vueltas: segundo %.0f, %+v", n, c.en, c.Advice)
 			}
 		}

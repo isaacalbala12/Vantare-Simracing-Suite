@@ -23,15 +23,11 @@ const entries: readonly {
 ];
 type Module = "analysis" | "engineer" | "strategy";
 /**
- * Lo que está en pruebas pide además el interruptor «Funciones en pruebas»
- * (Ajustes › General). Cuando un módulo salga, se quita de aquí y de
- * `inTesting` en core-go/internal/rights/catalog.go.
+ * Lo que abre además el interruptor «Análisis y Estrategia» (Ajustes ›
+ * General). El Ingeniero no está: va solo con su permiso. Cuando un módulo
+ * salga, se quita de aquí y de `inTesting` en core-go/internal/rights/catalog.go.
  */
-export const inTesting: readonly Module[] = [
-  "analysis",
-  "engineer",
-  "strategy",
-];
+export const inTesting: readonly Module[] = ["analysis", "strategy"];
 const verified = (access: AccessView) => access.verified && !access.blocked;
 /** Esto solo decide qué enseña el Hub: el derecho lo da y lo exige el núcleo. */
 export function opens(

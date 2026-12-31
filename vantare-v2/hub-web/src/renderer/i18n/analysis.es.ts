@@ -17,6 +17,8 @@ const lostCause = {
 export const analysisText = {
   title: "Análisis",
   recordings: "Grabaciones",
+  games: { lmu: "LMU", acc: "ACC" },
+  unknownGame: "Juego sin identificar",
   laps: "Vueltas",
   today: "Hoy",
   yesterday: "Ayer",

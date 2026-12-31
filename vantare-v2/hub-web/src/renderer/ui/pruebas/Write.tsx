@@ -22,12 +22,7 @@ import { Button } from "../Button";
 import { Callout } from "../Data";
 import { DiscardReportDialog } from "../DiscardReportDialog";
 import { Checkbox, Segmented, Select, Switch, Textarea } from "../Forms";
-
-/** El registro sin los dos campos del texto, que se enseña aparte. */
-function logOnly(payload: string) {
-  const { p_title, p_body, ...log } = JSON.parse(payload);
-  return JSON.stringify(log, null, 2);
-}
+import { LogView } from "./LogView";
 
 const places = reportModules.map(([value, label]) => ({
   value,
@@ -483,7 +478,7 @@ export function Write() {
           ) : (
             !state.error && <p role="status">{text.preparing}</p>
           )}
-          {shownLog && <pre className="h-pruebas-log">{logOnly(shownLog)}</pre>}
+          {shownLog && <LogView payload={shownLog} />}
           {log && !shownLog && !sending && available && <p>{text.preparing}</p>}
           {sending && preview && (
             <>

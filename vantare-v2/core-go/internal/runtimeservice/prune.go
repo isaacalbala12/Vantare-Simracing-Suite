@@ -63,6 +63,10 @@ func dropStrayInfo(directory string, now time.Time) {
 	}
 	for _, entry := range entries {
 		base, ok := strings.CutSuffix(entry.Name(), flows.RecordingInfoSuffix)
+		if !ok {
+			base, ok = strings.CutSuffix(entry.Name(), flows.RecordingGameSuffix)
+			base += ".duckdb"
+		}
 		if !ok || !isDatabase(base) || !entry.Type().IsRegular() {
 			continue
 		}
@@ -310,8 +314,10 @@ func remove(c candidate) error {
 	if err := deleteExclusive(c.path); err != nil {
 		return err
 	}
-	if err := os.Remove(info(c.path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		log.Printf("poda %s: %v", c.name, err)
+	for _, note := range []string{info(c.path), flows.RecordingGamePath(c.path)} {
+		if err := os.Remove(note); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			log.Printf("poda %s: %v", c.name, err)
+		}
 	}
 	return nil
 }

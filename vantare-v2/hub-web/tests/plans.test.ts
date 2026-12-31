@@ -7,6 +7,7 @@ import {
   lock,
   navigation,
   opens,
+  railMenu,
   visible,
 } from "../src/renderer/app/navigation";
 
@@ -46,10 +47,12 @@ describe.each(accounts)("%s", (name, access) => {
     const view = access(testing);
     const list = testing ? inTesting : [];
     const entitled = ["Founders", "Tester"].includes(name);
-    for (const module of modules)
+    for (const module of ["analysis", "strategy"] as const)
       expect(opens(module, view, toggle, list)).toBe(
         testing ? entitled && toggle : entitled || name === "Pro",
       );
+    // El Ingeniero va con su permiso: el interruptor no lo toca.
+    expect(opens("engineer", view, toggle, list)).toBe(view.engineer);
     // El interruptor solo se ofrece a quien le sirve.
     expect(holdsTesting(view, list)).toBe(testing && entitled);
   });
@@ -79,4 +82,32 @@ it("un derecho de una cuenta bloqueada o sin verificar no enseña nada", () => {
     expect(visible("calendar", view)).toBe(false);
     expect(lock("calendar", view)).toBeTruthy();
   }
+});
+
+// «Análisis y Estrategia» y el Ingeniero, en los dos sentidos (issue 3049).
+describe("el interruptor «Análisis y Estrategia»", () => {
+  const rail = (view: AccessView, toggle: boolean) =>
+    railMenu(view, toggle).map((item) => item.id);
+
+  it("no abre el Ingeniero a quien no tiene su permiso", () => {
+    const view = { ...all, engineer: false };
+    expect(opens("analysis", view, true)).toBe(true);
+    expect(opens("strategy", view, true)).toBe(true);
+    expect(opens("engineer", view, true)).toBe(false);
+    expect(visible("engineer", view, true)).toBe(false);
+    expect(rail(view, true)).not.toContain("engineer");
+  });
+
+  it("apagado no cierra el Ingeniero a quien sí lo tiene", () => {
+    const view = { ...free, engineer: true };
+    for (const toggle of [false, true]) {
+      expect(visible("engineer", view, toggle)).toBe(true);
+      expect(rail(view, toggle)).toContain("engineer");
+      expect(lock("engineer", view, toggle)).toBeUndefined();
+    }
+    expect(opens("analysis", view, true)).toBe(false);
+    expect(opens("strategy", view, true)).toBe(false);
+    // Sin nada que abrir, el interruptor no se ofrece.
+    expect(holdsTesting(view)).toBe(false);
+  });
 });

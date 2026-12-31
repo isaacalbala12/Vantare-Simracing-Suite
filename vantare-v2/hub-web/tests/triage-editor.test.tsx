@@ -2,12 +2,19 @@
 
 // «Adjuntar el registro»: va dentro del informe, en un solo envío y con una sola
 // revisión, con lo escrito tal cual.
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Client } from "../src/renderer/bridge/client";
 import { reportText } from "../src/renderer/i18n/testing-report";
 import { testingTriageText } from "../src/renderer/i18n/testing-triage";
 import { pruebasText as ui } from "../src/renderer/screens/testing/pruebas.es";
+import { LogView } from "../src/renderer/ui/pruebas/LogView";
 import {
   box,
   button,
@@ -155,4 +162,45 @@ it("drops a review that arrives after switching the log", async () => {
   await act(async () => deliver?.());
   await waitFor(() => expect(reports.busy).toBe(false));
   expect(reports.preview).toBeUndefined();
+});
+
+it("reads the log as text and keeps the whole technical detail folded", async () => {
+  const accepted = "2026-11-10T12:00:00Z";
+  const content = JSON.stringify([
+    { level: "ERROR", module: "services", relative_ms: 61000 },
+    { level: "INFO", module: "services", relative_ms: 3000 },
+  ]);
+  const payload = JSON.stringify({
+    p_title: "x",
+    p_body: "x",
+    p_context: { consent: { accepted_at: accepted } },
+    p_attachments: [{ kind: "app_log", content, sha256: "0" }],
+  });
+  render(<LogView payload={payload} />);
+  const clock = (ago: number) =>
+    new Date(Date.parse(accepted) - ago).toLocaleTimeString("es-ES");
+  const rows = screen.getAllByRole("listitem").map((row) => row.textContent);
+  expect(rows).toEqual([
+    `${clock(61000)}${ui.logFailed}${ui.logError}`,
+    `${clock(3000)}${ui.logDone}${ui.logInfo}`,
+  ]);
+  const detail = document.querySelector("details");
+  expect(detail?.open).toBe(false);
+  // Entero, salvo los dos campos del texto, que se enseñan aparte.
+  const { p_title, p_body, ...rest } = JSON.parse(payload);
+  expect(JSON.parse(log()?.textContent ?? "")).toEqual(rest);
+});
+
+it("says when the log was cut instead of claiming it is empty", () => {
+  const cut = { kind: "app_log", content: 'vel":"INFO"}]' };
+  render(<LogView payload={JSON.stringify({ p_attachments: [cut] })} />);
+  expect(screen.getByText(ui.logCut)).toBeTruthy();
+  expect(screen.queryByText(ui.logEmpty)).toBeNull();
+  expect(log()?.textContent).toContain("app_log");
+});
+
+it("does not invent events when the log carries none", () => {
+  render(<LogView payload={JSON.stringify({ p_attachments: [] })} />);
+  expect(screen.queryByRole("listitem")).toBeNull();
+  expect(screen.getByText(ui.logEmpty)).toBeTruthy();
 });

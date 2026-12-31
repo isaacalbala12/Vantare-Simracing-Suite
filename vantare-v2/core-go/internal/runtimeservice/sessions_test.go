@@ -18,6 +18,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"vantare/core/internal/domain"
+	"vantare/core/internal/flows"
 	"vantare/core/internal/hubhost/analysis"
 )
 
@@ -281,6 +282,11 @@ func TestChangingGameStartsAnotherRecordingAtOnce(t *testing.T) {
 	g.until(func() bool { return len(g.s.closing) == 0 && third.worker != nil })
 	if files := recordings(t, dir); len(files) != 3 {
 		t.Fatal(files)
+	}
+	// Cada grabación dice su juego, también la de ACC, que se abrió tarde.
+	for i, want := range []string{"lmu", "acc", "lmu"} {
+		file := recordings(t, dir)[i]
+		g.until(func() bool { return flows.ReadRecordingGame(file) == want })
 	}
 	if second.opening || second.failed {
 		t.Fatal("la toma que se estaba abriendo quedó colgada")

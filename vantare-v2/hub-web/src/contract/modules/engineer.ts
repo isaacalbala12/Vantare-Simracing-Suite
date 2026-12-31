@@ -1,4 +1,5 @@
 import {
+  engineerChatters,
   engineerFamilies,
   engineerKeyStates,
   engineerLocales,
@@ -22,6 +23,7 @@ function prefs(value: unknown): boolean {
       "locale",
       "volume",
       "radioNoise",
+      "chatter",
       "muteKey",
       "spotter",
       "flags",
@@ -33,6 +35,7 @@ function prefs(value: unknown): boolean {
       bool(value[key]),
     ) &&
     oneOf(value.locale, engineerLocales) &&
+    oneOf(value.chatter, engineerChatters) &&
     integer(value.volume) &&
     value.volume <= 100 &&
     integer(value.radioNoise) &&

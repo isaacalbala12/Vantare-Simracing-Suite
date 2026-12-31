@@ -34,6 +34,8 @@ export const engineer = {
     "Con el volumen a cero, los avisos quedan en «Qué te dijo» como «Solo escrito».",
   missingVoice: (voice: string) =>
     `La voz en ${voice.toLowerCase()} no está en este PC: los avisos quedan en «Qué te dijo».`,
+  textOnly: (voice: string) =>
+    `En ${voice.toLowerCase()} no hay voz: los avisos quedan escritos en «Qué te dijo».`,
   soundsSo: "Así sonará en pista.",
   unreadable:
     "No se pudieron leer tus ajustes: ves los de fábrica. Si cambias algo, se guarda una copia del archivo antes.",
@@ -47,10 +49,14 @@ export const engineer = {
   account: "Ver mi cuenta",
   test: "Probar la voz",
   testing: "Probando",
+  testingVoice: "Probando la voz",
+  raiseVolume: "Subir el volumen",
+  support: "Soporte en Discord",
   useSpanish: "Usar la voz en español",
 
   sound: "Cómo suena",
-  voice: "Voz",
+  voice: "Idioma",
+  voiceOnly: "Voz solo en español",
   writtenIn: "Idioma de los avisos",
   volume: "Volumen",
   radioNoise: "Ruido de radio",
@@ -79,8 +85,12 @@ export const engineer = {
   } satisfies Record<EngineerLocale, string>,
 
   about: "De qué te habla",
-  level: "Cuánto te habla",
-  levels: { danger: "Solo peligro", normal: "Lo normal", all: "Todo" },
+  level: "Cuánto habla",
+  levels: { low: "Poco", normal: "Normal" },
+  levelHelp: {
+    low: "Solo coches al lado, banderas, limitador y últimos litros.",
+    normal: "Lo de Poco, más medio depósito y la entrada y salida de boxes.",
+  },
   families: {
     spotter: [
       "Coches al lado",
@@ -122,7 +132,8 @@ export const engineer = {
   how: "Cómo es",
   howVoice: "Una voz grabada, sin conexión",
   howWritten: "Escritas, sin voz",
-  howPhrases: "Frases cortas y siempre iguales",
+  howPhrases: "Frases cortas",
+  howVaried: "Frases cortas que van cambiando",
   howRows: [
     ["No toca nada del juego", "Ni el menú de boxes"],
     ["Al acabar, lo repasas", "Qué te dijo y cuándo"],

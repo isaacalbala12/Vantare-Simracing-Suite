@@ -1,6 +1,7 @@
 package engineer
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -18,17 +19,20 @@ type Prefs struct {
 	Locale  string `json:"locale"`
 	Volume  uint8  `json:"volume"`
 	// RadioNoise va de 0 a 100.
-	RadioNoise uint8  `json:"radioNoise"`
-	MuteKey    string `json:"muteKey"`
-	Spotter    bool   `json:"spotter"`
-	Flags      bool   `json:"flags"`
-	Fuel       bool   `json:"fuel"`
-	Pitstops   bool   `json:"pitstops"`
-	Laps       bool   `json:"laps"`
+	RadioNoise uint8 `json:"radioNoise"`
+	// Chatter es "low", "normal" o "high"; la pantalla no recibe el vacío.
+	Chatter  string `json:"chatter"`
+	MuteKey  string `json:"muteKey"`
+	Spotter  bool   `json:"spotter"`
+	Flags    bool   `json:"flags"`
+	Fuel     bool   `json:"fuel"`
+	Pitstops bool   `json:"pitstops"`
+	Laps     bool   `json:"laps"`
 }
 
 func prefsOf(s ipc.EngineerSettings2) Prefs {
-	return Prefs{Enabled: s.Enabled, Locale: s.Locale, Volume: s.Volume, RadioNoise: s.RadioNoise,
+	return Prefs{Chatter: cmp.Or(s.Chatter, "normal"),
+		Enabled: s.Enabled, Locale: s.Locale, Volume: s.Volume, RadioNoise: s.RadioNoise,
 		MuteKey: s.MuteKey, Spotter: s.Spotter,
 		Flags: s.Families.Flags, Fuel: s.Families.Fuel, Pitstops: s.Families.Pitstops, Laps: s.Families.Laps}
 }
@@ -36,6 +40,10 @@ func prefsOf(s ipc.EngineerSettings2) Prefs {
 func (p Prefs) apply(s ipc.EngineerSettings2) ipc.EngineerSettings2 {
 	s.Enabled, s.Locale, s.Volume, s.MuteKey, s.Spotter = p.Enabled, p.Locale, p.Volume, p.MuteKey, p.Spotter
 	s.RadioNoise = p.RadioNoise
+	// «normal» no se escribe en un archivo que no lo tenía: queda como estaba.
+	if s.Chatter != "" || p.Chatter != "normal" {
+		s.Chatter = p.Chatter
+	}
 	s.Families = ipc.EngineerFamilies{Fuel: p.Fuel, Flags: p.Flags, Pitstops: p.Pitstops, Laps: p.Laps}
 	return s
 }

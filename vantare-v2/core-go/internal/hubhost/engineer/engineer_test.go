@@ -149,7 +149,7 @@ func TestSettingsStartFromTheOldDocumentAndNeverTouchIt(t *testing.T) {
 	f := setup(t)
 	f.write("engineer.json", oldV1)
 	v := f.get()
-	if v.Unreadable || v.Settings != (Prefs{Locale: "en", Volume: 0, RadioNoise: 30, Spotter: true, Fuel: true, Pitstops: true}) {
+	if v.Unreadable || v.Settings != (Prefs{Chatter: "normal", Locale: "en", Volume: 0, RadioNoise: 30, Spotter: true, Fuel: true, Pitstops: true}) {
 		t.Fatalf("%+v", v)
 	}
 	if v.Phrases[0] != (Phrase{"spotter", "spotter.car_left", "Car left"}) || len(v.Phrases) != 4 {
@@ -192,6 +192,35 @@ func TestSaveNeedsTheDocumentToStayAsItWasRead(t *testing.T) {
 	f.write("engineer-2.json", strings.Replace(f.read("engineer-2.json"), `"volume": 0`, `"volume": 9`, 1))
 	if _, err := f.save(v.Settings, v.Revision); !errors.As(err, &failure) || failure.Kind != "engineerConflict" || f.get().Settings.Volume != 9 {
 		t.Fatal(err)
+	}
+}
+
+func TestChatterAndSavedLapsSurviveTheScreen(t *testing.T) {
+	f := setup(t)
+	f.write("engineer.json", strings.Replace(oldV1, `"laps":false`, `"laps":true`, 1))
+	save := func(change func(*Prefs)) string {
+		t.Helper()
+		v := f.get()
+		change(&v.Settings)
+		if _, err := f.save(v.Settings, v.Revision); err != nil {
+			t.Fatal(err)
+		}
+		return f.read("engineer-2.json")
+	}
+	// Sin elegirlo se ve Normal y no se escribe.
+	if written := save(func(p *Prefs) { p.Volume = 40 }); strings.Contains(written, "chatter") || !strings.Contains(written, `"laps": true`) {
+		t.Fatal(written)
+	}
+	if written := save(func(p *Prefs) { p.Chatter = "low" }); !strings.Contains(written, `"chatter": "low"`) {
+		t.Fatal(written)
+	}
+	// Elegido antes, volver a Normal sí se escribe.
+	if written := save(func(p *Prefs) { p.Chatter = "normal" }); !strings.Contains(written, `"chatter": "normal"`) {
+		t.Fatal(written)
+	}
+	f.write("engineer-2.json", strings.Replace(f.read("engineer-2.json"), `"chatter": "normal"`, `"chatter": "high"`, 1))
+	if written := save(func(p *Prefs) { p.Flags = false }); !strings.Contains(written, `"chatter": "high"`) || !strings.Contains(written, `"laps": true`) {
+		t.Fatal(written)
 	}
 }
 

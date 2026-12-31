@@ -1,15 +1,17 @@
-import { useMutation } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
-  type EngineerFamily,
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import {
   type EngineerKeyRejection,
-  type EngineerPreviewResult,
   type EngineerView,
-  engineerFamilies,
   engineerLocales,
 } from "../../../contract/generated/contract";
+import { discordSupportUrl } from "../../../shared/support";
 import { useAcc } from "../../app/AccState";
-import { useHost } from "../../app/Host";
 import { Glyph } from "../../assets/icons/Glyph";
 import { acc as accText } from "../../i18n/acc.es";
 import { keys as keysText } from "../../i18n/ajustes.es";
@@ -26,53 +28,23 @@ import {
 } from "../hub-shortcuts";
 import { Apartado, Fila } from "../kit/Apartado";
 import { shake } from "../kit/motion";
-import { mmss, type useEngineer, useRace, useRaces } from "./data";
+import {
+  mmss,
+  shownFamilies,
+  type useEngineer,
+  useRace,
+  useRaces,
+} from "./data";
+import { testPhrase, type useVoiceTest } from "./voice-test";
 
 type State = ReturnType<typeof useEngineer> & { view: EngineerView };
 
-const levels: Record<"danger" | "normal" | "all", EngineerFamily[]> = {
-  danger: ["spotter", "flags"],
-  normal: ["spotter", "flags", "fuel", "pitstops"],
-  all: [...engineerFamilies],
-};
-// Tantos como tipos de aviso: las dos tarjetas acaban a la vez.
-const latest = engineerFamilies.length;
+// Tantos como filas tiene la otra tarjeta: las dos acaban a la vez.
+const latest = shownFamilies.length + 1;
 
-/** La frase que se acaba de probar, mientras suena, y lo que contestó. */
-function usePreview() {
-  const { client } = useHost();
-  const [sounding, setSounding] = useState<string>();
-  const [result, setResult] = useState<EngineerPreviewResult>();
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  const mutation = useMutation({
-    mutationFn: async (phrase: { intent: string; text: string }) => {
-      const reply = await client?.request({
-        method: "engineer.preview",
-        intent: phrase.intent,
-      });
-      if (reply?.method !== "engineer.preview")
-        throw new Error("Engineer unavailable");
-      return reply.result;
-    },
-    onMutate: () => {
-      clearTimeout(timer.current);
-      setSounding(undefined);
-      setResult(undefined);
-    },
-    onSuccess: (answer, phrase) => {
-      if (answer !== "played") return setResult(answer);
-      setSounding(phrase.text);
-      timer.current = setTimeout(() => setSounding(undefined), 1800);
-    },
-    onError: () => setResult("failed"),
-  });
-  return {
-    sounding,
-    result,
-    pending: mutation.isPending,
-    play: mutation.mutate,
-  };
+/** Mantener Intro no es pulsar muchas veces: encendería y apagaría sin parar. */
+function once(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat) event.preventDefault();
 }
 
 /** Lo que ACC no avisa, en la misma fila y solo con ACC instalado. */
@@ -81,25 +53,52 @@ function FuelDetail({ detail }: { detail: string }) {
   return acc ? `${detail}. ${accText.noEngineer}` : detail;
 }
 
-export function Voice({ state, said }: { state: State; said: () => void }) {
+export function Voice({
+  state,
+  test: preview,
+  said,
+}: {
+  state: State;
+  test: ReturnType<typeof useVoiceTest>;
+  said: () => void;
+}) {
   const { view } = state;
   const { settings } = view;
-  const preview = usePreview();
-  const families = engineerFamilies.filter((family) => settings[family]);
-  const level = Object.entries(levels).find(
-    ([, list]) =>
-      list.length === families.length &&
-      list.every((family) => settings[family]),
-  )?.[0];
   const key = settings.muteKey ? shown(settings.muteKey) : "";
+  // «Mucho» de un archivo se ve como Normal y no se toca.
+  const chatter = settings.chatter === "low" ? "low" : "normal";
   const missing = view.missingVoices.includes(settings.locale);
+  const silent = settings.volume === 0;
+  // Encendido, «enciéndelo» sería falso: es que aún no se ha enterado.
+  const answer =
+    preview.result === "disabled" && settings.enabled
+      ? "noAnswer"
+      : preview.result;
+  // El volumen a cero y el silencio ya los dice la pantalla: no dos veces.
+  const result =
+    (silent && answer === "volumeZero") || (view.muted && answer === "muted")
+      ? undefined
+      : answer;
   const warning =
     state.notice ??
-    (preview.result
-      ? text.results[preview.result]
+    (result
+      ? text.results[result]
       : view.unreadable
         ? text.unreadable
         : undefined);
+  const test = testPhrase(view);
+  // Al encender o apagar, el botón tocado desaparece. El foco va al estado:
+  // en un botón, otro Intro desharía lo que se acaba de hacer.
+  const turned = useRef(false);
+  const turn = (enabled: boolean) => {
+    turned.current = true;
+    preview.turn(enabled);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: corre al cambiar de cara.
+  useEffect(() => {
+    if (turned.current && document.activeElement === document.body)
+      document.querySelector<HTMLElement>(".h-eng-big")?.focus();
+  }, [settings.enabled]);
   if (!settings.enabled)
     return (
       <Alone
@@ -109,7 +108,9 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
         <Button
           variant="primary"
           busy={state.saving}
-          onClick={() => state.change({ enabled: true })}
+          // Ocupado al apagar y aun así puede recibir el foco.
+          focusableWhenDisabled
+          onClick={() => turn(true)}
         >
           <Glyph name="headphones" />
           {text.turnOn}
@@ -121,9 +122,15 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
       ? [text.starting]
       : [text.notRunning, text.notRunningHelp]
     : missing
-      ? [text.writtenOnly, text.missingVoice(text.voices[settings.locale])]
+      ? [
+          text.writtenOnly,
+          // Solo el español tiene voz: de los demás no se promete ninguna.
+          (settings.locale === "es" ? text.missingVoice : text.textOnly)(
+            text.voices[settings.locale],
+          ),
+        ]
       : preview.sounding
-        ? [`«${preview.sounding}»`, text.soundsSo]
+        ? [text.testingVoice, text.soundsSo]
         : view.muted
           ? [
               text.muted,
@@ -132,9 +139,8 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
                 ? text.mutedWaiting
                 : text.mutedHelp(key),
             ]
-          : [text.on, settings.volume === 0 ? text.volumeZero : text.onHelp];
+          : [text.on, silent ? text.volumeZero : text.onHelp];
   const canHear = view.running && !preview.pending;
-  const test = view.phrases.find((phrase) => phrase.family === "spotter");
   return (
     <>
       <section className="h-eng-hero" aria-label={text.title}>
@@ -143,6 +149,7 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
             className="h-eng-big"
             data-long={big.length > 12 || undefined}
             role="status"
+            tabIndex={-1}
           >
             {big}
           </p>
@@ -152,69 +159,94 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
               {warning}
             </p>
           )}
-          <div className="h-eng-actions">
-            {!view.running
-              ? !view.starting && (
-                  <Button
-                    variant="primary"
-                    busy={state.restarting}
-                    onClick={state.restart}
-                  >
-                    {text.restart}
-                  </Button>
-                )
-              : missing
-                ? !view.missingVoices.includes("es") && (
-                    <Button
-                      variant="primary"
-                      onClick={() => state.change({ locale: "es" })}
-                    >
-                      {text.useSpanish}
-                    </Button>
-                  )
-                : test && (
-                    <Button
-                      variant="primary"
-                      busy={preview.pending}
-                      onClick={() => preview.play(test)}
-                    >
-                      <Glyph name="play" />
-                      {preview.sounding ? text.testing : text.test}
-                    </Button>
-                  )}
-            <Button onClick={() => state.change({ enabled: false })}>
-              {text.turnOff}
-            </Button>
+          <div className="h-eng-actions" onKeyDownCapture={once}>
+            {!view.running ? (
+              !view.starting && (
+                <Button
+                  variant="primary"
+                  busy={state.restarting}
+                  onClick={state.restart}
+                >
+                  {text.restart}
+                </Button>
+              )
+            ) : missing ? (
+              // Sin la voz en español no hay nada que arreglar desde aquí.
+              view.missingVoices.includes("es") ? (
+                <a
+                  className="v-button v-button--primary"
+                  href={discordSupportUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {text.support}
+                </a>
+              ) : (
+                <Button
+                  variant="primary"
+                  onClick={() => state.change({ locale: "es" })}
+                >
+                  {text.useSpanish}
+                </Button>
+              )
+            ) : silent ? (
+              <Button
+                variant="primary"
+                onClick={() => state.change({ volume: 70 })}
+              >
+                {text.raiseVolume}
+              </Button>
+            ) : (
+              test && (
+                <Button
+                  variant="primary"
+                  busy={preview.pending}
+                  onClick={() => preview.play(test.intent)}
+                >
+                  <Glyph name="play" />
+                  {preview.sounding ? text.testing : text.test}
+                </Button>
+              )
+            )}
+            <Button onClick={() => turn(false)}>{text.turnOff}</Button>
           </div>
         </div>
         <Sound state={state} missing={missing} />
       </section>
       <div className="h-eng-low">
-        <Apartado
-          title={text.about}
-          action={
+        <Apartado title={text.about}>
+          <Fila
+            id="chatter"
+            title={text.level}
+            detail={
+              <>
+                <span className="h-eng-levels" aria-hidden="true">
+                  {(["low", "normal"] as const).map((value) => (
+                    <span key={value} data-off={value !== chatter || undefined}>
+                      {text.levelHelp[value]}
+                    </span>
+                  ))}
+                </span>
+                {/* Solo la elegida: el lector la dice al cambiar. */}
+                <span className="v-sr-only" role="status">
+                  {text.levelHelp[chatter]}
+                </span>
+              </>
+            }
+          >
             <Segmented
               label={text.level}
-              value={level ?? ""}
-              options={(["danger", "normal", "all"] as const).map((value) => ({
+              value={chatter}
+              options={(["low", "normal"] as const).map((value) => ({
                 value,
                 label: text.levels[value],
               }))}
-              onChange={(value) => {
-                const list = levels[value as keyof typeof levels];
-                state.change(
-                  Object.fromEntries(
-                    engineerFamilies.map((family) => [
-                      family,
-                      list.includes(family),
-                    ]),
-                  ),
-                );
-              }}
+              onChange={(value) =>
+                state.change({ chatter: value as "low" | "normal" })
+              }
             />
-          }
-        >
-          {engineerFamilies.map((family) => {
+          </Fila>
+          {shownFamilies.map((family) => {
             const [title, detail] = text.families[family];
             const phrase = view.phrases.find((item) => item.family === family);
             return (
@@ -230,7 +262,7 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
                     variant="ghost"
                     aria-label={text.hearName(title)}
                     disabled={!canHear || !phrase}
-                    onClick={() => phrase && preview.play(phrase)}
+                    onClick={() => phrase && preview.play(phrase.intent)}
                   >
                     {text.hear}
                   </Button>
@@ -247,7 +279,7 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
             );
           })}
         </Apartado>
-        <Last said={said} missing={missing} />
+        <Last said={said} missing={missing} locale={settings.locale} />
       </div>
     </>
   );
@@ -266,7 +298,7 @@ export function Alone({
   return (
     <section className="h-eng-hero h-eng-empty" aria-label={text.title}>
       <div className="h-eng-now">
-        <p className="h-eng-big" data-long="true" role="status">
+        <p className="h-eng-big" data-long="true" role="status" tabIndex={-1}>
           {title}
         </p>
         {warning && (
@@ -274,7 +306,9 @@ export function Alone({
             {warning}
           </p>
         )}
-        <div className="h-eng-actions">{children}</div>
+        <div className="h-eng-actions" onKeyDownCapture={once}>
+          {children}
+        </div>
       </div>
     </section>
   );
@@ -317,7 +351,10 @@ function Sound({ state, missing }: { state: State; missing: boolean }) {
   return (
     <div className="h-eng-sound">
       {!missing && <h2>{text.sound}</h2>}
-      <Fila title={missing ? text.writtenIn : text.voice}>
+      <Fila
+        title={missing ? text.writtenIn : text.voice}
+        detail={missing ? undefined : text.voiceOnly}
+      >
         <Segmented
           label={missing ? text.writtenIn : text.voice}
           value={settings.locale}
@@ -422,7 +459,15 @@ function Sound({ state, missing }: { state: State; missing: boolean }) {
 }
 
 /** Lo último que dijo o, si aún no ha dicho nada, cómo es. */
-function Last({ said, missing }: { said: () => void; missing: boolean }) {
+function Last({
+  said,
+  missing,
+  locale,
+}: {
+  said: () => void;
+  missing: boolean;
+  locale: string;
+}) {
   const races = useRaces();
   const last = races.data?.[0];
   const race = useRace(last?.id);
@@ -436,7 +481,7 @@ function Last({ said, missing }: { said: () => void; missing: boolean }) {
     return (
       <Apartado title={text.how}>
         <Fila
-          title={text.howPhrases}
+          title={!missing && locale === "es" ? text.howVaried : text.howPhrases}
           detail={missing ? text.howWritten : text.howVoice}
         />
         {text.howRows.map(([title, detail]) => (

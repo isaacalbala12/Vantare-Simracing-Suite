@@ -31,16 +31,12 @@
               "family": "pitstops",
               "intent": "pitstops.engage_limiter",
               "text": "Activa el limitador de velocidad"
-            },
-            {
-              "family": "laps",
-              "intent": "laps.completed",
-              "text": "Vuelta completada"
             }
           ],
           "revision": "0123456789abcdef",
           "running": true,
           "settings": {
+            "chatter": "normal",
             "enabled": true,
             "flags": true,
             "fuel": true,
@@ -92,16 +88,12 @@
               "family": "pitstops",
               "intent": "pitstops.engage_limiter",
               "text": "Activa el limitador de velocidad"
-            },
-            {
-              "family": "laps",
-              "intent": "laps.completed",
-              "text": "Vuelta completada"
             }
           ],
           "revision": "0123456789abcdef",
           "running": true,
           "settings": {
+            "chatter": "normal",
             "enabled": true,
             "flags": true,
             "fuel": true,
@@ -149,16 +141,12 @@
               "family": "pitstops",
               "intent": "pitstops.engage_limiter",
               "text": "Activa el limitador de velocidad"
-            },
-            {
-              "family": "laps",
-              "intent": "laps.completed",
-              "text": "Vuelta completada"
             }
           ],
           "revision": "0123456789abcdef",
           "running": true,
           "settings": {
+            "chatter": "normal",
             "enabled": true,
             "flags": true,
             "fuel": true,
@@ -262,16 +250,12 @@
               "family": "pitstops",
               "intent": "pitstops.engage_limiter",
               "text": "Activa el limitador de velocidad"
-            },
-            {
-              "family": "laps",
-              "intent": "laps.completed",
-              "text": "Vuelta completada"
             }
           ],
           "revision": "0123456789abcdef",
           "running": true,
           "settings": {
+            "chatter": "normal",
             "enabled": true,
             "flags": true,
             "fuel": true,
@@ -320,16 +304,12 @@
               "family": "pitstops",
               "intent": "pitstops.engage_limiter",
               "text": "Activa el limitador de velocidad"
-            },
-            {
-              "family": "laps",
-              "intent": "laps.completed",
-              "text": "Vuelta completada"
             }
           ],
           "revision": "0123456789abcdef",
           "running": true,
           "settings": {
+            "chatter": "normal",
             "enabled": true,
             "flags": true,
             "fuel": true,
@@ -363,6 +343,7 @@
         "baseRevision": "0123456789abcdef",
         "method": "engineer.save",
         "settings": {
+          "chatter": "normal",
           "enabled": true,
           "flags": true,
           "fuel": true,

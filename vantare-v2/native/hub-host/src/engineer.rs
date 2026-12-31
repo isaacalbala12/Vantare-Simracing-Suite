@@ -42,6 +42,19 @@ impl EngineerFamily {
     ];
 }
 
+/// Cuánto habla. `High` se guarda, pero hoy deja pasar lo mismo que `Normal`.
+#[cfg_attr(any(test, feature = "bindings"), derive(TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EngineerChatter {
+    Low,
+    Normal,
+    High,
+}
+impl EngineerChatter {
+    pub const ALL: [Self; 3] = [Self::Low, Self::Normal, Self::High];
+}
+
 /// Lo que se cambia desde la pantalla.
 #[cfg_attr(any(test, feature = "bindings"), derive(TS))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +68,7 @@ pub struct EngineerPrefs {
     pub volume: u8,
     /// Ruido de fondo de la radio, 0 a 100.
     pub radio_noise: u8,
+    pub chatter: EngineerChatter,
     /// Vacía es sin tecla.
     pub mute_key: String,
     pub spotter: bool,

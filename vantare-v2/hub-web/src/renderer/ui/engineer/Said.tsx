@@ -80,6 +80,11 @@ export function Said({ voice }: { voice: () => void }) {
     ? alerts.filter((alert) => alert.family === filter)
     : alerts;
   const half = Math.ceil(seen.length / 2);
+  // Una sesión de antes puede traer vueltas: entonces tienen su línea.
+  const families = engineerFamilies.filter(
+    (family) =>
+      family !== "laps" || alerts.some((alert) => alert.family === family),
+  );
   const rows = (list: EngineerAlert[]) =>
     list.map((alert, index) => (
       <div
@@ -140,7 +145,7 @@ export function Said({ voice }: { voice: () => void }) {
         </div>
         <fieldset className="h-eng-timeline">
           <legend className="v-sr-only">{text.timeline}</legend>
-          {engineerFamilies.map((family) => {
+          {families.map((family) => {
             const own = alerts.filter((alert) => alert.family === family);
             return (
               <button

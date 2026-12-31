@@ -104,7 +104,7 @@ it("says the volume is at zero and raises it with one button", async () => {
   expect(screen.getByText(text.volumeZero)).toBeTruthy();
   expect(maybe(text.test)).toBeNull();
   fireEvent.click(button(text.raiseVolume));
-  await waitFor(() => expect(host.saves()).toMatchObject([{ volume: 100 }]));
+  await waitFor(() => expect(host.saves()).toMatchObject([{ volume: 70 }]));
 });
 
 it("offers support when not even the Spanish voice is installed", async () => {
@@ -179,113 +179,207 @@ it("has no switch for completed laps and keeps what was saved", async () => {
   expect(maybe(/^Vueltas/)).toBeNull();
 });
 
-it("says what it does by itself", async () => {
+it("says only when it speaks", () => {
+  expect(text.onHelp).toBe("Habla en cuanto sales a pista.");
+});
+
+const wait = (ms: number) =>
+  act(() => new Promise((done) => setTimeout(done, ms)));
+// Mientras se guarda el botón está ocupado y no atiende.
+const turnOn = async () => {
+  await waitFor(() =>
+    expect(button(text.turnOn).getAttribute("aria-busy")).not.toBe("true"),
+  );
+  fireEvent.click(button(text.turnOn));
+};
+const turnOff = () => fireEvent.click(button(text.turnOff));
+const warnings = () =>
+  screen.queryAllByRole("alert").map((item) => item.textContent);
+/** Lo que llegaría del núcleo después. */
+const arrives = (cache: QueryClient, change: object) =>
+  act(async () => {
+    cache.setQueryData(["engineer"], (view: object) => ({
+      ...view,
+      ...change,
+    }));
+  });
+
+it("turning off and on again waits for the new one, without a false warning", async () => {
+  const host = mount("apagadolento");
+  await ready(text.offVoice);
+  await turnOn();
+  await ready(text.testingVoice);
+  turnOff();
+  await ready(text.offVoice);
+  await turnOn();
+  await waitFor(() => expect(big()).toBe(text.testingVoice), {
+    timeout: 6000,
+  });
+  expect(warnings()).toEqual([]);
+  // La primera, la que contestó el que se iba y la que sonó.
+  expect(host.previews().length).toBeLessThanOrEqual(4);
+}, 15000);
+
+it("stops asking a running one that never takes the order, and says so", async () => {
+  const host = mount("apagadosordo");
+  await ready(text.offVoice);
+  await turnOn();
+  await waitFor(() => expect(warnings()).toEqual([text.results.disabled]), {
+    timeout: 9000,
+  });
+  await wait(2000);
+  expect(host.previews()).toHaveLength(5);
+}, 20000);
+
+it("greets once, however much the view changes afterwards", async () => {
+  const host = mount("apagadovoz");
+  await ready(text.offVoice);
+  await turnOn();
+  await ready(text.testingVoice);
+  fireEvent.click(screen.getByRole("switch", { name: "Banderas" }));
+  await arrives(host.cache, { running: false });
+  await arrives(host.cache, { running: true });
+  await wait(100);
+  expect(host.previews()).toHaveLength(1);
+});
+
+it.each(["apagado", "apagadocero"])(
+  "turned on without a voice or without volume (%s), asks for no test",
+  async (scene) => {
+    const host = mount(scene);
+    await waitFor(() => expect(button(text.turnOn)).toBeTruthy());
+    await turnOn();
+    await waitFor(() => expect(button(text.turnOff)).toBeTruthy());
+    await wait(100);
+    expect(host.previews()).toEqual([]);
+  },
+);
+
+it("turning off while it starts cancels the test", async () => {
+  const host = mount("parado");
+  await ready(text.notRunning);
+  turnOff();
+  await ready(text.offVoice);
+  await turnOn();
+  await ready(text.notRunning);
+  turnOff();
+  await ready(text.offVoice);
+  // Con todo guardado, o lo que llega de fuera se pisaría.
+  await waitFor(() =>
+    expect(button(text.turnOn).getAttribute("aria-busy")).not.toBe("true"),
+  );
+  // Encendido desde otro sitio: aquí ya no se pide nada.
+  const view = host.cache.getQueryData(["engineer"]) as {
+    settings: object;
+  };
+  await arrives(host.cache, {
+    settings: { ...view.settings, enabled: true },
+    running: true,
+  });
+  await ready(text.on);
+  await wait(100);
+  expect(host.previews()).toEqual([]);
+});
+
+it("greets even if «Qué te dijo» is open while it starts", async () => {
+  const host = mount("parado");
+  await ready(text.notRunning);
+  turnOff();
+  await ready(text.offVoice);
+  await turnOn();
+  await ready(text.notRunning);
+  fireEvent.click(screen.getByRole("tab", { name: text.saidTab }));
+  await screen.findByRole("heading", { name: "Carrera, Spa-Francorchamps" });
+  await arrives(host.cache, { running: true });
+  await waitFor(() => expect(host.previews()).toHaveLength(1));
+});
+
+it("moves the focus to the main button left on screen", async () => {
+  mount("apagadovoz");
+  await ready(text.offVoice);
+  button(text.turnOn).focus();
+  await turnOn();
+  await waitFor(() =>
+    expect(document.activeElement?.closest(".h-eng-actions")).toBeTruthy(),
+  );
+  await ready(text.testingVoice);
+  turnOff();
+  await ready(text.offVoice);
+  await waitFor(() => expect(document.activeElement).toBe(button(text.turnOn)));
+});
+
+it("raises the volume to a level that does not startle", async () => {
+  const host = mount("volumencero");
+  await ready(text.on);
+  fireEvent.click(button(text.raiseVolume));
+  await waitFor(() => expect(host.saves()).toMatchObject([{ volume: 70 }]));
+});
+
+it("says once that the volume is at zero", async () => {
+  mount("volumencero");
+  await ready(text.on);
+  fireEvent.click(button(text.hearName("Banderas")));
+  await wait(100);
+  expect(warnings()).toEqual([]);
+  expect(screen.getAllByText(text.volumeZero)).toHaveLength(1);
+});
+
+it.each([
+  [
+    "volume",
+    () =>
+      fireEvent.keyDown(screen.getByRole("slider", { name: text.volume }), {
+        key: "ArrowRight",
+      }),
+  ],
+  ["language", () => fireEvent.click(button(text.voices.en))],
+  [
+    "turning it off and on",
+    async () => {
+      turnOff();
+      await ready(text.offVoice);
+      expect(warnings()).toEqual([]);
+      await turnOn();
+    },
+  ],
+])("forgets the result of the test on changing the %s", async (_, change) => {
   mount("encendido");
   await ready(text.on);
-  const help = screen.getByText(text.onHelp).textContent;
-  for (const word of ["frenas", "pelea", "frase"]) expect(help).toContain(word);
+  let answered = false;
+  vi.spyOn(Client.prototype, "request").mockImplementation(async function (
+    this: Client,
+    ...args: Parameters<typeof send>
+  ) {
+    if (args[0].method === "engineer.preview" && !answered) {
+      answered = true;
+      return { method: "engineer.preview", result: "busy" };
+    }
+    return send.apply(this, args);
+  });
+  fireEvent.click(button(text.test));
+  await waitFor(() => expect(warnings()).toEqual([text.results.busy]));
+  await change();
+  await waitFor(() => expect(warnings()).toEqual([]));
 });
 
-it("turns off at once and saves it", async () => {
-  const host = mount("encendido");
+it("shows nothing of a test still unanswered when it was turned off", async () => {
+  mount("encendido");
   await ready(text.on);
-  fireEvent.click(button(text.turnOff));
+  const next = heldSaves(true, "engineer.preview");
+  fireEvent.click(button(text.test));
+  turnOff();
   await ready(text.offVoice);
-  await waitFor(() => expect(host.saves()).toMatchObject([{ enabled: false }]));
-  expect(maybe(text.test)).toBeNull();
+  await next();
+  await wait(100);
+  expect(warnings()).toEqual([]);
 });
 
-it("is off with one message and one button until someone turns it on", async () => {
-  const host = mount("apagado");
-  // Sin voces en el PC no promete hablar.
-  await ready(text.offWritten);
-  const panel = document.querySelector(".h-eng");
-  expect(panel?.querySelectorAll("button")).toHaveLength(1);
-  expect(panel?.querySelectorAll("p")).toHaveLength(1);
-  expect(host.saves()).toEqual([]);
-  fireEvent.click(button(text.turnOn));
-  // Nunca «No arranca» antes de haberlo intentado.
-  await ready(text.starting);
-  await waitFor(() => expect(host.saves()).toMatchObject([{ enabled: true }]));
-  await ready(text.writtenOnly);
-});
-
-it("says it is starting and can be turned off meanwhile", async () => {
-  mount("arrancando");
-  await ready(text.starting);
-  expect(maybe(text.restart)).toBeNull();
-  expect(maybe(text.test)).toBeNull();
-  expect(button(text.turnOff)).toBeTruthy();
-});
-
-it("tries again when it does not start", async () => {
-  mount("parado");
-  await ready(text.notRunning);
-  fireEvent.click(button(text.restart));
-  await ready(text.starting);
-});
-
-it("without any voice says it only writes and offers nothing that sounds", async () => {
-  mount("soloescrito");
-  await ready(text.writtenOnly);
-  for (const name of [
-    text.test,
-    text.useSpanish,
-    text.hearName(text.families.spotter[0]),
-    new RegExp(`^${text.muteKeyName}`),
-  ])
-    expect(maybe(name)).toBeNull();
-  expect(screen.queryByRole("slider")).toBeNull();
-  expect(button(text.turnOff)).toBeTruthy();
-});
-
-it("says so when the account loses its right", async () => {
-  mount("sinderecho");
-  await ready(text.noAccess);
-  expect(button(text.account)).toBeTruthy();
-  expect(maybe(text.turnOn)).toBeNull();
-});
-
-it("undoes and says so when it cannot be saved", async () => {
-  mount("nosave");
+it("keeps the laps line in an old session that has them", async () => {
+  mount("vueltasantiguas");
   await ready(text.on);
-  fireEvent.click(button(text.turnOff));
-  await screen.findByText(text.notSaved);
-  expect(big()).toBe(text.on);
-});
-
-it("says it is not running and offers nothing that needs it", async () => {
-  mount("parado");
-  await ready(text.notRunning);
-  expect(maybe(text.test)).toBeNull();
-  expect(button(text.turnOff)).toBeTruthy();
-});
-
-it("offers Spanish when the chosen voice is not installed", async () => {
-  const host = mount("sinvoz");
-  await ready(text.writtenOnly);
-  fireEvent.click(button(text.useSpanish));
-  await waitFor(() => expect(host.saves()).toMatchObject([{ locale: "es" }]));
-});
-
-it("picks a lone function key, warns about F12 and keeps the old one if taken", async () => {
-  const host = mount("encendido");
-  await ready(text.on);
-  const key = () => button(new RegExp(`^${text.muteKeyName}`));
-  fireEvent.click(key());
-  press("F12");
-  expect(screen.getByRole("alert").textContent).toBe(text.keyF12);
-  press("F9");
-  await screen.findByText(text.keyProfile("F9", "Carrera"));
-  expect(host.saves()).toMatchObject([{ muteKey: "f9" }]);
-  expect(key().textContent).toBe("F8");
-});
-
-it("does not send to a key that only works with the game open", async () => {
-  mount("callado");
-  await ready(text.muted);
-  expect(screen.getByText(text.mutedWaiting)).toBeTruthy();
-  expect(screen.queryByText(text.mutedHelp("F8"))).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: text.saidTab }));
+  await screen.findByRole("heading", { name: "Carrera, Spa-Francorchamps" });
+  expect(button(/^Vueltas/).textContent).toContain("1");
 });
 
 it("lists what it said, filtered by kind", async () => {

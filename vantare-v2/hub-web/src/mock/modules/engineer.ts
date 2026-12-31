@@ -70,7 +70,7 @@ export function create(context: MockContext): MockHandler {
   if (scene === "mucho") view.settings.chatter = "high";
   // Un archivo de antes, con «Vuelta completada» encendida.
   if (scene === "vueltas") view.settings.laps = true;
-  if (scene === "volumencero") view.settings.volume = 0;
+  if (scene.endsWith("cero")) view.settings.volume = 0;
   if (scene === "sinvoz") {
     view.settings.locale = "it";
     view.missingVoices = ["it"];
@@ -78,7 +78,17 @@ export function create(context: MockContext): MockHandler {
   // Lo de hoy en un PC recién instalado: ningún idioma tiene voz.
   if (scene === "soloescrito" || scene === "apagado")
     view.missingVoices = ["es", "en", "it", "pt-BR"];
-  if (["parado", "apagado", "apagadovoz", "arrancando"].includes(scene)) {
+  if (
+    [
+      "parado",
+      "apagado",
+      "apagadovoz",
+      "apagadocero",
+      "apagadolento",
+      "apagadosordo",
+      "arrancando",
+    ].includes(scene)
+  ) {
     view = {
       ...view,
       running: false,
@@ -88,12 +98,42 @@ export function create(context: MockContext): MockHandler {
     };
   }
   if (scene === "teclaocupada") view.keyState = "inUse";
+  // El proceso de antes: sigue dando señales un rato y ya no atiende.
+  let leaving = false;
+  const emit = () =>
+    context.emit?.({
+      kind: "event",
+      event: { topic: "engineer", value: structuredClone(view) },
+    });
+  /** Como el núcleo de verdad: apagar no baja `running` al momento. */
+  function shutdown() {
+    leaving = true;
+    setTimeout(() => {
+      leaving = false;
+      view = { ...view, running: false };
+      emit();
+      setTimeout(() => {
+        if (!view.settings.enabled) return;
+        view = { ...view, running: true };
+        emit();
+      }, 300);
+    }, 1200);
+  }
   if (scene === "roto") view.unreadable = true;
 
   const lost = scene === "perdido";
   const list = alerts((at) =>
     lost && at > 600 && at < 1220 ? "text" : at === 1220 ? "muted" : "voice",
   );
+  // Una sesión de cuando aún se avisaba de cada vuelta.
+  if (scene === "vueltasantiguas")
+    list.push({
+      clockS: 1800,
+      lap: 17,
+      family: "laps",
+      text: "Vuelta completada",
+      sound: "voice",
+    });
   const races =
     scene === "primera"
       ? []
@@ -127,10 +167,12 @@ export function create(context: MockContext): MockHandler {
         // En la maqueta de datos, F9 ya es de un perfil del Lanzador.
         const taken = settings.muteKey === "f9";
         if (taken) settings.muteKey = view.settings.muteKey;
+        const slow = scene === "apagadolento";
+        if (slow && view.settings.enabled && !settings.enabled) shutdown();
         view = {
           ...view,
           settings,
-          running: settings.enabled && scene !== "parado",
+          running: leaving || (settings.enabled && scene !== "parado"),
           starting: false,
           revision: String(++revision),
         };
@@ -157,13 +199,16 @@ export function create(context: MockContext): MockHandler {
           id,
           result: {
             method: "engineer.preview",
+            // «sordo» está en marcha y nunca llega a enterarse.
             result: !view.running
               ? "notRunning"
-              : view.muted && view.keyState !== "waiting"
-                ? "muted"
-                : view.settings.volume === 0
-                  ? "volumeZero"
-                  : "played",
+              : leaving || scene === "apagadosordo"
+                ? "disabled"
+                : view.muted && view.keyState !== "waiting"
+                  ? "muted"
+                  : view.settings.volume === 0
+                    ? "volumeZero"
+                    : "played",
           },
         };
       case "engineer.history.list":

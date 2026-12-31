@@ -1,14 +1,11 @@
-import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   type EngineerKeyRejection,
-  type EngineerPreviewResult,
   type EngineerView,
   engineerLocales,
 } from "../../../contract/generated/contract";
 import { discordSupportUrl } from "../../../shared/support";
 import { useAcc } from "../../app/AccState";
-import { useHost } from "../../app/Host";
 import { Glyph } from "../../assets/icons/Glyph";
 import { acc as accText } from "../../i18n/acc.es";
 import { keys as keysText } from "../../i18n/ajustes.es";
@@ -32,49 +29,12 @@ import {
   useRace,
   useRaces,
 } from "./data";
+import { testPhrase, type useVoiceTest } from "./voice-test";
 
 type State = ReturnType<typeof useEngineer> & { view: EngineerView };
 
 // Tantos como filas tiene la otra tarjeta: las dos acaban a la vez.
 const latest = shownFamilies.length + 1;
-
-/** Si la prueba está sonando y, si no sonó, por qué. */
-function usePreview() {
-  const { client } = useHost();
-  const [sounding, setSounding] = useState(false);
-  const [result, setResult] = useState<EngineerPreviewResult>();
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  const mutation = useMutation({
-    mutationFn: async (phrase: { intent: string }) => {
-      const reply = await client?.request({
-        method: "engineer.preview",
-        intent: phrase.intent,
-      });
-      if (reply?.method !== "engineer.preview")
-        throw new Error("Engineer unavailable");
-      return reply.result;
-    },
-    onMutate: () => {
-      clearTimeout(timer.current);
-      setSounding(false);
-      setResult(undefined);
-    },
-    // El núcleo elige la variante y no dice cuál: no se escribe ninguna frase.
-    onSuccess: (answer) => {
-      if (answer !== "played") return setResult(answer);
-      setSounding(true);
-      timer.current = setTimeout(() => setSounding(false), 1800);
-    },
-    onError: () => setResult("failed"),
-  });
-  return {
-    sounding,
-    result,
-    pending: mutation.isPending,
-    play: mutation.mutate,
-  };
-}
 
 /** Lo que ACC no avisa, en la misma fila y solo con ACC instalado. */
 function FuelDetail({ detail }: { detail: string }) {
@@ -82,31 +42,47 @@ function FuelDetail({ detail }: { detail: string }) {
   return acc ? `${detail}. ${accText.noEngineer}` : detail;
 }
 
-export function Voice({ state, said }: { state: State; said: () => void }) {
+export function Voice({
+  state,
+  test: preview,
+  said,
+}: {
+  state: State;
+  test: ReturnType<typeof useVoiceTest>;
+  said: () => void;
+}) {
   const { view } = state;
   const { settings } = view;
-  const preview = usePreview();
   const key = settings.muteKey ? shown(settings.muteKey) : "";
   // «Mucho» de un archivo se ve como Normal y no se toca.
   const chatter = settings.chatter === "low" ? "low" : "normal";
   const missing = view.missingVoices.includes(settings.locale);
+  const silent = settings.volume === 0;
+  // A volumen cero ya lo dice la línea de abajo: no dos veces.
+  const result =
+    silent && preview.result === "volumeZero" ? undefined : preview.result;
   const warning =
     state.notice ??
-    (preview.result
-      ? text.results[preview.result]
+    (result
+      ? text.results[result]
       : view.unreadable
         ? text.unreadable
         : undefined);
-  const test = view.phrases.find((phrase) => phrase.family === "spotter");
-  const silent = settings.volume === 0;
-  // Recién encendido desde aquí: en cuanto responde, suena una vez.
-  const hello = useRef(false);
-  const play = preview.play;
+  const test = testPhrase(view);
+  // Al encender o apagar, el botón tocado desaparece: el foco va al principal.
+  const focus = useRef(false);
+  const turn = (enabled: boolean) => {
+    focus.current = true;
+    preview.turn(enabled);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: corre al cambiar de cara.
   useEffect(() => {
-    if (!hello.current || !view.running || !settings.enabled || !test) return;
-    hello.current = false;
-    if (!missing && !silent) play(test);
-  }, [view.running, settings.enabled, missing, silent, test, play]);
+    if (!focus.current) return;
+    focus.current = false;
+    document
+      .querySelector<HTMLElement>(".h-eng-actions :is(button, a)")
+      ?.focus();
+  }, [settings.enabled]);
   if (!settings.enabled)
     return (
       <Alone
@@ -116,10 +92,9 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
         <Button
           variant="primary"
           busy={state.saving}
-          onClick={() => {
-            hello.current = true;
-            state.change({ enabled: true });
-          }}
+          // Ocupado al apagar y aun así puede recibir el foco.
+          focusableWhenDisabled
+          onClick={() => turn(true)}
         >
           <Glyph name="headphones" />
           {text.turnOn}
@@ -200,7 +175,7 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
             ) : silent ? (
               <Button
                 variant="primary"
-                onClick={() => state.change({ volume: 100 })}
+                onClick={() => state.change({ volume: 70 })}
               >
                 {text.raiseVolume}
               </Button>
@@ -209,21 +184,14 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
                 <Button
                   variant="primary"
                   busy={preview.pending}
-                  onClick={() => preview.play(test)}
+                  onClick={() => preview.play(test.intent)}
                 >
                   <Glyph name="play" />
                   {preview.sounding ? text.testing : text.test}
                 </Button>
               )
             )}
-            <Button
-              onClick={() => {
-                hello.current = false;
-                state.change({ enabled: false });
-              }}
-            >
-              {text.turnOff}
-            </Button>
+            <Button onClick={() => turn(false)}>{text.turnOff}</Button>
           </div>
         </div>
         <Sound state={state} missing={missing} />
@@ -277,7 +245,7 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
                     variant="ghost"
                     aria-label={text.hearName(title)}
                     disabled={!canHear || !phrase}
-                    onClick={() => phrase && preview.play(phrase)}
+                    onClick={() => phrase && preview.play(phrase.intent)}
                   >
                     {text.hear}
                   </Button>

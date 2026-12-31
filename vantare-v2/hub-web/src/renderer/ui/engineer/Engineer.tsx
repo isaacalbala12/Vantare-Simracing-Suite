@@ -11,6 +11,7 @@ import { Failure, Loading } from "../kit/State";
 import { useEngineer } from "./data";
 import { Said } from "./Said";
 import { Alone, Voice } from "./Voice";
+import { useVoiceTest } from "./voice-test";
 import "./engineer.css";
 
 const tabs = [
@@ -21,6 +22,7 @@ const tabs = [
 export default function Engineer() {
   const [tab, setTab] = useDraft("engineer.tab", "voice");
   const state = useEngineer();
+  const test = useVoiceTest(state);
   const navigate = useUi((ui) => ui.navigate);
   const { data: { access } = offline } = useQuery({
     queryKey: coreKey,
@@ -57,6 +59,7 @@ export default function Engineer() {
             ) : state.view ? (
               <Voice
                 state={{ ...state, view: state.view }}
+                test={test}
                 said={() => setTab("said")}
               />
             ) : state.failed ? (

@@ -720,14 +720,21 @@ async function removedShot(failing = false, beforeClick?: () => void) {
       };
     return original.call(this, request);
   });
-  await mount(<GrabDrafts />);
+  const view = await mount(<GrabDrafts />);
   beforeClick?.();
   fireEvent.click(button(ui.removeShot(1)));
   const after = () =>
     sent.filter(
       (m) => m === "report.removeScreenshot" || m === "report.prepare",
     );
-  return { after, accountChanged: () => act(() => drafts.clear()) };
+  const show = (screen: boolean) =>
+    view.rerender(tree(<GrabDrafts />, screen));
+  return {
+    after,
+    accountChanged: () => act(() => drafts.clear()),
+    leave: () => show(false),
+    back: () => show(true),
+  };
 }
 
 it("removes a pending screenshot for good before preparing the report", async () => {
@@ -760,3 +767,25 @@ it("does not remove anything once the account is another one", async () => {
   expect(after()).toEqual([]);
   expect(screen.queryByText(undoText.undo)).toBeNull();
 });
+
+it.each([false, true])(
+  "a removed screenshot stays away after leaving and coming back, unless removing it fails (%s)",
+  async (failing) => {
+    const shown = () => screen.queryByRole("img", { name: ui.oldShot(1) });
+    const { after, leave, back } = await removedShot(failing, () =>
+      vi.useFakeTimers({ shouldAdvanceTime: true }),
+    );
+    try {
+      leave();
+      back();
+      expect(shown()).toBeNull();
+      leave();
+      await act(() => vi.advanceTimersByTimeAsync(undoMs + 1000));
+    } finally {
+      vi.useRealTimers();
+    }
+    back();
+    expect(after()).toEqual(["report.removeScreenshot"]);
+    await waitFor(() => expect(!!shown()).toBe(failing));
+  },
+);

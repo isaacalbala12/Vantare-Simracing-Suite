@@ -32,6 +32,7 @@ import { calendarHubText } from "../src/renderer/i18n/calendarHub";
 import { engineer as engineerText } from "../src/renderer/i18n/engineer.es";
 import { keptText } from "../src/renderer/i18n/kept.es";
 import { launcherText } from "../src/renderer/i18n/launcher";
+import { undoText } from "../src/renderer/i18n/undo.es";
 import StudioEntry from "../src/renderer/screens/studio/entry";
 import { ReportsProvider } from "../src/renderer/screens/testing/ReportsState";
 import Engineer from "../src/renderer/ui/engineer/Engineer";
@@ -40,6 +41,7 @@ import {
   ToastViewport,
   TooltipProvider,
 } from "../src/renderer/ui/Layers";
+import { undoMs } from "../src/renderer/ui/undo";
 import { WindowDialogProvider } from "../src/renderer/ui/WindowDialog";
 
 /** Qué peticiones se quedan sin contestar (o fallan) a partir de ahora. */
@@ -291,3 +293,47 @@ it("una respuesta de la persona anterior ya no escribe", () => {
   expect(hook.result.current.kept[0]).toBe("vacio");
   expect(hook.result.current.drafts.memory.get("prueba")).toBeUndefined();
 });
+
+// «Deshacer» con pantallas que recuerdan: lo quitado no vuelve con lo recordado.
+it.each([
+  ["se vuelve antes de que pase el plazo", "antes"],
+  ["se vuelve después", "despues"],
+  ["el borrado falla", "falla"],
+])("la aplicación quitada, si %s", async (_, when) => {
+  await hub("visual-dark:launcher-aplicaciones");
+  go("launcher");
+  const tab = () =>
+    screen.getByRole("tab", { name: launcherText.applications });
+  const row = () =>
+    within(main()).queryByRole("button", { name: /^Editar Vantare Overlay/ });
+  // La primera carga del Lanzador puede volver a «Resumen»: se insiste.
+  await wait(() => {
+    fireEvent.click(tab());
+    expect(row()).toBeTruthy();
+  });
+  if (when === "falla") fail = (method) => method === "launcher.app.remove";
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    fireEvent.click(
+      within(main()).getByRole("button", { name: "Eliminar Vantare Overlay" }),
+    );
+    await leave("CrewChief");
+    if (when === "antes") {
+      go("launcher");
+      await wait(() => expect(tab()).toBeTruthy());
+      expect(row()).toBeNull();
+    }
+    await act(() => vi.advanceTimersByTimeAsync(undoMs + 1000));
+  } finally {
+    vi.useRealTimers();
+  }
+  if (when !== "antes") {
+    // Primero, solo con lo recordado.
+    hang = (method) => method === "launcher.catalog";
+    go("launcher");
+    await wait(() => expect(tab()).toBeTruthy());
+  }
+  if (when === "falla") await wait(() => expect(row()).toBeTruthy());
+  else expect(row()).toBeNull();
+  expect(screen.queryByText(undoText.undo)).toBeNull();
+}, 40000);

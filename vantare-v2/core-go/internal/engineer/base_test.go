@@ -52,7 +52,7 @@ func flag(t *testing.T, r *Radio, s *domain.Snapshot, at *time.Duration, out *by
 	var all []map[string]any
 	for _, flags := range [][]domain.Flag{{blue(session)}, {}} {
 		s.Sequence++
-		*at += 100 * ms
+		*at += 5 * time.Second // lo que suena acaba: ya no se corta al retirarla
 		s.State.Flags = domain.Reliable(flags)
 		ingest(t, r, s, Applied{}, *at, out)
 		all = append(all, spoken(lines(t, out))...)

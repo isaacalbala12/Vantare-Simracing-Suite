@@ -730,11 +730,18 @@ func TestWithdrawingAudioKeepsPendingPitEvent(t *testing.T) {
 	s.Sequence = 3
 	s.State.Player.Fuel.LevelL = domain.Reliable(20.0)
 	ingest(t, r, s, Applied{}, 200*ms, &out)
+	// Repostado a media frase: se acaba, y el paso por boxes espera detrás.
+	if st := r.Status(0, nil).Delivery; len(st.History) != 1 || st.History[0].Audio != ipc.AudioOutcomeStarted || st.Pending != 1 {
+		t.Fatal(st)
+	}
+	for at := 600 * ms; at <= 4200*ms; at += 400 * ms {
+		s.Sequence++
+		ingest(t, r, s, Applied{}, at, &out)
+	}
 	st := r.Status(0, nil).Delivery
 	said := spoken(lines(t, &out))
-	if len(st.History) != 2 || st.History[0].Audio != ipc.AudioOutcomeCancelled || st.History[1].Message.Intent != "pitstops.entry" ||
+	if len(st.History) != 2 || st.History[0].Audio != ipc.AudioOutcomeFinished || st.History[1].Message.Intent != "pitstops.entry" ||
 		st.Pending != 0 || len(said) != 2 || said[1]["intent"] != "pitstops.entry" || said[1]["voice"] != "started" {
 		t.Fatal(st, said)
 	}
-	check(t, r.Tick(200*ms+4*time.Second-ms, &out))
 }

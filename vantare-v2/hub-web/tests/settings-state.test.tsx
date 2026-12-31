@@ -758,7 +758,14 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
       ).toBeDefined();
       // Una sola vez: en la barra, sin repetirlo en un mensaje ni explicarlo.
       expect(screen.getAllByText(t(title))).toHaveLength(1);
-      expect(screen.queryByText(t(`${title}Help`))).toBeNull();
+      // La explicación no se ve; llega por teclado y lector desde sus botones.
+      const retry = screen.getByRole("button", { name: t("settings.retry") });
+      const help = document.getElementById(
+        retry.getAttribute("aria-describedby") ?? "",
+      );
+      expect(help?.textContent).toBe(t(`${title}Help`));
+      expect(help?.closest(".v-callout")).toBeNull();
+      expect(help?.closest("[hidden]")).not.toBeNull();
       await user.click(
         screen.getByRole("button", { name: t("settings.discard") }),
       );

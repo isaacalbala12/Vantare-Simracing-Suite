@@ -6,6 +6,7 @@ import { Icon, type IconName } from "../assets/icons/Icon";
 import { IconButton } from "./Button";
 import "./kit/kit.css";
 import "./frame.css";
+import { NoticeBar } from "./NoticeBar";
 import { SlidingMark } from "./SlidingMark";
 /** Barra de arriba: menú, atrás y adelante; estado, campana y ventana. */
 export function TitleBar({
@@ -26,7 +27,7 @@ export function TitleBar({
     <header className="h v-titlebar">
       <Mark />
       {navigation && <div className="v-titlebar-navigation">{navigation}</div>}
-      {notice && <div className="v-titlebar-notice">{notice}</div>}
+      {notice && <NoticeBar>{notice}</NoticeBar>}
       <div className="v-titlebar-actions">
         {status}
         {actions}

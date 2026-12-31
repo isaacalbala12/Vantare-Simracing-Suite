@@ -48,23 +48,16 @@
   min-width: 0;
   padding: 0 8px;
 }
-.v-titlebar-notice > .v-callout ~ .v-callout {
+.v-titlebar-notice > .v-callout:not([data-shown]) {
   display: none;
 }
-/* Que se vea que hay más detrás del que se enseña. */
-.v-titlebar-notice:has(> :nth-child(2))::after {
-  content: "+1" / "Hay otro aviso";
-}
-.v-titlebar-notice:has(> :nth-child(3))::after {
-  content: "+2" / "Hay otros dos avisos";
-}
-.v-titlebar-notice::after {
+/* Que se vea que hay más detrás del que se enseña, y se pueda llegar. */
+.v-titlebar-notice .v-titlebar-more {
   flex: none;
   align-self: center;
   margin-left: 6px;
-  font-size: var(--h-small);
   font-weight: 700;
-  color: var(--h-text);
+  -webkit-app-region: no-drag;
 }
 .v-titlebar-notice .v-callout {
   flex-direction: row;

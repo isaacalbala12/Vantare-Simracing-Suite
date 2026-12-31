@@ -101,6 +101,10 @@ const (
 
 type Engine struct {
 	config       Config
+	stored       Stored
+	fromStored   bool // el último cálculo salió de lo guardado
+	spent        [2]spent
+	rained       bool // ya hubo agua: lo guardado, de seco, no vuelve
 	epoch        uint64
 	session      domain.SessionID
 	me           lapTrack
@@ -139,6 +143,9 @@ func New(config Config) *Engine { return &Engine{config: config} }
 // SetConfig cambia la reserva sin olvidar lo medido.
 func (e *Engine) SetConfig(config Config) { e.config = config }
 
+// SetStored da el consumo guardado del coche y circuito de la foto que sigue.
+func (e *Engine) SetStored(stored Stored) { e.stored = stored }
+
 func waiting(reason string) Advice {
 	return Advice{Version: Version, Action: Waiting, Confidence: Indicative, Reason: reason}
 }
@@ -151,6 +158,7 @@ func (e *Engine) drop(reason string) Advice {
 
 // forget deja también la vuelta en curso: el coche no está corriendo.
 func (e *Engine) forget(reason string) Advice {
+	e.spent[0].on, e.spent[1].on = false, false
 	e.fuel.interrupt()
 	e.energy.interrupt()
 	e.fuelShort = false
@@ -176,7 +184,7 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	s := &photo.State
 	car := s.PlayerCar()
 	if car != nil && (photo.Epoch != e.epoch || s.Session.ID != e.session || car.ID != e.me.car) {
-		*e = Engine{config: e.config, epoch: photo.Epoch, session: s.Session.ID, me: lapTrack{car: car.ID}}
+		*e = Engine{config: e.config, stored: e.stored, epoch: photo.Epoch, session: s.Session.ID, me: lapTrack{car: car.ID}}
 	}
 	if s.DrivingSituation.OffTrack() {
 		return e.forget("piloto fuera de pista")
@@ -231,6 +239,17 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 		e.fuel.observe(at, level, fuelOK, pits, 0.05)
 		e.energy.observe(at, energy, energyOK, pits, 0.005)
 	}
+	// Lo guardado de cada recurso entra solo cuando se ha medido su gasto y sin
+	// pasar de él: pudo medirse con el consumo multiplicado. Y es de seco.
+	if neutral {
+		e.spent[0].on, e.spent[1].on = false, false
+	}
+	stored := e.stored
+	limit(&stored.Fuel, &stored.FuelTypical, e.spent[0].measure(at, level, fuelOK && !neutral, 0.05))
+	limit(&stored.Energy, &stored.EnergyTypical, e.spent[1].measure(at, energy, energyOK && !neutral, 0.005))
+	if e.rained = e.rained || e.wet || damp(&s.Session.Weather); e.rained {
+		stored = Stored{}
+	}
 	if !fuelOK {
 		return e.hold("falta nivel o capacidad de combustible", now)
 	}
@@ -260,20 +279,23 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 			fuelSamples = history
 		}
 	}
-	fuel := makeTank(level, capacity, e.fuel.used(), at, fuelSamples, f.PerLapL, e.config.Fuel)
-	var ve tank
-	if hasEnergy {
-		ve = makeTank(energy, 1, e.energy.used(), at, energySamples, f.EnergyPerLap, e.config.Energy)
-	}
-	if e.waitWet { // hasta entonces, el peor consumo de los dos
-		fuel.atLeast(e.fuel.samples(0, e.wetLap))
-		fuel.atLeast(after)
+	tanks := func(stored Stored) (fuel, ve tank) {
+		fuel = makeTank(level, capacity, e.fuel.used(), at, fuelSamples, f.PerLapL, stored.Fuel, stored.FuelTypical, e.config.Fuel)
 		if hasEnergy {
-			ve.atLeast(e.energy.samples(0, e.wetLap))
-			ve.atLeast(afterVE)
+			ve = makeTank(energy, 1, e.energy.used(), at, energySamples, f.EnergyPerLap, stored.Energy, stored.EnergyTypical, e.config.Energy)
 		}
+		if e.waitWet { // hasta entonces, el peor consumo de los dos
+			fuel.atLeast(e.fuel.samples(0, e.wetLap))
+			fuel.atLeast(after)
+			if hasEnergy {
+				ve.atLeast(e.energy.samples(0, e.wetLap))
+				ve.atLeast(afterVE)
+			}
+		}
+		return fuel, ve
 	}
-	if fuel.rate == 0 {
+	fuel, ve := tanks(stored)
+	if fuel.rate == 0 && !e.fromStored {
 		return e.hold(reasonFewLaps, now)
 	}
 	if hasEnergy && ve.rate == 0 && missing == "" {
@@ -289,12 +311,42 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	if reason != "" {
 		return e.hold(reason, now)
 	}
+	// Lo guardado solo sirve para avisar de que no se llega, y solo si tampoco
+	// se llega con su consumo típico. Si no, se hace lo mismo que sin él.
+	if (fuel.stored || ve.stored) && !(e.fromStored && e.last.Action == Stop) && !e.fuelShort && !fuel.short(race) && !ve.short(race) {
+		fuel, ve = tanks(Stored{})
+		if missing != "" {
+			ve = tank{}
+		}
+	}
+	// Al dejar de usar lo guardado (ya hay vuelta propia, o no se sostiene) se
+	// olvida también lo que se dijo con ello: desde aquí es como si no existiera.
+	if e.fromStored && !fuel.stored && !ve.stored {
+		e.last, e.window, e.finish, e.fuelShort = Advice{}, window{}, steady{}, false
+	}
+	e.fromStored = fuel.stored || ve.stored
+	if fuel.rate == 0 {
+		return e.hold(reasonFewLaps, now)
+	}
+	if hasEnergy && ve.rate == 0 && missing == "" {
+		missing = reasonNoUse
+	}
 	if missing != "" {
 		return e.fuelAlone(photo, missing, race, fuel, neutral, now)
 	}
 	e.fuelShort = false
 	a := plan(race, at.laps, fuel, ve, &e.window)
 	e.anchor(&a)
+	if fuel.stored || ve.stored { // con un consumo tan alto se abriría en falso
+		a.FirstStopLap = 0
+	}
+	if fuel.stored != ve.stored {
+		measured := fuel
+		if fuel.stored {
+			measured = ve
+		}
+		keepAlert(&a, race, at.laps, measured, e.window)
+	}
 	a.ReserveCut = fuel.cut || ve.cut
 	a.Version, a.ValidUntil = Version, photo.Origin.ReceivedAt+domain.StallLimit
 	few := fuelSamples.count < minSamples || (ve.rate > 0 && energySamples.count < minSamples)
@@ -341,6 +393,17 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 		}
 	}
 	return e.affirm(a, at.laps, now)
+}
+
+// keepAlert no deja que un recurso guardado rebaje el aviso del medido: con él
+// puede no haber ventana, y «vas corto» taparía su «para esta vuelta».
+func keepAlert(a *Advice, race int, completed uint32, measured tank, w window) {
+	if measured.rate == 0 {
+		return
+	}
+	if alone := plan(race, completed, measured, tank{}, &w).Alert; alone == AlertNow || alone == AlertSoon && a.Alert != AlertNow {
+		a.Alert = alone
+	}
 }
 
 // fuelAlone es lo que se puede decir sin saber la energía: que ni la gasolina

@@ -256,7 +256,10 @@ type Damage struct {
 }
 
 type Player struct {
-	Car              CarID             `json:"car" required:"true"`
+	Car CarID `json:"car" required:"true"`
+	// Model es el modelo del coche según la fuente. No viaja por IPC: sirve
+	// para guardar el consumo.
+	Model            string            `json:"-"`
 	Telemetry        Telemetry         `flat:"true"`
 	Fuel             Fuel              `flat:"true"`
 	Damage           Damage            `flat:"true"`

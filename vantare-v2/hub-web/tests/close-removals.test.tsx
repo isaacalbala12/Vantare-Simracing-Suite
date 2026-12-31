@@ -40,21 +40,22 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function Grab({ scope }: { scope: object }) {
+  const host = useHost();
+  removals = useDelayedRemoval(scope);
+  if (host.client) client = host.client;
+  return host.client ? <p>listo</p> : null;
+}
+let scope: object;
 async function mount() {
-  const scope = {};
-  function Grab() {
-    const host = useHost();
-    removals = useDelayedRemoval(scope);
-    if (host.client) client = host.client;
-    return host.client ? <p>listo</p> : null;
-  }
+  scope = {};
   const ui = render(
     <QueryClientProvider client={new QueryClient()}>
       <HostProvider>
         <CSPProvider disableStyleElements>
           <ToastProvider>
             <GrabDrafts />
-            <Grab />
+            <Grab scope={scope} />
             <ToastViewport closeLabel="Cerrar" />
           </ToastProvider>
         </CSPProvider>

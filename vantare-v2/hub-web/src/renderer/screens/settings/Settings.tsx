@@ -6,6 +6,7 @@ import { useSettings } from "../../app/SettingsState";
 import { useUi } from "../../app/UiState";
 import { ajustes, comun } from "../../i18n/ajustes.es";
 import { t } from "../../i18n/es";
+import { EstadoAjustes, Hoja } from "../../ui/ajustes/Hoja";
 import { Button } from "../../ui/Button";
 import { Callout, Skeleton } from "../../ui/Data";
 import { Page, PageHead } from "../../ui/kit";
@@ -21,6 +22,11 @@ const pages = {
   help: new Loader(async () => (await import("./Help")).Help),
 };
 type PageId = keyof typeof pages;
+/**
+ * Las páginas con interruptores pintan el estado ellas mismas: saben qué fallo
+ * es de una de sus filas. Las demás lo reciben de aquí.
+ */
+const ownState: PageId[] = ["general", "appearance", "performance"];
 const isPage = (value: string | undefined): value is PageId =>
   !!value && Object.hasOwn(pages, value);
 
@@ -122,6 +128,11 @@ export function Settings() {
         />
       ) : (
         <SectionPanel activeTab={tab}>
+          {!ownState.includes(tab) && (
+            <Hoja>
+              <EstadoAjustes state={state} />
+            </Hoja>
+          )}
           <Loaded key={tab} loader={pages[tab]} props={{}} fallback={loading} />
         </SectionPanel>
       )}

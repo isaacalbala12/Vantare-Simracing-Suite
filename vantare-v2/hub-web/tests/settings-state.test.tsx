@@ -40,6 +40,8 @@ import { WindowControls } from "../src/renderer/app/WindowControls";
 import { Client, HostFailure } from "../src/renderer/bridge/client";
 import { cuentaText } from "../src/renderer/i18n/account.es";
 import {
+  ajustes,
+  comun,
   help,
   privacy as privacyPage,
   track as trackText,
@@ -235,6 +237,41 @@ async function miniLaunch() {
     return button;
   });
 }
+
+function SettingsAt({ page }: { page: string }) {
+  const open = useUi((state) => state.openSettings);
+  useEffect(() => open(page), [open, page]);
+  return (
+    <SectionChromeProvider>
+      <Settings />
+    </SectionChromeProvider>
+  );
+}
+
+describe("un ajuste que falla se ve en cualquier página de Ajustes", () => {
+  it.each([
+    "general",
+    "appearance",
+    "performance",
+    "shortcuts",
+    "privacy",
+    "help",
+  ] as const)("%s lo dice una sola vez", async (page) => {
+    const hook = mount("ajustes-error", <SettingsAt page={page} />);
+    await loaded(hook);
+    await screen.findByRole("heading", { name: ajustes[page] });
+    // Lo que hace Ctrl +.
+    act(() => hook.result.current.update({ field: "zoom", value: 110 }));
+    await waitFor(() => expect(hook.result.current.error).toBeDefined());
+    await waitFor(() =>
+      expect(screen.getAllByText(comun.unsaved)).toHaveLength(1),
+    );
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: comun.discard }));
+    await waitFor(() => expect(screen.queryByText(comun.unsaved)).toBeNull());
+  });
+});
 
 describe("Menú de la cuenta", () => {
   it("conserva los apartados de Ajustes y lleva al elegido", async () => {

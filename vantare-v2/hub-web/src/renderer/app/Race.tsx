@@ -238,6 +238,7 @@ function useRaceState() {
     openProfile: (id: string) => {
       cache.setQueryData(launcherSelectionKey, id);
       memory.delete("launcher.tab");
+      memory.delete("scroll:launcher");
       navigate("launcher");
     },
     launch,

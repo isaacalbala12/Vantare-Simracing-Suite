@@ -107,6 +107,7 @@ export function useAttention(): Attention[] {
     const open = (id: string) => {
       cache.setQueryData(launcherSelectionKey, id);
       memory.delete("launcher.tab");
+      memory.delete("scroll:launcher");
       navigate("launcher");
     };
     const seen = new Set<string>();

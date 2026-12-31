@@ -9,9 +9,9 @@ import (
 // La voz se guarda limpia y la radio de boxes se le pone al reproducirla. Es el
 // mismo tratamiento que el prototipo en JavaScript con el que se eligió.
 
-// radioTone es cuánto suena a radio, de 0 a 100. Aún se está eligiendo: se
-// cambia solo aquí. El ruido, en cambio, lo pone el piloto.
-const radioTone = 60
+// radioTone es cuánto suena a radio, de 0 a 100. Se eligió de oído el
+// 31-dic-2026 y se cambia solo aquí. El ruido, en cambio, lo pone el piloto.
+const radioTone = 35
 
 const (
 	radioOpen  = 0.04 // segundos de canal abierto antes de la voz: un aviso no puede esperar

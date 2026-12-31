@@ -299,41 +299,47 @@ it.each([
   ["se vuelve antes de que pase el plazo", "antes"],
   ["se vuelve después", "despues"],
   ["el borrado falla", "falla"],
-])("la aplicación quitada, si %s", async (_, when) => {
-  await hub("visual-dark:launcher-aplicaciones");
-  go("launcher");
-  const tab = () =>
-    screen.getByRole("tab", { name: launcherText.applications });
-  const row = () =>
-    within(main()).queryByRole("button", { name: /^Editar Vantare Overlay/ });
-  // La primera carga del Lanzador puede volver a «Resumen»: se insiste.
-  await wait(() => {
-    fireEvent.click(tab());
-    expect(row()).toBeTruthy();
-  });
-  if (when === "falla") fail = (method) => method === "launcher.app.remove";
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  try {
-    fireEvent.click(
-      within(main()).getByRole("button", { name: "Eliminar Vantare Overlay" }),
-    );
-    await leave("CrewChief");
-    if (when === "antes") {
+])(
+  "la aplicación quitada, si %s",
+  async (_, when) => {
+    await hub("visual-dark:launcher-aplicaciones");
+    go("launcher");
+    const tab = () =>
+      screen.getByRole("tab", { name: launcherText.applications });
+    const row = () =>
+      within(main()).queryByRole("button", { name: /^Editar Vantare Overlay/ });
+    // La primera carga del Lanzador puede volver a «Resumen»: se insiste.
+    await wait(() => {
+      fireEvent.click(tab());
+      expect(row()).toBeTruthy();
+    });
+    if (when === "falla") fail = (method) => method === "launcher.app.remove";
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      fireEvent.click(
+        within(main()).getByRole("button", {
+          name: "Eliminar Vantare Overlay",
+        }),
+      );
+      await leave("CrewChief");
+      if (when === "antes") {
+        go("launcher");
+        await wait(() => expect(tab()).toBeTruthy());
+        expect(row()).toBeNull();
+      }
+      await act(() => vi.advanceTimersByTimeAsync(undoMs + 1000));
+    } finally {
+      vi.useRealTimers();
+    }
+    if (when !== "antes") {
+      // Primero, solo con lo recordado.
+      hang = (method) => method === "launcher.catalog";
       go("launcher");
       await wait(() => expect(tab()).toBeTruthy());
-      expect(row()).toBeNull();
     }
-    await act(() => vi.advanceTimersByTimeAsync(undoMs + 1000));
-  } finally {
-    vi.useRealTimers();
-  }
-  if (when !== "antes") {
-    // Primero, solo con lo recordado.
-    hang = (method) => method === "launcher.catalog";
-    go("launcher");
-    await wait(() => expect(tab()).toBeTruthy());
-  }
-  if (when === "falla") await wait(() => expect(row()).toBeTruthy());
-  else expect(row()).toBeNull();
-  expect(screen.queryByText(undoText.undo)).toBeNull();
-}, 40000);
+    if (when === "falla") await wait(() => expect(row()).toBeTruthy());
+    else expect(row()).toBeNull();
+    expect(screen.queryByText(undoText.undo)).toBeNull();
+  },
+  40000,
+);

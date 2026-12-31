@@ -727,8 +727,7 @@ async function removedShot(failing = false, beforeClick?: () => void) {
     sent.filter(
       (m) => m === "report.removeScreenshot" || m === "report.prepare",
     );
-  const show = (screen: boolean) =>
-    view.rerender(tree(<GrabDrafts />, screen));
+  const show = (screen: boolean) => view.rerender(tree(<GrabDrafts />, screen));
   return {
     after,
     accountChanged: () => act(() => drafts.clear()),

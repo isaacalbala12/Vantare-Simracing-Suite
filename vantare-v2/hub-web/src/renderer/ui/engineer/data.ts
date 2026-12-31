@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type {
   EngineerKeyRejection,
   EngineerPrefs,
@@ -50,12 +50,12 @@ export function useEngineer() {
   const cache = useQueryClient();
   const drafts = useDrafts();
   const [notice, setNotice] = useState<string>();
-  const [saving, setSaving] = useState(() => !!saverOf());
   // El de la persona anterior ya no cuenta: ni se le añade ni se le pinta.
-  function saverOf() {
+  const saverOf = useCallback(() => {
     const saver = savers.get(cache);
     return saver?.epoch === drafts.epoch() ? saver : undefined;
-  }
+  }, [cache, drafts]);
+  const [saving, setSaving] = useState(() => !!saverOf());
   const query = useQuery({
     queryKey: key,
     enabled: !!client,
@@ -83,7 +83,7 @@ export function useEngineer() {
       off?.();
       unsubscribe?.();
     };
-  }, [client, cache, drafts]);
+  }, [client, cache, saverOf]);
 
   // Se manda un guardado cada vez. Lo que se cambie mientras tanto se junta y
   // sale a continuación, encima de lo que de verdad quedó guardado.

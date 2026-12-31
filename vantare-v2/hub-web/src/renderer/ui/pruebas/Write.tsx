@@ -24,8 +24,8 @@ import { Button } from "../Button";
 import { Callout } from "../Data";
 import { DiscardReportDialog } from "../DiscardReportDialog";
 import { Checkbox, Segmented, Select, Switch, Textarea } from "../Forms";
-import { LogView } from "./LogView";
 import { flushRemovals, useDelayedRemoval } from "../undo";
+import { LogView } from "./LogView";
 
 const places = reportModules.map(([value, label]) => ({
   value,

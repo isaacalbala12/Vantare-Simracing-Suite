@@ -80,15 +80,18 @@ type Radio struct {
 	brakeSince      time.Duration
 	soundingAt      time.Duration // cuándo empezó el que suena
 	soundingFor     time.Duration // y lo que dura
-	badClips        map[string]bool
-	badNews         string        // el clip roto recién visto, para el siguiente aviso
-	besideAt        time.Duration // la última vez que hubo alguien al lado
-	beside          bool          // y si lo ha habido
-	marks           marks
-	race            raceWatch
-	heard           heard       // lo último oído de los lados
-	trace           func(Trace) // solo para carreras simuladas; nil = nadie mira
-	sounding        Message     // el que suena, mientras activeDelivery != 0
+	// soundingTrue: lo que suena sigue siendo verdad en la última foto.
+	// soundingGone: dejó de serlo en alguna.
+	soundingTrue, soundingGone bool
+	badClips                   map[string]bool
+	badNews                    string        // el clip roto recién visto, para el siguiente aviso
+	besideAt                   time.Duration // la última vez que hubo alguien al lado
+	beside                     bool          // y si lo ha habido
+	marks                      marks
+	race                       raceWatch
+	heard                      heard       // lo último oído de los lados
+	trace                      func(Trace) // solo para carreras simuladas; nil = nadie mira
+	sounding                   Message     // el que suena, mientras activeDelivery != 0
 }
 
 // ToggleMute calla o devuelve la voz. Callar corta lo que suene; los avisos
@@ -223,7 +226,7 @@ func (r *Radio) play(m *Message, now time.Duration) (bool, error) {
 // coche al lado no se repite: se vuelve a mirar.
 func (r *Radio) requeue(now time.Duration) {
 	m := r.sounding
-	if r.activeDelivery == 0 || m.Intent.spotter() || m.repeated || (now-r.soundingAt)*2 >= r.soundingFor {
+	if r.activeDelivery == 0 || m.Intent.spotter() || m.repeated || r.soundingGone || (now-r.soundingAt)*2 >= r.soundingFor {
 		return
 	}
 	m.repeated = true
@@ -335,12 +338,17 @@ func (r *Radio) hearing(intent Intent) bool {
 	return r.activeDelivery != 0 && r.sounding.Intent == intent
 }
 
-// replaced dice si hay ya otro estado de los lados y el aviso que suena acaba de
-// empezar: no se le ha entendido nada y sale el nuevo. Después se deja acabar y
-// el nuevo va detrás.
+// replaced dice si hay ya otro estado de los lados que debe cortar al aviso de
+// lado que suena: porque acaba de empezar y no se le ha entendido nada, o porque
+// ya es falso (nombra un lado que está libre). Si sigue siendo verdad se deja
+// acabar y el nuevo va detrás.
 func (r *Radio) replaced(m Message) bool {
-	return m.Intent.spotter() && r.hearing(m.Intent) && r.families.side != IntentNone &&
-		r.families.side != m.Intent && r.latestAt-r.soundingAt < spotterGrace
+	if !m.Intent.spotter() || !r.hearing(m.Intent) || r.families.side == IntentNone || r.families.side == m.Intent {
+		return false
+	}
+	named, occupied := sides(m.Intent), sides(r.families.side)
+	stillTrue := (!named[0] || occupied[0]) && (!named[1] || occupied[1])
+	return !stillTrue || r.latestAt-r.soundingAt < spotterGrace
 }
 
 // shown dice si el texto de un aviso que ya no suena sigue siendo verdad.
@@ -548,6 +556,11 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 		// contaría como medio segundo libre.
 		r.heard.forget()
 	}
+	// Lo que suena se acaba, pero si ha dejado de ser verdad no vuelve a la cola.
+	if r.activeDelivery != 0 && !r.sounding.Intent.spotter() {
+		r.soundingTrue = r.current(r.sounding, snapshot, false)
+		r.soundingGone = r.soundingGone || !r.soundingTrue
+	}
 	// El texto del que está sonando se queda con su audio.
 	sounding := r.activeDelivery != 0 && r.presentation != nil
 	if reset || !sounding && r.presentation != nil && !r.shown(*r.presentation, snapshot) {
@@ -589,21 +602,15 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 			continue
 		}
 		// Lo que se está diciendo no se encola otra vez: un dato que parpadea a
-		// media frase no la repite, y si la corta un coche al lado, vuelve sola.
-		if !message.Intent.spotter() && r.hearing(message.Intent) {
-			r.families.started(&message)
+		// media frase no la repite. Tampoco se da por dicho hasta que acabe: si lo
+		// cortan antes, la siguiente foto lo vuelve a encolar.
+		if r.hearing(message.Intent) {
 			continue
 		}
-		// El de lado, además, no se da por dicho: si se corta, vuelve. Lo oído
-		// entero que sigue siendo verdad no se repite.
-		if message.Intent.spotter() {
-			if r.hearing(message.Intent) {
-				continue
-			}
-			if r.heard.still(message.Intent) {
-				r.families.started(&message)
-				continue
-			}
+		// Lo de lado oído entero que sigue siendo verdad no se repite.
+		if message.Intent.spotter() && r.heard.still(message.Intent) {
+			r.families.started(&message)
+			continue
 		}
 		if !r.queue.submit(message) {
 			if _, err := io.WriteString(output, `{"version":"vantare.radio.status.v1","radio":"saturated"}`+"\n"); err != nil {
@@ -646,6 +653,9 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		r.traceActive(TraceEnded, "")
 		if r.activeDelivery != 0 && r.sounding.Intent.spotter() {
 			r.heard.say(r.sounding.Intent, r.soundingAt)
+		} else if r.activeDelivery != 0 && r.soundingTrue {
+			// Oído entero: lo que volvió a ser verdad mientras sonaba ya está dicho.
+			r.families.started(&r.sounding)
 		}
 		r.finishAudio(ipc.AudioOutcomeFinished)
 		r.queue.finish()
@@ -732,6 +742,7 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 				r.heard.forget()
 			}
 			r.sounding, r.soundingAt, r.soundingFor = message, now, message.length
+			r.soundingTrue, r.soundingGone = true, false
 			if intents[message.Intent].class == classSafety && !message.Intent.spotter() {
 				// Solo el que suena: para saber si un coche al lado lo pisa antes de entenderse.
 				if length, err := r.voice.clip(message.Locale, message.Intent, message.Variant); err == nil {

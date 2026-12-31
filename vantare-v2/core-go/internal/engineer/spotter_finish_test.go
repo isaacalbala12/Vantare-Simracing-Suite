@@ -97,14 +97,14 @@ func TestOnlyTheLatestSideIsSaidAfter(t *testing.T) {
 	k := newLane(t)
 	k.run(500*ms, true, false)
 	k.run(300*ms, true, true)
-	k.run(3*time.Second, false, true)
-	if !slices.Equal(k.voice.intents, []Intent{CarLeft, CarRight}) || k.cut() != 0 {
+	k.run(3*time.Second, false, true) // «izquierda» pasa a ser falsa: se corta
+	if !slices.Equal(k.voice.intents, []Intent{CarLeft, CarRight}) || k.cut() != 1 {
 		t.Fatal(k.voice.intents, k.cut())
 	}
 	// Si vuelve a ser lo que ya suena, no hay nada que añadir.
 	k = newLane(t)
 	k.run(500*ms, true, false)
-	k.run(100*ms, false, true)
+	k.run(100*ms, true, true)
 	k.run(3*time.Second, true, false)
 	if !slices.Equal(k.voice.intents, []Intent{CarLeft}) || k.cut() != 0 {
 		t.Fatal("repite", k.voice.intents, k.cut())

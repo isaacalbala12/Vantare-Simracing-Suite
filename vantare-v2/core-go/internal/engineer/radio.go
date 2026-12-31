@@ -363,9 +363,7 @@ func (f *families) evaluate(snapshot *domain.Snapshot, applied *Applied, locale 
 // un datagrama perdido y aún suena a «ya no está».
 const spotterClear = 500 * time.Millisecond
 
-// sideState es la ocupación que se da por cierta. Lo nuevo vale al momento; lo
-// que desaparece, cuando lleva spotterClear seguido sin verse. Sin datos para
-// mirar (boxes, parado, sin señal), nada.
+// spotterFloor es la velocidad por debajo de la cual el spotter no mira.
 func (f *families) spotterFloor() float64 {
 	if f.moving {
 		return spotterOffMps
@@ -373,6 +371,9 @@ func (f *families) spotterFloor() float64 {
 	return spotterOnMps
 }
 
+// sideState es la ocupación que se da por cierta. Lo nuevo vale al momento; lo
+// que desaparece, cuando lleva spotterClear seguido sin verse. Sin datos para
+// mirar (boxes, parado, sin señal), nada.
 func (f *families) sideState(snapshot *domain.Snapshot, now time.Duration) Intent {
 	f.moving = availability(snapshot, f.spotterFloor()) == ipc.SpotterReady
 	if !f.moving {

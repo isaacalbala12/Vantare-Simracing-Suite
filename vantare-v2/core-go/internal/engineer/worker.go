@@ -85,6 +85,7 @@ type Radio struct {
 	besideAt        time.Duration // la última vez que hubo alguien al lado
 	beside          bool          // y si lo ha habido
 	marks           marks
+	racing          bool        // la última foto es de una carrera en marcha
 	trace           func(Trace) // solo para carreras simuladas; nil = nadie mira
 	sounding        Message     // el que suena, mientras activeDelivery != 0
 }
@@ -354,7 +355,7 @@ func (r *Radio) Clear() error {
 	r.queue.clear()
 	r.families.reset()
 	r.straight.cut()
-	r.momentFloor, r.fighting, r.onBrake = classCompany, false, false
+	r.momentFloor, r.fighting, r.onBrake, r.racing = classCompany, false, false, false
 	r.presentation = nil
 	r.connection, r.telemetryPlayer = ipc.EngineerConnectionDisconnected, false
 	r.spotter = ipc.SpotterDisabled
@@ -488,6 +489,8 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 			r.straight.cut()
 		}
 		r.straight.observe(snapshot, now)
+		kind, known := snapshot.State.Session.Kind.Current()
+		r.racing = known && kind.Tag == domain.SessionKindRace && snapshot.State.SourceState == domain.SourceStateLive
 		if on := braking(snapshot); on != r.onBrake {
 			r.onBrake, r.brakeSince = on, now
 		}

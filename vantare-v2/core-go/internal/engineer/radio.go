@@ -51,6 +51,8 @@ const (
 	ThreeWide
 	EngageLimiter
 	DisengageLimiter
+	// RadioCheck es la prueba de voz que pide el Hub: no es un aviso de carrera.
+	RadioCheck
 )
 
 type subject struct {

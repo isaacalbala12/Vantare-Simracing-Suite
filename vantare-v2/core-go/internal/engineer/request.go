@@ -100,10 +100,13 @@ func watchRequests(path string, every time.Duration) (<-chan request, func()) {
 	}
 }
 
+// previewable es lo que se puede pedir por el buzón.
+var previewable = append(slices.Clone(Intents), RadioCheck)
+
 // Preview toca un aviso fuera de pista, por el mismo camino y volumen, o dice
 // por qué no. No queda en el historial ni corta un aviso de verdad.
 func (r *Radio) Preview(intent string, now time.Duration) ipc.PreviewResult {
-	i := slices.IndexFunc(Intents, func(i Intent) bool { return i.Key() == intent })
+	i := slices.IndexFunc(previewable, func(i Intent) bool { return i.Key() == intent })
 	switch {
 	case i < 0:
 		return ipc.PreviewUnknown
@@ -114,21 +117,25 @@ func (r *Radio) Preview(intent string, now time.Duration) ipc.PreviewResult {
 		return ipc.PreviewMuted
 	case r.settings.Volume == 0:
 		return ipc.PreviewNoVolume
-	case r.activeDelivery != 0:
+	case r.activeDelivery != 0 || previewable[i] == RadioCheck && r.racing:
 		return ipc.PreviewBusy
 	}
 	// «Oír» toca la variante que venga, sin gastarla.
 	var variant uint8
 	if r.locale == LocaleEs {
-		variant, _ = r.pick(Intents[i], r.clipsConfigured)
+		variant, _ = r.pick(previewable[i], r.clipsConfigured)
 	}
-	played, err := r.voice.play(r.locale, Intents[i], variant, r.settings.Volume, r.settings.RadioNoise, now)
+	played, err := r.voice.play(r.locale, previewable[i], variant, r.settings.Volume, r.settings.RadioNoise, now)
 	switch {
 	case err != nil && errorKind(err) != "NotFound":
 		fmt.Fprintf(os.Stderr, "prueba de voz Engineer: %v\n", err)
 		return ipc.PreviewFailed
 	case err != nil || !played:
 		return ipc.PreviewMissing
+	}
+	// La prueba de radio rota: cada vez, otra grabación.
+	if previewable[i] == RadioCheck {
+		r.decks.spend(RadioCheck, variant)
 	}
 	return ipc.PreviewPlayed
 }

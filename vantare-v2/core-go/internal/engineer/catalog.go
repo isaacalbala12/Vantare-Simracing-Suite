@@ -2,7 +2,8 @@ package engineer
 
 import "time"
 
-// Variants es cuántas formas de decir cada aviso hay en español.
+// Variants es cuántas grabaciones hay de cada aviso en español; dos pueden
+// decir el mismo texto.
 const Variants = 5
 
 // Clases de aviso según lo que se pierde al callarlo. Las usan la pelea, los
@@ -60,9 +61,13 @@ var intents = [...]intentSpec{
 	DisengageLimiter: {"pitstops.disengage_limiter", 2, classSafety, 10 * time.Second,
 		[Variants]string{"Quita el limitador", "Ya puedes quitar el limitador", "Llevas el limitador puesto", "Fuera limitador", "Suelta el limitador y dale"},
 		[3]string{"Disengage the pit limiter", "Disattiva il limitatore di velocità", "Desative o limitador de velocidade"}},
+	// Solo en español, y fuera de Intents: un paquete sin ella sigue completo.
+	RadioCheck: {"radio.check", 0, classCompany, 10 * time.Second,
+		[Variants]string{"Prueba de radio", "Prueba de radio", "Probando radio", "Comprobando radio", "Ya estoy contigo"},
+		[3]string{}},
 }
 
-// Intents es el catálogo completo.
+// Intents son los avisos de carrera.
 var Intents = []Intent{PitEntry, PitExit, FuelOne, FuelTwo, FuelHalf, Yellow, Blue, CarLeft, CarRight, ThreeWide, EngageLimiter, DisengageLimiter}
 
 func (i Intent) Key() string        { return intents[i].key }

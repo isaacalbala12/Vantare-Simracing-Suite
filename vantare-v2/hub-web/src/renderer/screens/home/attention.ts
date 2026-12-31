@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useAcc } from "../../app/AccState";
 import { coreKey, offline, useHost } from "../../app/Host";
+import { useMemory } from "../../app/kept";
 import { useUi } from "../../app/UiState";
 import { useUpdates } from "../../app/UpdatesState";
 import type { GlyphName } from "../../assets/icons/Glyph";
@@ -57,6 +58,7 @@ export function useSeek() {
 export function useAttention(): Attention[] {
   const { client } = useHost();
   const cache = useQueryClient();
+  const memory = useMemory();
   const toast = useToastManager();
   const navigate = useUi((state) => state.navigate);
   const updates = useUpdates();
@@ -104,6 +106,8 @@ export function useAttention(): Attention[] {
   if (launcher && !launcher.protected && !launcher.scanning) {
     const open = (id: string) => {
       cache.setQueryData(launcherSelectionKey, id);
+      memory.delete("launcher.tab");
+      memory.delete("scroll:launcher");
       navigate("launcher");
     };
     const seen = new Set<string>();

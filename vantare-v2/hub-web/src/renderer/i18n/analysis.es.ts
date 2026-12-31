@@ -45,6 +45,10 @@ export const analysisText = {
   dash: "—",
   search: "Circuito, coche o sesión",
   clear: "Borrar búsqueda",
+  stillReading: (left: number) =>
+    left === 1
+      ? "Sigue leyendo: falta 1 grabación por mirar."
+      : `Sigue leyendo: faltan ${left} grabaciones por mirar.`,
   noResults: "Ninguna grabación coincide con la búsqueda",
   date: "Fecha",
   when2: "Cuándo",

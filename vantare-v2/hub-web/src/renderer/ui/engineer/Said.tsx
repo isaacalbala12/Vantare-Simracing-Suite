@@ -1,10 +1,11 @@
-import { useState } from "react";
 import {
   type EngineerAlert,
   type EngineerFamily,
   type EngineerRace,
   engineerFamilies,
 } from "../../../contract/generated/contract";
+import { useKept } from "../../app/kept";
+import { useRefreshFailed } from "../../app/refresh-failed";
 import { Glyph } from "../../assets/icons/Glyph";
 import { engineer as text } from "../../i18n/engineer.es";
 import { Button } from "../Button";
@@ -32,12 +33,21 @@ function when(at: number) {
 /** Lo que te dijo en una sesión, del primer aviso al último. */
 export function Said({ voice }: { voice: () => void }) {
   const races = useRaces();
-  const [chosen, setChosen] = useState<string>();
-  const [filter, setFilter] = useState<EngineerFamily>();
+  const [chosen, setChosen] = useKept<string | undefined>(
+    "engineer.race",
+    undefined,
+  );
+  const [filter, setFilter] = useKept<EngineerFamily | undefined>(
+    "engineer.family",
+    undefined,
+  );
   const current =
     races.data?.find((race) => race.id === chosen) ?? races.data?.[0];
   const detail = useRace(current?.id);
-  const failed = races.isError || detail.isError;
+  // Con algo que enseñar, el fallo al refrescar solo se avisa.
+  const failed =
+    (races.isError && !races.data) || (detail.isError && !detail.data);
+  useRefreshFailed(!failed && (races.isError || detail.isError));
   if (failed)
     return (
       <Failure

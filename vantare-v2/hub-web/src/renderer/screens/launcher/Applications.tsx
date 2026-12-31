@@ -9,6 +9,7 @@ import type {
   Request,
 } from "../../../contract/generated/contract";
 import { useHost } from "../../app/Host";
+import { useKept } from "../../app/kept";
 import { HostFailure } from "../../bridge/client";
 import { appText as text } from "../../i18n/launcher-apps";
 import { Button } from "../../ui/Button";
@@ -44,7 +45,7 @@ export function Applications({
   const cache = useQueryClient();
   const toast = useToastManager();
   const original = useRef<string | undefined>(undefined);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useKept("launcher.search", "");
   const [editor, setEditor] = useState<AppEditor>();
   const [selected, setSelected] = useState<PickedApp | null>(null);
   const [removal, setRemoval] = useState<CatalogApp | null>(null);

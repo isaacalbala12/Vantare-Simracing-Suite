@@ -742,3 +742,21 @@ it("navigates with arrows and Home and keeps keyboard focus on the frame control
     expect(document.activeElement).toBe(next);
   }
 });
+
+it("al volver al Taller conserva el catálogo y el widget elegido (#3049)", async () => {
+  const { ui, user } = await enter();
+  await openBattle(user);
+  const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
+  const before = heading();
+  ui.unmount();
+  respond = (request) =>
+    request.method === "workshop.catalog"
+      ? new Promise<never>(() => {})
+      : undefined;
+  mount();
+  // La pestaña recordada es el Taller y no hay que volver a pedir nada.
+  expect(
+    screen.getByRole("tab", { name: "Taller" }).getAttribute("aria-selected"),
+  ).toBe("true");
+  expect(heading()).toBe(before);
+});

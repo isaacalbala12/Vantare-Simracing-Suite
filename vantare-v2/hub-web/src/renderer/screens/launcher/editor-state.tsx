@@ -16,6 +16,7 @@ import type {
 } from "../../../contract/generated/contract";
 import { useDraft, useDrafts } from "../../app/drafts";
 import { useHost } from "../../app/Host";
+import { useKept } from "../../app/kept";
 import type { Client } from "../../bridge/client";
 import { profileText as text } from "../../i18n/profile-editor";
 import { useToastManager } from "../../ui/Layers";
@@ -84,7 +85,9 @@ export function ProfileEditorProvider({ children }: { children: ReactNode }) {
   // Sin haber elegido perfil se entra por el resumen; si alguien pidió uno
   // (Inicio, un aviso), por su ficha.
   const query = useQueryClient();
-  const [tab, setTab] = useState<LauncherTab>(() =>
+  // Quien pide un perfil desde fuera olvida la pestaña recordada.
+  const [tab, setTab] = useKept<LauncherTab>(
+    "launcher.tab",
     query.getQueryData(launcherSelectionKey) ? "profiles" : "summary",
   );
   const requestedTab = useRef<LauncherTab | undefined>(undefined);

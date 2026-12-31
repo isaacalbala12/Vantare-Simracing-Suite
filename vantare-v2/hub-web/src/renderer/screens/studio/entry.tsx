@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 import type { AccessView } from "../../../contract/generated/contract";
 import { coreKey, offline } from "../../app/Host";
+import { useKept } from "../../app/kept";
 import { SectionChrome, SectionPanel } from "../../app/SectionChrome";
 import { studioText as t } from "../../i18n/studio";
 import { workshopText } from "../../i18n/workshop";
@@ -22,7 +22,7 @@ export default function StudioEntry() {
     enabled: false,
   });
   const visible = canViewWorkshop(core.access);
-  const [tab, setTab] = useState("studio");
+  const [tab, setTab] = useKept("studio.tab", "studio");
   const activeTab = visible ? tab : "studio";
   const tabs = visible
     ? [

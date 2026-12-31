@@ -10,6 +10,7 @@ import {
 } from "../../../contract/generated/calendar";
 import type { HostError, Request } from "../../../contract/generated/contract";
 import { useHost } from "../../app/Host";
+import { useKept } from "../../app/kept";
 import { HostFailure } from "../../bridge/client";
 import {
   applyAlertChange,
@@ -39,11 +40,14 @@ function copiesOf(client: object) {
 }
 export function useCalendarPreferences(allowed: boolean) {
   const { client } = useHost();
-  const [config, setConfig] = useState<CalendarConfigView>();
+  const [config, setConfig] = useKept<CalendarConfigView | undefined>(
+    "calendar.config",
+    undefined,
+  );
   const [busy, setBusy] = useState(false),
     [failure, setFailure] = useState<CalendarPreferenceFailure>();
   const [failureIntent, setFailureIntent] = useState<Intent["kind"]>();
-  const current = useRef<CalendarConfigView | undefined>(undefined),
+  const current = useRef<CalendarConfigView | undefined>(config),
     intent = useRef<Intent | undefined>(undefined),
     generation = useRef(0),
     pending = useRef(false),
@@ -175,7 +179,7 @@ export function useCalendarPreferences(allowed: boolean) {
         }
       }
     },
-    [client],
+    [client, setConfig],
   );
   useEffect(() => {
     if (!client) return;
@@ -194,8 +198,10 @@ export function useCalendarPreferences(allowed: boolean) {
     generation.current++;
     pending.current = false;
     intent.current = undefined;
-    current.current = undefined;
-    setConfig(undefined);
+    if (!allowed) {
+      current.current = undefined;
+      setConfig(undefined);
+    }
     setBusy(false);
     setFailure(undefined);
     setFailureIntent(undefined);
@@ -203,7 +209,7 @@ export function useCalendarPreferences(allowed: boolean) {
     return () => {
       generation.current++;
     };
-  }, [allowed, apply]);
+  }, [allowed, apply, setConfig]);
   return {
     config,
     busy,

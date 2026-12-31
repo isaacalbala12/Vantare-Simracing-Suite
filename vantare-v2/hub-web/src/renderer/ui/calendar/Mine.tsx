@@ -1,8 +1,8 @@
-import { useState } from "react";
 import type {
   CalendarAlerts,
   CalendarSchedule,
 } from "../../../contract/generated/calendar";
+import { useKept } from "../../app/kept";
 import { Glyph } from "../../assets/icons/Glyph";
 import { calendarAlertsText } from "../../i18n/calendarAlerts";
 import { calendarBandText } from "../../i18n/calendarBands";
@@ -46,7 +46,7 @@ export function Mine({
   onChange: (change: CalendarAlertChange) => void;
 }) {
   const text = calendarHubText;
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useKept("calendar.mine", "all");
   const name = (id: string) =>
     schedule.series.find((s) => s.id === id)?.name ??
     calendarAlertsText.missing(id);

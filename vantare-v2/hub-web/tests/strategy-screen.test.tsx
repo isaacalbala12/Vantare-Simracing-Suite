@@ -1004,3 +1004,14 @@ it("asks to sign in when the host denies the screen (no session or blocked accou
   ).toBeTruthy();
   expect(screen.queryByText("No se ha podido completar la acción.")).toBeNull();
 });
+
+it("al volver enseña al momento el plan que tenía, sin esperar al anfitrión (#3049)", async () => {
+  const request = mount("base");
+  // con la vista del anfitrión pintada
+  await screen.findByRole("heading", { level: 1 });
+  const before = document.body.textContent;
+  cleanup();
+  request.mockImplementation(() => new Promise<never>(() => {}));
+  render(shell(request));
+  expect(document.body.textContent).toBe(before);
+});

@@ -278,7 +278,7 @@ describe("cerrar con un borrado pendiente", () => {
     await hub.close();
     await wait(300);
     expect(hub.answer()).toBeUndefined();
-    await hub.close();
+    act(() => hub.client.closeWindow());
     await wait(100);
     expect(hub.answer()).toBe(true);
   });

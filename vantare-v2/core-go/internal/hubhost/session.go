@@ -522,11 +522,6 @@ func (s *Session) CancelPending() error {
 }
 
 func (s *Session) requestClose(reason module.CloseReason, now time.Time) error {
-	// Otra X con la primera sin contestar se repite: la interfaz deja de esperar
-	// a lo que le quedaba pendiente. El cierre ya fijado no cambia.
-	if reason == module.CloseWindow && s.closing == reason {
-		return s.sendClose(reason)
-	}
 	if !closeCanAdvance(s.closing, reason) {
 		return nil
 	}
@@ -537,10 +532,6 @@ func (s *Session) requestClose(reason module.CloseReason, now time.Time) error {
 		return err
 	}
 	s.closing, s.closingAt = reason, now
-	return s.sendClose(reason)
-}
-
-func (s *Session) sendClose(reason module.CloseReason) error {
 	return s.Send("closeRequested", struct {
 		Reason module.CloseReason `json:"reason"`
 	}{reason})

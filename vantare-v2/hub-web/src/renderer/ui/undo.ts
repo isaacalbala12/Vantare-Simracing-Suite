@@ -102,7 +102,10 @@ export function useUndo() {
   );
 }
 
-/** `unanswered`: el núcleo no ha dicho nada, así que no retiene el cierre. */
+/**
+ * `unanswered`: el núcleo no ha dicho nada, o ya no es la misma persona; no
+ * retiene el cierre.
+ */
 type Outcome = "done" | "failed" | "unanswered";
 type Held = {
   ids: ReadonlySet<string>;
@@ -162,15 +165,16 @@ function applyOnClose(client: Client, scope: object) {
   scopes.add(scope);
   const store = storeOf(scope);
   client.onCloseSettled(() => store.setState({ refused: false }));
-  client.addCloseTask(() => {
+  client.addCloseTask((vetoable) => {
     const { waiting, running, refused } = store.getState();
-    if (refused) return Promise.resolve(false);
+    if (refused && vetoable) return Promise.resolve(false);
     if (waiting.size + running.size === 0) return;
     for (const removal of [...waiting.values()]) removal.apply();
     const all = [...running];
     return new Promise((resolve) => {
-      for (const done of all)
-        void done.then((result) => result === "failed" && resolve(false));
+      if (vetoable)
+        for (const done of all)
+          void done.then((result) => result === "failed" && resolve(false));
       void Promise.all(all).then(() => resolve(true));
     });
   });
@@ -222,9 +226,11 @@ export function useDelayedRemoval(scope: object) {
             .then(
               (): Outcome => "done",
               (error: unknown): Outcome => {
+                // De quien ya se fue no es un fallo que retenga el cierre.
                 if (
-                  error instanceof HostFailure &&
-                  error.detail.kind === "coreUnavailable"
+                  !alive() ||
+                  (error instanceof HostFailure &&
+                    error.detail.kind === "coreUnavailable")
                 )
                   return "unanswered";
                 if (client?.isClosing) store.setState({ refused: true });

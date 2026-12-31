@@ -52,6 +52,7 @@ export class ReportCloseDiscarded extends HostFailure {
     super({ kind: "busy" });
   }
 }
+type CloseTask = (vetoable: boolean) => Promise<boolean> | undefined;
 /** Lo que como mucho se espera a lo pendiente al cerrar. */
 const closeWorkMs = 2000;
 /** Desde la bandeja: a los 2 s el anfitrión ya no atiende (hubhost/session.go). */
@@ -94,7 +95,7 @@ export class Client {
     (reason: CloseReason) => boolean | Promise<boolean>
   >();
   private liveSaves = new Set<() => Savable | undefined>();
-  private closeTasks = new Set<() => Promise<boolean> | undefined>();
+  private closeTasks = new Set<CloseTask>();
   /** Deja de esperar a lo pendiente y cierra ya. */
   private skipWork?: () => void;
   private vetoListeners = new Set<(reason: CloseReason) => void>();
@@ -307,9 +308,10 @@ export class Client {
   /**
    * Lo que quedaba por hacer y se aplica al cerrar, cuando ya nadie se opone.
    * La tarea no devuelve nada si no tiene nada pendiente; `false` si el núcleo
-   * ha contestado que no.
+   * ha contestado que no. Con `vetoable`, ese «no» impide cerrar y se puede dar
+   * en cuanto llega; sin él, la tarea acaba todo lo que tenga.
    */
-  addCloseTask(task: () => Promise<boolean> | undefined) {
+  addCloseTask(task: CloseTask) {
     this.closeTasks.add(task);
     return () => {
       this.closeTasks.delete(task);
@@ -319,8 +321,8 @@ export class Client {
    * Lo que tarde más que `limit` se queda sin hacer: el cierre nunca se retiene
    * por falta de respuesta, y lo que no se borró vuelve a verse al abrir.
    */
-  private closeWork(limit: number) {
-    const work = [...this.closeTasks].flatMap((task) => task() ?? []);
+  private closeWork(limit: number, vetoable: boolean) {
+    const work = [...this.closeTasks].flatMap((task) => task(vetoable) ?? []);
     if (!work.length) return;
     return new Promise<boolean>((resolve) => {
       const done = (ok: boolean) => {
@@ -331,12 +333,14 @@ export class Client {
       const skip = () => done(true);
       const timer = setTimeout(skip, limit);
       this.skipWork = skip;
-      // El primer «no» ya cuenta, aunque lo demás siga sin contestar.
-      for (const task of work)
-        void task.then(
-          (ok) => ok || done(false),
-          () => done(false),
-        );
+      // Si el cierre se puede negar, el primer «no» ya cuenta; si no, un «no»
+      // no corta lo demás.
+      if (vetoable)
+        for (const task of work)
+          void task.then(
+            (ok) => ok || done(false),
+            () => done(false),
+          );
       void Promise.allSettled(work).then(skip);
     });
   }
@@ -351,8 +355,6 @@ export class Client {
     return this.reportClose.register(handler);
   }
   private beginClose(reason: CloseReason) {
-    // Una segunda X mientras se espera a lo pendiente cierra ya.
-    if (this.closing && reason === "window") this.skipWork?.();
     const rank = (reason: CloseReason) =>
       reason === "window" ? 0 : reason === "restart" ? 1 : 2;
     if (this.closing && rank(reason) <= rank(this.closeReason)) return;
@@ -383,6 +385,7 @@ export class Client {
         }
       const work = this.closeWork(
         reason === "live" ? closeWorkMs : ownerGoneWorkMs,
+        false,
       );
       // Ni salir a pista ni la bandeja se vetan.
       if (!work) this.finishClose(true, sequence, reason);
@@ -471,7 +474,7 @@ export class Client {
         const answers = await Promise.all(guards.map((guard) => guard(reason)));
         if (reason === "live") return true;
         if (!answers.every(Boolean)) return false;
-        return (await this.closeWork(closeWorkMs)) ?? true;
+        return (await this.closeWork(closeWorkMs, true)) ?? true;
       })
       .catch(() => reason === "live")
       .then((allow) => this.finishClose(allow, sequence, reason));
@@ -561,6 +564,9 @@ export class Client {
     });
   }
   closeWindow() {
+    // Con un cierre en marcha, otra X solo deja de esperar a lo pendiente: el
+    // anfitrión no debe recibir dos y contestarle «no» a uno y «sí» al otro.
+    if (this.closing) return this.skipWork?.();
     this.send({ kind: "request", id: 0, request: { method: "window.close" } });
   }
   subscribe(topic: Topic) {

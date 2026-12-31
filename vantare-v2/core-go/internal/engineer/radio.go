@@ -129,9 +129,32 @@ func (m *Message) json() map[string]any {
 type Queue struct {
 	pending []Message
 	active  *Message
+	drop    func(Message, TraceReason) // solo para carreras simuladas; nil = nadie mira
 }
 
-func (q *Queue) clear()  { q.pending, q.active = q.pending[:0], nil }
+func (q *Queue) dropped(m Message, why TraceReason) {
+	if q.drop != nil {
+		q.drop(m, why)
+	}
+}
+
+// discard retira de la cola lo que cumpla gone.
+func (q *Queue) discard(why TraceReason, gone func(Message) bool) {
+	q.pending = slices.DeleteFunc(q.pending, func(m Message) bool {
+		if !gone(m) {
+			return false
+		}
+		q.dropped(m, why)
+		return true
+	})
+}
+
+func (q *Queue) clear() {
+	for _, m := range q.pending {
+		q.dropped(m, TraceReset)
+	}
+	q.pending, q.active = q.pending[:0], nil
+}
 func (q *Queue) finish() { q.active = nil }
 
 func (q *Queue) submit(message Message) bool {
@@ -146,8 +169,10 @@ func (q *Queue) submit(message Message) bool {
 	if len(q.pending) == MaxPending {
 		i := slices.IndexFunc(q.pending, func(p Message) bool { return p.Intent.Priority() < message.Intent.Priority() })
 		if i < 0 {
+			q.dropped(message, TraceFull)
 			return false
 		}
+		q.dropped(q.pending[i], TraceFull)
 		q.pending = slices.Delete(q.pending, i, i+1)
 	}
 	q.pending = append(q.pending, message)
@@ -156,7 +181,7 @@ func (q *Queue) submit(message Message) bool {
 
 // next saca el siguiente; preempted pide parar el audio en curso.
 func (q *Queue) next(now time.Duration) (message Message, preempted, ok bool) {
-	q.pending = slices.DeleteFunc(q.pending, func(m Message) bool { return m.ExpiresAt <= now })
+	q.discard(TraceExpired, func(m Message) bool { return m.ExpiresAt <= now })
 	if q.active != nil && q.active.ExpiresAt <= now {
 		q.finish()
 	}
@@ -184,7 +209,7 @@ func (q *Queue) next(now time.Duration) (message Message, preempted, ok bool) {
 
 // refresh retira lo que perdió la evidencia; true si hay que parar el audio.
 func (q *Queue) refresh(snapshot *domain.Snapshot) bool {
-	q.pending = slices.DeleteFunc(q.pending, func(m Message) bool { return !m.isCurrent(snapshot) })
+	q.discard(TraceOutdated, func(m Message) bool { return !m.isCurrent(snapshot) })
 	stop := q.active != nil && !q.active.isCurrent(snapshot)
 	if stop {
 		q.finish()

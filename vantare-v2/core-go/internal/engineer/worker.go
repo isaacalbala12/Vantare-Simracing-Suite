@@ -52,6 +52,8 @@ type Radio struct {
 	activeKey       sessionKey  // sesión del aviso que suena
 	muted           bool        // por la tecla; solo en memoria
 	session         sessionKey  // la última vista en marcha
+	trace           func(Trace) // solo para carreras simuladas; nil = nadie mira
+	sounding        Message     // el que suena, mientras activeDelivery != 0
 }
 
 // ToggleMute calla o devuelve la voz. Callar corta lo que suene; los avisos
@@ -64,7 +66,7 @@ func (r *Radio) ToggleMute() error {
 	if r.activeDelivery != 0 {
 		r.queue.finish()
 	}
-	return r.cancelAudio()
+	return r.cancelAudio(TraceMuted)
 }
 
 // KeepHistory guarda en dir un archivo por sesión; stop espera, con tope, a que
@@ -130,7 +132,7 @@ func (r *Radio) Clear() error {
 	if r.spotterOn() {
 		r.spotter = ipc.SpotterWaitingSource
 	}
-	return r.cancelAudio()
+	return r.cancelAudio(TraceReset)
 }
 
 func (r *Radio) finishAudio(outcome ipc.AudioOutcome) {
@@ -143,9 +145,12 @@ func (r *Radio) finishAudio(outcome ipc.AudioOutcome) {
 	r.activeDelivery = 0
 }
 
-func (r *Radio) cancelAudio() error {
+func (r *Radio) cancelAudio(why TraceReason) error {
 	if err := r.voice.stop(); err != nil {
 		return err
+	}
+	if r.activeDelivery != 0 {
+		r.traceActive(TraceCut, why)
 	}
 	r.finishAudio(ipc.AudioOutcomeCancelled)
 	return nil
@@ -254,7 +259,11 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 		r.queue.clear()
 	}
 	if reset || r.presentation != nil && !r.presentation.isCurrent(snapshot) {
-		if err := r.cancelAudio(); err != nil {
+		why := TraceOutdated
+		if reset {
+			why = TraceReset
+		}
+		if err := r.cancelAudio(why); err != nil {
 			return err
 		}
 		r.presentation = nil
@@ -263,7 +272,7 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 		}
 	}
 	if r.queue.refresh(snapshot) {
-		if err := r.cancelAudio(); err != nil {
+		if err := r.cancelAudio(TraceOutdated); err != nil {
 			return err
 		}
 	}
@@ -324,6 +333,7 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		return err
 	}
 	if finished {
+		r.traceActive(TraceEnded, "")
 		r.finishAudio(ipc.AudioOutcomeFinished)
 		r.queue.finish()
 	}
@@ -335,7 +345,7 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 			return nil
 		}
 		if preempted {
-			if err := r.cancelAudio(); err != nil {
+			if err := r.cancelAudio(TracePreempted); err != nil {
 				return err
 			}
 		}
@@ -373,7 +383,9 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		r.families.started(&message) // Confirmación visual, no acústica.
 		r.record(&message, audio)
 		r.presentation = &message
+		r.traceMessage(TraceStarted, message, "")
 		if audio == ipc.AudioOutcomeStarted {
+			r.sounding = message
 			r.activeDelivery, r.activeKey = r.deliveryID, sessionKey{message.subject.epoch, message.subject.session}
 			return nil
 		}

@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Radio de una carrera simulada</title>
+<style>
+:root{color-scheme:dark;--fondo:#141113;--panel:#1d191b;--linea:#383134;--texto:#ece7e9;--suave:#a79da1;--burdeos:#8c2436}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fondo);color:var(--texto);font:14px/1.45 system-ui,sans-serif;padding:0 16px 40px}
+main{max-width:1000px;margin:auto}
+h1{font-size:20px;margin:22px 0 4px}h2{font-size:13px;color:var(--suave);margin:24px 0 8px;font-weight:600}
+p{margin:0;color:var(--suave)}
+button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--linea);border-radius:6px;cursor:pointer}
+button:focus-visible{outline:2px solid var(--texto);outline-offset:2px}
+#carreras{display:flex;gap:8px;margin:16px 0}
+#carreras button{min-height:40px;padding:6px 14px}
+#carreras button[aria-pressed=true]{background:var(--burdeos);border-color:var(--burdeos)}
+.mandos{position:sticky;top:0;background:var(--fondo);padding:10px 0;border-bottom:1px solid var(--linea);z-index:2}
+audio{width:100%}
+#ahora{min-height:22px;margin-top:6px;color:var(--texto);font-weight:600}
+label{display:inline-flex;gap:8px;align-items:center;margin-top:4px}
+input[type=checkbox]{accent-color:var(--burdeos);width:16px;height:16px}
+.vuelta{display:grid;grid-template-columns:64px 1fr;gap:10px;align-items:center;margin-bottom:6px}
+.pista{position:relative;height:34px;background:var(--panel);border:1px solid var(--linea);border-radius:4px}
+.pista button{position:absolute;top:4px;height:24px;min-width:26px;padding:0 3px;font-size:11px;background:var(--burdeos);border-color:#b5485b;transform:translateX(-50%)}
+.pista button.cortado{border-style:dashed}
+.pista button.activo{background:var(--texto);color:var(--fondo)}
+.pista i{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,transparent 0 4px,var(--linea) 4px 6px)}
+.tabla{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--linea);vertical-align:top}
+th{color:var(--suave);font-weight:600;font-size:12px}
+td button{padding:1px 8px}
+tr.activo td{background:var(--panel)}
+.mal{color:#ff8d9c}
+</style></head><body><main>
+<h1>Radio de una carrera simulada</h1>
+<p>Lo que el Ingeniero dice hoy, con su efecto de radio. No hay juego ni datos de pista: las carreras siguen un guion.</p>
+<div id="carreras"></div>
+<div class="mandos">
+<audio id="audio" controls preload="auto"></audio>
+<label><input type="checkbox" id="saltar" checked> Saltar los silencios</label>
+<div id="ahora" role="status"></div>
+</div>
+<h2>Vueltas</h2><p>Cada marca es un aviso, en el punto de la vuelta donde empezó. Borde discontinuo: se cortó. Rayado: sin datos del simulador. El número es el orden en la lista.</p>
+<div id="vueltas"></div>
+<h2>Avisos dichos</h2><div class="tabla"><table><thead><tr><th>N.º</th><th>Instante</th><th>Vuelta</th><th>Aviso</th><th>Prioridad</th><th>Duró</th><th>Qué le pasó</th></tr></thead><tbody id="dichos"></tbody></table></div>
+<h2>Descartados sin decirse</h2><div class="tabla"><table><thead><tr><th>Instante</th><th>Vuelta</th><th>Aviso</th><th>Motivo</th></tr></thead><tbody id="tirados"></tbody></table></div>
+<h2>Guion frente a lo oído</h2><div class="tabla"><table><thead><tr><th>Qué pasa en pista</th><th>Aviso</th><th>Esperado</th><th>Dicho</th><th>Resultado</th></tr></thead><tbody id="guion"></tbody></table></div>
+</main>
+<script>
+const CARRERAS = /*DATOS*/[];
+const $ = (id) => document.getElementById(id);
+const audio = $("audio");
+const reloj = (ms) => ms < 0 ? "no suena" : `${Math.floor(ms / 60000)}:${(ms % 60000 / 1000).toFixed(2).padStart(5, "0")}`;
+let c, url, activo = -1;
+
+function nodo(etiqueta, texto, clase) {
+  const n = document.createElement(etiqueta);
+  if (texto !== undefined) n.textContent = texto;
+  if (clase) n.className = clase;
+  return n;
+}
+function fila(cuerpo, celdas) {
+  const tr = cuerpo.appendChild(nodo("tr"));
+  for (const v of celdas) tr.appendChild(nodo("td")).append(v);
+  return tr;
+}
+function ir(i) {
+  audio.currentTime = c.dichos[i].empezo_ms / 1000;
+  audio.play();
+  marcar(i);
+}
+function salto(i, texto) {
+  const b = nodo("button", texto);
+  b.type = "button";
+  b.dataset.i = i;
+  b.onclick = () => ir(i);
+  return b;
+}
+function marcar(i) {
+  activo = i;
+  for (const n of document.querySelectorAll("[data-n]")) n.classList.toggle("activo", +n.dataset.n === i);
+  const d = c.dichos[i];
+  $("ahora").textContent = d ? `${i + 1}. ${d.texto} (${reloj(d.empezo_ms)}, vuelta ${d.vuelta})` : "";
+}
+
+function pintar(n) {
+  c = CARRERAS[n];
+  audio.pause();
+  for (const [i, b] of [...$("carreras").children].entries()) b.setAttribute("aria-pressed", i === n);
+  if (url) URL.revokeObjectURL(url);
+  url = URL.createObjectURL(new Blob([Uint8Array.from(atob(c.audio), (x) => x.charCodeAt(0))], { type: "audio/wav" }));
+  audio.src = url;
+  for (const id of ["vueltas", "dichos", "tirados", "guion"]) $(id).replaceChildren();
+
+  for (const v of c.vueltas) {
+    const caja = $("vueltas").appendChild(nodo("div", undefined, "vuelta"));
+    caja.appendChild(nodo("span", `Vuelta ${v.n}`));
+    const pista = caja.appendChild(nodo("div", undefined, "pista"));
+    const largo = v.hasta_ms - v.desde_ms;
+    // Una vuelta cortada por el principio o el final solo ocupa su parte.
+    const sitio = new Map();
+    c.dichos.forEach((d, i) => { if (d.vuelta === v.n) sitio.set(i, d.punto); });
+    for (const [a, z] of c.huecos_ms) {
+      const de = Math.max(a, v.desde_ms), hasta = Math.min(z, v.hasta_ms);
+      if (hasta <= de) continue;
+      const h = pista.appendChild(nodo("i"));
+      h.style.left = `${(de - v.desde_ms) / largo * 100}%`;
+      h.style.width = `${(hasta - de) / largo * 100}%`;
+      h.title = "Sin datos del simulador";
+    }
+    let fin = -10, nivel = 0;
+    for (const [i, punto] of sitio) {
+      const d = c.dichos[i], x = (d.empezo_ms - v.desde_ms) / largo * 100;
+      const b = pista.appendChild(salto(i, i + 1));
+      b.dataset.n = i;
+      b.style.left = `${Math.min(98, Math.max(2, x))}%`;
+      nivel = x - fin < 3 ? nivel + 1 : 0;
+      fin = x;
+      if (nivel) b.style.top = `${4 + (nivel % 2) * 6}px`;
+      if (d.cortado) b.classList.add("cortado");
+      b.title = `${d.texto} (${reloj(d.empezo_ms)})`;
+    }
+  }
+  c.dichos.forEach((d, i) => {
+    const tr = fila($("dichos"), [salto(i, i + 1), reloj(d.empezo_ms), `${d.vuelta} (${Math.round(d.punto * 100)} %)`, d.texto, d.prioridad,
+      `${((d.acabo_ms - d.empezo_ms) / 1000).toFixed(2)} s`, d.cortado ? `Cortado: ${d.motivo}` : "Entero"]);
+    tr.dataset.n = i;
+  });
+  for (const t of c.descartados || []) fila($("tirados"), [reloj(t.descartado_ms), t.vuelta, t.texto, t.motivo]);
+  if (!(c.descartados || []).length) fila($("tirados"), ["Ninguno", "", "", ""]);
+  for (const f of c.comparacion) {
+    const r = !f.bien ? "No coincide" : f.defecto ? `Defecto: ${f.defecto}` : "Bien";
+    const tr = fila($("guion"), [f.que, f.aviso, f.esperado_ms < 0 ? "nada" : reloj(f.esperado_ms), reloj(f.dicho_ms), r]);
+    if (!f.bien || f.defecto) tr.lastChild.className = "mal";
+  }
+  marcar(-1);
+}
+
+let vigia = 0;
+function mirar() {
+  const ms = audio.currentTime * 1000;
+  const i = c.dichos.findLastIndex((d) => ms >= d.empezo_ms - 30 && ms < d.acabo_ms);
+  if (i >= 0) { if (i !== activo) marcar(i); }
+  else if ($("saltar").checked && !audio.paused) {
+    const s = c.dichos.find((d) => d.empezo_ms > ms);
+    if (!s) audio.pause();
+    else if (s.empezo_ms - ms > 700) audio.currentTime = s.empezo_ms / 1000 - 0.3;
+  }
+  if (!audio.paused) vigia = requestAnimationFrame(mirar);
+}
+audio.onplay = () => { cancelAnimationFrame(vigia); mirar(); };
+audio.onseeked = () => { if (audio.paused) mirar(); };
+CARRERAS.forEach((x, i) => {
+  const b = $("carreras").appendChild(nodo("button", x.titulo));
+  b.type = "button";
+  b.onclick = () => pintar(i);
+});
+pintar(0);
+</script>
+</body></html>

@@ -41,8 +41,12 @@ func (m *marks) see(snapshot *domain.Snapshot) {
 }
 
 // recent dice si lo de la foto sequence puede tener maxFactAge o menos vista
-// desde snapshot. Sin ninguna marca anterior y con sitio libre, la radio acaba
-// de empezar: de lo atrasado al arrancar ya se encarga Engineer.
+// desde snapshot. Sin ninguna marca anterior (la radio empieza, o el núcleo
+// estrena época) no se sabe cuánto hace: se calla.
+//
+// Límite conocido: tras un corte de más de maxFactAge, un paso por boxes recién
+// ocurrido se calla también, porque su edad cuenta desde la última foto de antes
+// del corte. Para saberlo haría falta que el hecho trajera su hora.
 func (m *marks) recent(sequence uint64, snapshot *domain.Snapshot) bool {
 	if sequence >= snapshot.Sequence {
 		return true
@@ -52,5 +56,5 @@ func (m *marks) recent(sequence uint64, snapshot *domain.Snapshot) bool {
 			return snapshot.Origin.ReceivedAt-at.received <= maxFactAge
 		}
 	}
-	return m.n < markCount
+	return false
 }

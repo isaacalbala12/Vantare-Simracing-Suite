@@ -467,3 +467,20 @@ func TestAMessageLivesFromWhenItSounds(t *testing.T) {
 		t.Fatal(l.at, r.presentation)
 	}
 }
+
+// Núcleo reiniciado con grabación: época nueva sin huecos. Un paso por boxes
+// anterior a la primera foto que ve la radio no se sabe de cuándo es: se calla.
+func TestAPitFactFromBeforeTheFirstPhotoOfAnEpochIsSilent(t *testing.T) {
+	r := radio(t, LocaleEs, "")
+	s, out := photo(), &bytes.Buffer{}
+	ingest(t, r, s, Applied{}, 0, out)
+	next := *s
+	next.Epoch, next.Sequence = 2, 3000
+	next.Origin.ReceivedAt = 50 * time.Second
+	next.State.Cars = []domain.Car{{ID: 7, InPits: domain.Reliable(true)}}
+	old := flows.PitEvent{Cursor: flows.Cursor{Epoch: 2, Index: 1}, Sequence: 2, Car: 7, InPits: true}
+	ingest(t, r, &next, Applied{Event: &old}, time.Second, out)
+	if said := spoken(lines(t, out)); len(said) != 0 {
+		t.Fatal(said)
+	}
+}

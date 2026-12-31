@@ -157,7 +157,8 @@ func (r *Radio) can(intent Intent) bool {
 	if r.locale != LocaleEs {
 		return false
 	}
-	if !r.voiceOn() || !r.clipsConfigured {
+	// Solo sin voz pedida sale todo escrito; silenciada, no.
+	if r.settings.Volume == 0 || !r.clipsConfigured {
 		return true
 	}
 	if r.voiced[intent] == 0 {
@@ -880,7 +881,7 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		case message.Intent.spotter():
 			r.stillAt = now + stillFirst
 		case message.Intent.hazard():
-			r.road.say(message.target)
+			r.road.say(message.target, now)
 		}
 		r.record(&message, audio)
 		r.presentation = &message

@@ -10,7 +10,7 @@ type amarillaEn struct {
 	sector int // desde 0
 }
 
-// averia es un coche en la pista desde «de»: en metros del jugador, a v m/s.
+// averia es un coche, cada una el suyo, en la pista desde «de»: en metros del jugador, a v m/s.
 type averia struct{ de, a, en, v float64 }
 
 var (

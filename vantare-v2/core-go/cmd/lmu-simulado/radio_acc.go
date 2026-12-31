@@ -38,6 +38,12 @@ type escenaACC struct {
 	amarillas   []amarillaEn
 	roja, negra []intervalo
 	averias     []averia
+	// Para probar lo que falla en la red: dónde está cada coche (metros por
+	// delante y a la izquierda del jugador), sin datagramas suyos, y cuánto
+	// tardan en llegar con la posición ya vieja.
+	lugar func(i int, t float64) (delante, lado float64, hay bool)
+	mudo  func(i int, t float64) bool
+	tarde time.Duration
 }
 
 func guionACC() *guion {
@@ -350,10 +356,15 @@ func escribirACC(g *guion, e *escenaACC, semilla uint64) *captura {
 					x, y = s-6+(6-o.detras)*(avance(o.de)-avance(o.a)), o.lado
 				}
 			}
+			if e.lugar != nil && i > 0 {
+				if dx, dy, hay := e.lugar(i, t); hay {
+					x, y = s+dx, dy
+				}
+			}
 			suSpline := spline
 			if len(e.averias) > 0 {
-				for _, a := range e.averias {
-					if i == accCoches-1 && t >= a.de && t < a.a {
+				for k, a := range e.averias {
+					if i == accCoches-1-k && t >= a.de && t < a.a {
 						x = a.en + a.v*(t-a.de)
 					}
 				}
@@ -383,7 +394,9 @@ func escribirACC(g *guion, e *escenaACC, semilla uint64) *captura {
 			coche.lap(60_000)
 			coche.lap(60_000)
 			coche.lap(reloj)
-			c.datagrama(at, coche)
+			if e.mudo == nil || !e.mudo(i, t) {
+				c.datagrama(at+e.tarde, coche)
+			}
 		}
 	}
 	return c

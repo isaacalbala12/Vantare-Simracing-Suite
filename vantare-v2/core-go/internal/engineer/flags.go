@@ -123,6 +123,9 @@ type flagWatch struct {
 	said       uint8
 	yellowSeen time.Duration
 	told       Intent
+	// bySector: la fuente dice cómo está cada sector aunque no haya amarilla
+	// (LMU). Si deja de decirlo, no se sabe que haya verde.
+	bySector   bool
 	since      [3]time.Duration // desde cuándo hay amarilla en cada sector
 	sectorSeen [3]time.Duration
 	up         [3]bool
@@ -158,9 +161,19 @@ func (w *flagWatch) evaluate(snapshot *domain.Snapshot, now time.Duration, can f
 		}
 	}
 	target, _ := yellowTarget(snapshot, can)
+	heavier, told := false, false
+	if flags, ok := reliable(snapshot.State.Flags); ok {
+		for _, flag := range flags {
+			if flag.Scope.Tag == domain.FlagScopeSector {
+				told = true
+				w.bySector = w.bySector || flag.Kind.Tag != domain.FlagKindYellow
+			}
+			heavier = heavier || flag.Kind.Tag == domain.FlagKindRed || flag.Kind.Tag == domain.FlagKindCheckered
+		}
+	}
 	switch {
-	case !known:
-		// Sin saber las banderas no hay verde que valga.
+	case !known || heavier:
+		// Sin saber las banderas, o con una de más peso, no hay verde que valga.
 		w.told = IntentNone
 	case target == IntentNone:
 		// La que se oyó sigue puesta y ya quedó atrás: no se dirá que se acabó.
@@ -171,6 +184,7 @@ func (w *flagWatch) evaluate(snapshot *domain.Snapshot, now time.Duration, can f
 		if gone := now - w.yellowSeen; gone >= flagGone {
 			switch {
 			case w.told == IntentNone:
+			case w.bySector && !told || snapshot.State.Session.GamePhase == domain.PhaseFullCourseYellow:
 			case gone >= flagGone+intents[Green].ttl || can != nil && !can(Green):
 				w.told = IntentNone
 			default:

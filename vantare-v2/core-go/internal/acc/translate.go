@@ -598,6 +598,11 @@ func (t *translator) observedCar(index uint16, now time.Duration) domain.Car {
 	}
 	car.InPits = domain.FromSource(update.location >= 2, update.location >= 1 && update.location <= 4, stale)
 	p, ok := pose(update.x, update.y, update.yaw)
+	// Los datagramas llegan más despacio que la pose del jugador, que sale de
+	// graphics: el rival se lleva a ese instante.
+	if g := t.pages[pageGraphics]; g.ok && !stale {
+		p = rival.velocity.advance(p, rival.at, g.at)
+	}
 	car.Pose = domain.FromSource(p, ok, stale)
 	car.VelocityMps = rival.velocity.quality(now)
 	if t.track != nil {

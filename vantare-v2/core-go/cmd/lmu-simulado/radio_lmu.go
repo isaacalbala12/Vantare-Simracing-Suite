@@ -179,9 +179,9 @@ func correrLMU(g *guion, e *escenaLMU, b *banco, semilla uint64) error {
 				}
 			}
 			// Un coche parado o lento, en el mismo sitio de la pista.
-			for _, a := range e.averias {
+			for k, a := range e.averias {
 				if t >= a.de && t < a.a {
-					c := otros[len(otros)-1]
+					c := otros[len(otros)-1-k]
 					c.s, c.v, c.desvio = a.en+a.v*(t-a.de), a.v, 0.001
 				}
 			}

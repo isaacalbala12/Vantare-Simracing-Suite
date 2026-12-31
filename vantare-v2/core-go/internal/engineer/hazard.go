@@ -32,6 +32,10 @@ const (
 	lateS = 8
 	farM  = 500
 	nearM = 40
+	// Como mucho un aviso cada hazardGap; de cada coche, uno. Quien sale de
+	// boxes no cuenta hasta que coge ritmo o pasa pitGrace.
+	hazardGap = 20 * time.Second
+	pitGrace  = 15 * time.Second
 )
 
 type linePoint struct {
@@ -45,10 +49,16 @@ type road struct {
 	// se repite hasta que vuelva a andar.
 	since map[domain.CarID]time.Duration
 	told  map[domain.CarID]bool
+	// pits es cuándo se le vio en boxes a quien aún no ha cogido ritmo.
+	pits    map[domain.CarID]time.Duration
+	session sessionKey
+	saidAt  time.Duration
+	said    bool
 }
 
-// forget olvida los coches; el trazado aprendido sigue.
-func (r *road) forget() { clear(r.since); clear(r.told) }
+// forget olvida desde cuándo va lento cada coche; el trazado aprendido y lo ya
+// avisado siguen.
+func (r *road) forget() { clear(r.since); clear(r.pits) }
 
 // usable dice si en esta foto puede haber un coche lento del que avisar: ni
 // salida, ni formación, ni boxes, ni neutralización.
@@ -102,13 +112,13 @@ func (r *road) off(d, x, y float64) float64 {
 }
 
 // crawling dice si un rival va lento o parado en tu trazado, y a qué velocidad.
-// moved dice que ha vuelto a andar.
+// moved dice que va a buen ritmo.
 func (r *road) crawling(rival *domain.Car) (distance, speed float64, slow, moved bool) {
 	d, placed := rival.LapDistanceM.Current()
 	velocity, known := rival.VelocityMps.Current()
 	pose, posed := reliable(rival.Pose)
 	if rival.InPits != domain.Reliable(false) {
-		return 0, 0, false, rival.InPits == domain.Reliable(true)
+		return 0, 0, false, false
 	}
 	if !placed || !known || !posed || !finite(velocity[0], velocity[1], pose.XM, pose.YM) {
 		return 0, 0, false, false
@@ -124,6 +134,12 @@ func (r *road) crawling(rival *domain.Car) (distance, speed float64, slow, moved
 	return d, speed, r.off(d, pose.XM, pose.YM) <= onLineM, false
 }
 
+// atPace dice si un rival en pista va ya a lo suyo.
+func (r *road) atPace(rival *domain.Car) bool {
+	_, _, _, moved := r.crawling(rival)
+	return moved
+}
+
 // observe aprende el trazado propio y lleva desde cuándo va lento cada coche.
 func (r *road) observe(snapshot *domain.Snapshot, now time.Duration) {
 	car, speed, length, ok := usable(snapshot)
@@ -136,17 +152,23 @@ func (r *road) observe(snapshot *domain.Snapshot, now time.Duration) {
 		r.track, r.points = key, make([]linePoint, int(length/binM)+1)
 		r.forget()
 	}
-	if r.since == nil {
-		r.since, r.told = map[domain.CarID]time.Duration{}, map[domain.CarID]bool{}
+	if session := (sessionKey{snapshot.Epoch, snapshot.State.Session.ID}); r.since == nil || session != r.session {
+		r.session, r.said = session, false
+		r.since, r.told, r.pits = map[domain.CarID]time.Duration{}, map[domain.CarID]bool{}, map[domain.CarID]time.Duration{}
 	}
 	for i := range snapshot.State.Cars {
 		rival := &snapshot.State.Cars[i]
 		if rival.ID == car.ID {
 			continue
 		}
-		_, _, slow, moved := r.crawling(rival)
-		if moved {
-			delete(r.told, rival.ID)
+		_, _, slow, _ := r.crawling(rival)
+		if rival.InPits == domain.Reliable(true) {
+			r.pits[rival.ID] = now
+		} else if left, out := r.pits[rival.ID]; out && (now-left >= pitGrace || r.atPace(rival)) {
+			delete(r.pits, rival.ID)
+		}
+		if _, out := r.pits[rival.ID]; out {
+			slow = false
 		}
 		if _, was := r.since[rival.ID]; !slow {
 			delete(r.since, rival.ID)
@@ -177,7 +199,7 @@ func gap(mine, d, length float64) float64 {
 // ahead es el coche lento o parado más cercano del que toca avisar.
 func (r *road) ahead(snapshot *domain.Snapshot, now time.Duration) (domain.CarID, Intent) {
 	car, speed, length, ok := usable(snapshot)
-	if !ok || speed < fastMps {
+	if !ok || speed < fastMps || r.said && now-r.saidAt < hazardGap {
 		return 0, IntentNone
 	}
 	laps, known := car.Laps.Current()
@@ -227,8 +249,8 @@ func (r *road) still(snapshot *domain.Snapshot, id domain.CarID) bool {
 	return false
 }
 
-func (r *road) say(id domain.CarID) {
+func (r *road) say(id domain.CarID, now time.Duration) {
 	if r.told != nil {
-		r.told[id] = true
+		r.told[id], r.said, r.saidAt = true, true, now
 	}
 }

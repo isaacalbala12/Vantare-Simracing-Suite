@@ -37,8 +37,11 @@ func TestNoFalseClearInHostileTraffic(t *testing.T) {
 		for i := range rivals {
 			rivals[i] = rival{x: -30 + 60*random.Float64(), y: 3}
 		}
-		lost := [2]int{-1, -1} // quién se perdió de vista estando en ese lado
-		var last [2][]int
+		// Quién ha estado en cada lado y aún no se ha vuelto a ver fuera.
+		var who [2]map[int]bool
+		for side := range who {
+			who[side] = map[int]bool{}
+		}
 		slow, clears, wrong := 0, 0, 0
 		var logged uint64
 		for step := range 36_000 { // media hora
@@ -102,21 +105,21 @@ func TestNoFalseClearInHostileTraffic(t *testing.T) {
 					}
 				}
 			}
-			for side := range lost {
-				switch {
-				case len(here[side]) > 0 || reset || speed < spotterOffMps:
-					lost[side] = -1
-				default:
-					for _, i := range last[side] {
-						if rivals[i].gone > 0 {
-							lost[side] = i
-						}
+			var lost [2]bool
+			for side := range who {
+				if reset || speed < spotterOffMps {
+					who[side] = map[int]bool{}
+				}
+				for i := range who[side] {
+					switch {
+					case rivals[i].gone > 0:
+						lost[side] = true
+					case !slices.Contains(here[side], i):
+						delete(who[side], i)
 					}
 				}
-				if len(here[side]) > 0 {
-					last[side] = here[side]
-				} else if reset {
-					last[side] = nil
+				for _, i := range here[side] {
+					who[side][i] = true
 				}
 			}
 			before := len(voice.intents)
@@ -135,7 +138,7 @@ func TestNoFalseClearInHostileTraffic(t *testing.T) {
 				intent = voice.intents[len(voice.intents)-1]
 			}
 			for side, claimed := range sides(intent) {
-				if claimed && (occupied[side] || started && lost[side] >= 0) && r.deliveryID != logged {
+				if (claimed && occupied[side] || started && lost[side]) && r.deliveryID != logged {
 					wrong, logged = wrong+1, r.deliveryID
 					t.Log("semilla", seed, "en", at, intent.Key(), "lado", side, occupied, lost)
 				}

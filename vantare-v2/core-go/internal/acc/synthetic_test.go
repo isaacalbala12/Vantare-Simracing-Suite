@@ -489,6 +489,7 @@ func writeCapture(t testing.TB, path string, shm, udp []byte, badHash string) {
 }
 
 func TestSyntheticCaptureMatchesRust(t *testing.T) {
+	AsRust(t)
 	path := os.Getenv("ACC_SINTETICA")
 	if path == "" {
 		path = filepath.Join(t.TempDir(), "sintetica.tar.gz")

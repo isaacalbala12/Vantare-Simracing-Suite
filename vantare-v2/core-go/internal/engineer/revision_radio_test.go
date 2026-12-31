@@ -150,12 +150,12 @@ func TestAFlagThatRanOutBesideACarSoundsWhenClear(t *testing.T) {
 		k.run(time.Second)
 		k.car(true)
 		k.run(20 * time.Second)
-		if !slices.Equal(k.voice.intents, []Intent{intent, CarLeft}) {
+		if !slices.Equal(noStill(k.voice.intents), []Intent{intent, CarLeft}) {
 			t.Fatal("con el coche al lado", k.voice.intents)
 		}
 		k.car(false)
 		k.run(10 * time.Second)
-		if !slices.Equal(k.voice.intents, []Intent{intent, CarLeft, intent}) {
+		if !slices.Equal(slices.DeleteFunc(noStill(k.voice.intents), Intent.clears), []Intent{intent, CarLeft, intent}) {
 			t.Fatal("al despejarse", k.voice.intents)
 		}
 	}
@@ -260,7 +260,7 @@ func TestAFlagCutBeforeItIsUnderstoodIsRepeated(t *testing.T) {
 		want  []Intent
 	}{
 		{time.Second, []Intent{Yellow, CarLeft, Yellow}},
-		{2500 * ms, []Intent{Yellow, CarLeft}}, // más de la mitad de 4 s
+		{2500 * ms, []Intent{Yellow, CarLeft, ClearLeft}}, // más de la mitad de 4 s
 	} {
 		k := newTalk(t)
 		k.s.State.Flags = domain.Reliable([]domain.Flag{yellow(session)})

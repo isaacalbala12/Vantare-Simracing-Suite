@@ -32,6 +32,12 @@ type escenaACC struct {
 	// udpCada son los pasos entre actualizaciones de los coches por UDP; la
 	// memoria compartida llega en todos. 0 = en todos.
 	udpCada int
+	// Para las banderas: sectores sueltos (con la amarilla general, como el
+	// juego), roja, negra y coches averiados. Con averiados la pista da la
+	// vuelta, para que todos tengan su sitio en ella.
+	amarillas   []amarillaEn
+	roja, negra []intervalo
+	averias     []averia
 }
 
 func guionACC() *guion {
@@ -72,8 +78,22 @@ func guionACC() *guion {
 		spotter(220.5, engineer.CarLeft, "coche al lado mientras suena la amarilla"),
 	}
 	g.tirado(224, engineer.Yellow, engineer.TraceOutdated) // como en LMU
-	g.falta = []silencio{
-		{90, engineer.Yellow, "amarilla de sector: el Ingeniero solo mira las de sesión o de coche"},
+	// «Sigue ahí» a los 4 s del aviso, con el coche empezando a irse, y «libre»
+	// cuando lleva medio segundo fuera.
+	for _, en := range []float64{24, 34, 46, 224.5} {
+		e := spotter(en, engineer.StillThere, "sigue ahí")
+		e.cortado = en == 224.5 // se va a media frase: deja de ser verdad
+		g.esperado = append(g.esperado, e)
+	}
+	for _, l := range []struct {
+		en    float64
+		aviso engineer.Intent
+	}{{26.45, engineer.ClearLeft}, {48.45, engineer.ClearAll}, {226.45, engineer.ClearLeft}} {
+		g.esperado = append(g.esperado, spotter(l.en, l.aviso, "se ha ido"))
+	}
+	g.esperado = append(g.esperado, esperado{en: 93, aviso: engineer.YellowSector2, que: "amarilla de sector en tu sector, a los 3 s"})
+	for _, fin := range []float64{56, 96, 185, 200} {
+		g.esperado = append(g.esperado, esperado{en: fin + 2.95, aviso: engineer.Green, que: "se acaba la amarilla"})
 	}
 	g.correr = func(b *banco, semilla uint64) error { return correrACC(g, &e, b, semilla) }
 	return g
@@ -239,7 +259,11 @@ func escribirACC(g *guion, e *escenaACC, semilla uint64) *captura {
 			escribirI32(graficos, 976+4*slot, -1)
 		}
 		escribirI32(graficos, 976, 0)
-		escribirF32(graficos, 256, s)
+		if len(e.averias) > 0 {
+			escribirF32(graficos, 256, math.Mod(s, radioVueltaM))
+		} else {
+			escribirF32(graficos, 256, s)
+		}
 		escribirI32(graficos, 1216, 0)
 		if dentro(t, e.azul) {
 			escribirI32(graficos, 1224, 1)
@@ -251,6 +275,18 @@ func escribirACC(g *guion, e *escenaACC, semilla uint64) *captura {
 		}
 		if dentro(t, e.sector) {
 			escribirI32(graficos, 1504+4*int(sector), 1)
+		}
+		for _, a := range e.amarillas {
+			if t >= a.de && t < a.a {
+				escribirI32(graficos, 1500, 1)
+				escribirI32(graficos, 1504+4*a.sector, 1)
+			}
+		}
+		if dentro(t, e.roja) {
+			escribirI32(graficos, 1528, 1)
+		}
+		if dentro(t, e.negra) {
+			escribirI32(graficos, 1224, 3)
 		}
 		c.pagina(1, at, graficos)
 		if arranque {
@@ -314,6 +350,16 @@ func escribirACC(g *guion, e *escenaACC, semilla uint64) *captura {
 					x, y = s-6+(6-o.detras)*(avance(o.de)-avance(o.a)), o.lado
 				}
 			}
+			suSpline := spline
+			if len(e.averias) > 0 {
+				for _, a := range e.averias {
+					if i == accCoches-1 && t >= a.de && t < a.a {
+						x = a.en + a.v*(t-a.de)
+					}
+				}
+				x = math.Mod(x, radioVueltaM)
+				suSpline = x / radioVueltaM
+			}
 			coche := accMensaje{3}
 			coche.u16(i)
 			coche.u16(0)
@@ -331,7 +377,7 @@ func escribirACC(g *guion, e *escenaACC, semilla uint64) *captura {
 			coche.u16(5 + i)
 			coche.u16(5 + i)
 			coche.u16(0)
-			coche.f32(spline)
+			coche.f32(suSpline)
 			coche.u16(vueltas)
 			coche.i32(0)
 			coche.lap(60_000)

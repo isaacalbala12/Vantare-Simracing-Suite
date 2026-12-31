@@ -30,6 +30,9 @@ type escenaLMU struct {
 	rivales                []rival
 	pelea                  []intervalo  // el de delante, en la clasificación, a 0,6 s
 	gasolina               [][2]float64 // segundo y litros, lineal entre puntos
+	amarillas              []amarillaEn
+	roja, negra            []intervalo
+	averias                []averia
 }
 
 func litros(puntos [][2]float64, t float64) float64 {
@@ -52,7 +55,7 @@ func guionLMU() *guion {
 			{de: 42, a: 46, lado: -2.5}, {de: 95.5, a: 98, lado: 2.5}, {de: 100, a: 104, lado: 2.5}, {de: 100.5, a: 104, lado: -2.5}},
 		amarilla:  []intervalo{{50, 56}, {80, 86}, {95, 98}, {129.5, 134}, {339.5, 355}},
 		azul:      []intervalo{{60, 66}, {80, 86}},
-		sector:    []intervalo{{170, 176}},
+		sector:    []intervalo{{171, 177}},
 		enBoxes:   []intervalo{{240, 284}},
 		parado:    []intervalo{{250, 262}},
 		limitador: []intervalo{{244, 287}},
@@ -81,11 +84,28 @@ func guionLMU() *guion {
 		{en: 284, aviso: engineer.PitExit, recta: true, que: "sale de boxes"},
 		{en: 339.5, aviso: engineer.Yellow, cortado: true, que: "amarilla cortada por la pérdida de datos", motivo: engineer.TraceReset},
 		{en: 350, aviso: engineer.Yellow, que: "vuelven los datos y la amarilla sigue"},
+		{en: 174, aviso: engineer.YellowSector3, que: "amarilla de sector en tu sector, a los 3 s"},
+	}
+	// «Libre» sale cuando el lado lleva medio segundo vacío.
+	for _, l := range []struct {
+		en    float64
+		aviso engineer.Intent
+	}{{24.45, engineer.ClearLeft}, {34.45, engineer.ClearRight}, {46.45, engineer.ClearAll},
+		{98.45, engineer.ClearLeft}, {104.45, engineer.ClearAll}} {
+		// El de 98,45 lo corta el coche que llega en el segundo 100.
+		g.esperado = append(g.esperado, esperado{en: l.en, aviso: l.aviso, cortado: l.en == 98.45, que: "se ha ido"})
+	}
+	// La verde, a los 3 s de quitarse la amarilla que se oyó.
+	for _, fin := range []float64{56, 86, 134, 177, 355} {
+		g.esperado = append(g.esperado, esperado{en: fin + 2.95, aviso: engineer.Green, que: "se acaba la amarilla"})
+	}
+	// El «sigue ahí» que tocaba a los 4 s no sale: el coche acaba de irse.
+	for _, en := range []float64{24.45, 34.45, 46.45} {
+		g.tirado(en, engineer.StillThere, engineer.TraceOutdated)
 	}
 	// Pisada por un coche: espera a que no haya nadie, y para entonces ya no hay
 	// amarilla.
 	g.tirado(98, engineer.Yellow, engineer.TraceOutdated)
-	g.falta = []silencio{{170, engineer.Yellow, "amarilla de sector: LMU la da por sector y el Ingeniero solo mira las de sesión o de coche"}}
 	g.correr = func(b *banco, semilla uint64) error { return correrLMU(g, &e, b, semilla) }
 	return g
 }
@@ -158,6 +178,14 @@ func correrLMU(g *guion, e *escenaLMU, b *banco, semilla uint64) error {
 					c.s, c.v, c.desvio = s, v, o.lado
 				}
 			}
+			// Un coche parado o lento, en el mismo sitio de la pista.
+			for _, a := range e.averias {
+				if t >= a.de && t < a.a {
+					c := otros[len(otros)-1]
+					c.s, c.v, c.desvio = a.en+a.v*(t-a.de), a.v, 0.001
+				}
+			}
+			yo.negra = dentro(t, e.negra)
 			r.amarilla = -1
 			if dentro(t, e.sector) {
 				r.amarilla = r.sector(math.Mod(s, largo))
@@ -193,6 +221,14 @@ func correrLMU(g *guion, e *escenaLMU, b *banco, semilla uint64) error {
 			sectores, general := []string{"GREEN", "GREEN", "GREEN"}, 0
 			if r.amarilla >= 0 {
 				sectores[r.amarilla] = "YELLOW"
+			}
+			for _, a := range e.amarillas {
+				if t >= a.de && t < a.a {
+					sectores[a.sector] = "YELLOW"
+				}
+			}
+			if dentro(t, e.roja) {
+				sectores = []string{"RED", "RED", "RED"}
 			}
 			if dentro(t, e.amarilla) {
 				general = 2

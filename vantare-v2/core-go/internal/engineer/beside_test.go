@@ -12,6 +12,11 @@ import (
 	"vantare/core/internal/ipc"
 )
 
+// noStill quita los «sigue ahí», que no dicen nada nuevo.
+func noStill(intents []Intent) []Intent {
+	return slices.DeleteFunc(slices.Clone(intents), func(i Intent) bool { return i == StillThere })
+}
+
 // Un aviso cortado, por tarde que sea, no cuenta como oído: el coche que sigue
 // ahí se vuelve a decir.
 func TestACutSideCallIsSaidAgain(t *testing.T) {
@@ -33,7 +38,7 @@ func TestACutSideCallIsSaidAgain(t *testing.T) {
 		cut(k)
 		k.run(20*time.Second, true, false)
 		last := k.r.history[len(k.r.history)-1]
-		if len(k.voice.intents) != 2 || last.Audio != ipc.AudioOutcomeFinished {
+		if len(noStill(k.voice.intents)) != 2 || last.Audio != ipc.AudioOutcomeFinished {
 			t.Error(name, "cortado y callado", k.voice.intents, last.Audio)
 		}
 	}
@@ -48,7 +53,7 @@ func TestAHeardCarIsNotRepeatedWhileItStays(t *testing.T) {
 		k.run(700*ms, true, false)
 		k.run(100*ms, false, false)
 	}
-	if !slices.Equal(k.voice.intents, []Intent{CarLeft}) {
+	if !slices.Equal(noStill(k.voice.intents), []Intent{CarLeft}) {
 		t.Error(k.voice.intents)
 	}
 }
@@ -59,7 +64,7 @@ func TestAfterThreeWideTheRemainingSideIsSaid(t *testing.T) {
 	k.run(4*time.Second, true, false)
 	k.run(500*ms, true, true)
 	k.run(20*time.Second, true, false)
-	if !slices.Equal(k.voice.intents, []Intent{CarLeft, ThreeWide, CarLeft}) {
+	if !slices.Equal(noStill(k.voice.intents), []Intent{CarLeft, ThreeWide, CarLeft}) {
 		t.Fatal(k.voice.intents, k.starts)
 	}
 }
@@ -130,7 +135,28 @@ func TestAGapDoesNotSlipAFlagAheadOfAWaitingSideCall(t *testing.T) {
 // incompleto; ningún aviso de lado empieza siendo falso ni repite lo oído. Solo
 // cuentan los segundos en marcha, fuera de boxes y por encima de la velocidad
 // mínima.
+//
+// Dos pasadas. Con la voz de hoy, sin las grabaciones nuevas, valen los límites
+// de siempre. Con «libre» y «sigue ahí» se exige que ninguno sea falso; la tabla
+// de lo que tarda en oírse el lado solo se anota, y es peor: tras «uno a cada
+// lado», el «libre» va delante del recordatorio del otro.
 func TestWhatWasLastHeardMatchesWhoIsBeside(t *testing.T) {
+	for _, full := range []bool{false, true} {
+		sidesUnderTraffic(t, full)
+	}
+}
+
+// noExtra es la voz instalada hoy: no trae ninguno de los avisos de Extra.
+type noExtra struct{ sized }
+
+func (v noExtra) clip(l Locale, i Intent, variant uint8) (time.Duration, error) {
+	if i > RadioCheck {
+		return 0, clipError{"NotFound", "sin grabar"}
+	}
+	return v.sized.clip(l, i, variant)
+}
+
+func sidesUnderTraffic(t *testing.T, full bool) {
 	// Dos tráficos: con todo lo que corta a la vez cada par de segundos, y uno
 	// tranquilo, con coches que unas veces pasan fugaces y otras se quedan.
 	// churn y longest acotan los casos con el estado cambiando más deprisa de lo
@@ -147,7 +173,9 @@ func TestWhatWasLastHeardMatchesWhoIsBeside(t *testing.T) {
 	} {
 		clip, noise := c.clip, c.noise
 		r, voice := voiced(t, LocaleEs)
-		r.voice = sized{voice, clip}
+		if r.voice = (sized{voice, clip}); !full {
+			r.voice = noExtra{sized{voice, clip}}
+		}
 		s, out := moving(), &bytes.Buffer{}
 		random := rand.New(rand.NewPCG(7, 3049))
 		chance := func(percent float64) bool { return random.Float64()*100 < percent*noise }
@@ -175,6 +203,8 @@ func TestWhatWasLastHeardMatchesWhoIsBeside(t *testing.T) {
 		var slow, lost, silent int
 		var flagFrom, flagUntil time.Duration
 		var flagWaiting bool
+		var told [2]bool // se oyó entero un coche en ese lado
+		var clears, stills, falseClears, unheard, falseStills int
 		var checked, stale, falseStarts, repeated int
 		var yellowWorst time.Duration
 		var lastHeard Intent
@@ -226,10 +256,12 @@ func TestWhatWasLastHeardMatchesWhoIsBeside(t *testing.T) {
 			s.State.Cars = s.State.Cars[:1]
 			s.State.Cars[0].VelocityMps = domain.Reliable([2]float64{speed, 0})
 			for id, y := range []float64{3, -3} {
-				if on[id] {
-					s.State.Cars = append(s.State.Cars, domain.Car{ID: domain.CarID(id + 2), Pose: domain.Reliable(domain.Pose{YM: y}),
-						VelocityMps: domain.Reliable([2]float64{speed, 0}), InPits: domain.Reliable(false)})
+				x := 0.0
+				if !on[id] {
+					x = -30 // se ha ido, pero se le sigue viendo: sin eso no hay «libre»
 				}
+				s.State.Cars = append(s.State.Cars, domain.Car{ID: domain.CarID(id + 2), Pose: domain.Reliable(domain.Pose{XM: x, YM: y}),
+					VelocityMps: domain.Reliable([2]float64{speed, 0}), InPits: domain.Reliable(false)})
 			}
 			before := len(voice.intents)
 			delivered := lost == 0
@@ -269,13 +301,31 @@ func TestWhatWasLastHeardMatchesWhoIsBeside(t *testing.T) {
 			}
 			for _, d := range r.history {
 				intent, side := intents[d.Message.Intent]
-				if !side || seen[d.ID] || d.Audio == ipc.AudioOutcomeStarted {
+				if seen[d.ID] || d.Audio == ipc.AudioOutcomeStarted {
 					continue
 				}
 				seen[d.ID] = true
+				if d.Audio == ipc.AudioOutcomeFinished {
+					for _, c := range []Intent{ClearLeft, ClearRight, ClearAll} {
+						if c.Key() != d.Message.Intent {
+							continue
+						}
+						for k, named := range sides(c) {
+							told[k] = told[k] && !named
+						}
+						// «Libre por un lado»: lo que queda oído es el otro.
+						knows = map[[2]bool]Intent{{true, false}: CarLeft, {false, true}: CarRight, {true, true}: ThreeWide}[told]
+					}
+				}
+				if !side {
+					continue
+				}
 				if d.Audio != ipc.AudioOutcomeFinished {
 					lastHeard = IntentNone // cortado: no cuenta como oído
 				} else {
+					for k, named := range names(intent) {
+						told[k] = told[k] || named
+					}
 					knows = intent
 					lastHeard = intent
 					for k, named := range names(intent) {
@@ -286,13 +336,28 @@ func TestWhatWasLastHeardMatchesWhoIsBeside(t *testing.T) {
 				}
 			}
 			if len(voice.intents) > before {
-				if voice.intents[before].spotter() {
+				if voice.intents[before].beside() {
 					startedAt = at
 				}
 				switch i := voice.intents[before]; {
 				case i == Yellow && flagWaiting:
 					yellowWorst, flagWaiting = max(yellowWorst, at-flagFrom), false
-				case i.spotter():
+				case i.clears():
+					clears++
+					for k, named := range sides(i) {
+						if named && photo[k] {
+							falseClears++
+						}
+						if named && !told[k] {
+							unheard++
+						}
+					}
+				case i == StillThere:
+					stills++
+					if photo == [2]bool{} {
+						falseStills++
+					}
+				case i.beside():
 					if names(i) != photo {
 						falseStarts++
 					}
@@ -300,6 +365,17 @@ func TestWhatWasLastHeardMatchesWhoIsBeside(t *testing.T) {
 						repeated++
 					}
 				}
+			}
+			// Un «libre» que sigue sonando con un coche en el lado que da por libre.
+			if delivered && r.activeDelivery != 0 && r.sounding.Intent.clears() {
+				for k, named := range sides(r.sounding.Intent) {
+					if named && photo[k] {
+						falseClears++
+					}
+				}
+			}
+			if resetSeen || delivered && !moving || silent >= 10 {
+				told = [2]bool{}
 			}
 			if delivered && s.State.Session.ID != knownSession {
 				knows, knownSession = IntentNone, s.State.Session.ID
@@ -351,8 +427,13 @@ func TestWhatWasLastHeardMatchesWhoIsBeside(t *testing.T) {
 		}
 		t.Logf("ruido %v, clip %v: con el estado quieto, %d veces 4 s sin oírlo; cambiando, %d de %d (mínimo %d cambios); %d falsos, %d repetidos, amarilla máx %v",
 			noise, clip, stuck, stale, checked, fewest, falseStarts, repeated, yellowWorst)
+		t.Logf("ruido %v, clip %v: %d «libre», %d «sigue ahí»; %d libres falsos, %d sin haber oído el coche, %d «sigue ahí» falsos",
+			noise, clip, clears, stills, falseClears, unheard, falseStills)
+		if falseClears != 0 || unheard != 0 || falseStills != 0 || full != (clears > 0) || full && stills == 0 {
+			t.Error("libre", noise, clip)
+		}
 		t.Logf("ruido %v, clip %v: lo oído llegó a estar %v sin ser verdad", noise, clip, longest)
-		if falseStarts != 0 || repeated != 0 || stuck != 0 || stale > c.churn || longest > c.longest {
+		if falseStarts != 0 || repeated != 0 || stuck != 0 || !full && (stale > c.churn || longest > c.longest) {
 			t.Error("tráfico", noise, clip)
 		}
 	}
@@ -371,7 +452,7 @@ func TestABlinkAfterAResetIsNotAFreeSide(t *testing.T) {
 	k.run(50*ms, true, true)
 	k.s.State.Player.Telemetry.SpeedMps = domain.Reliable(40.0)
 	k.run(2*time.Second, true, true)
-	if !slices.Equal(k.voice.intents, []Intent{ThreeWide, ThreeWide}) {
+	if !slices.Equal(noStill(k.voice.intents), []Intent{ThreeWide, ThreeWide}) {
 		t.Fatal("repite", k.voice.intents, k.starts)
 	}
 }

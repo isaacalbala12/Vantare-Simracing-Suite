@@ -50,7 +50,8 @@ func TestAGapDoesNotRearmTheSpotter(t *testing.T) {
 	for range 100 { // «derecha» aún sonaba: el nuevo sale detrás
 		step(right, 50*ms)
 	}
-	if !slices.Equal(voice.intents, []Intent{CarLeft, CarRight, CarRight}) {
+	// El izquierdo se ha ido de verdad: «libre» por ese lado, y «sigue ahí».
+	if !slices.Equal(noStill(voice.intents), []Intent{CarLeft, CarRight, ClearLeft, CarRight}) {
 		t.Fatal("tras medio segundo vuelve a avisar", voice.intents)
 	}
 }

@@ -53,6 +53,20 @@ const (
 	DisengageLimiter
 	// RadioCheck es la prueba de voz que pide el Hub: no es un aviso de carrera.
 	RadioCheck
+	// Desde aquí, los de Extra: aún sin grabar.
+	StillThere
+	ClearLeft
+	ClearRight
+	ClearAll
+	YellowSector1
+	YellowSector2
+	YellowSector3
+	Green
+	BlueRepeat
+	Red
+	Black
+	SlowCar
+	StoppedCar
 )
 
 type subject struct {
@@ -83,6 +97,7 @@ type Message struct {
 	since   time.Duration
 	// deadline es cuándo caducaba antes de empezar a decirse.
 	deadline time.Duration
+	target   domain.CarID // el coche lento o parado del que habla
 	// repeated: ya es la segunda vez; no hay tercera. onceClear: espera a que no
 	// haya nadie al lado, sin caducar mientras siga siendo verdad.
 	repeated, onceClear bool
@@ -222,11 +237,15 @@ func (q *Queue) next(now time.Duration) (message Message, preempted, ok bool) {
 
 // preempts: la seguridad corta lo que no lo es. Entre ellos no se cortan, salvo
 // el coche al lado, que corta banderas y limitador.
+//
+// «Libre» y «sigue ahí» no cortan nada; y cuando son ellos los que suenan, no
+// los corta la cola sino current, en cuanto dejan de ser verdad. La verde y el
+// «sigue la azul» tampoco corren prisa: no cortan.
 func preempts(next, sounding Intent) bool {
 	if next.spotter() {
-		return !sounding.spotter()
+		return next.beside() && !sounding.spotter()
 	}
-	return intents[next].class == classSafety && intents[sounding].class != classSafety
+	return next != Green && next != BlueRepeat && intents[next].class == classSafety && intents[sounding].class != classSafety
 }
 
 func (q *Queue) stands(m Message, snapshot *domain.Snapshot, sounding bool) bool {
@@ -251,7 +270,7 @@ type families struct {
 	context          subject
 	hasContext       bool
 	fuel             Intent
-	flags            uint8
+	flags            flagWatch
 	spotter, limiter Intent
 	// El límite de 30 s es de cada aviso de limitador: poner y quitar.
 	limiterWarned   [2]bool
@@ -271,9 +290,11 @@ type families struct {
 	// Reutilizados en cada foto: un aviso retenido no reserva memoria.
 	found []Intent
 	out   []Message
+	// can dice si un aviso de Extra se puede decir; nil = todos.
+	can func(Intent) bool
 }
 
-func (f *families) reset() { *f = families{found: f.found, out: f.out} }
+func (f *families) reset() { *f = families{found: f.found, out: f.out, can: f.can} }
 
 func (f *families) started(m *Message) {
 	switch m.Intent {
@@ -282,10 +303,8 @@ func (f *families) started(m *Message) {
 	case EngageLimiter, DisengageLimiter:
 		i := m.Intent - EngageLimiter
 		f.limiter, f.limiterWarned[i], f.limiterWarnedAt[i] = m.Intent, true, m.CreatedAt
-	case Yellow:
-		f.flags |= 1
-	case Blue:
-		f.flags |= 2
+	case Yellow, YellowSector1, YellowSector2, YellowSector3, Green, Blue, BlueRepeat, Red, Black:
+		f.flags.started(m)
 	case CarLeft, CarRight, ThreeWide:
 		f.spotter = m.Intent
 	}
@@ -332,14 +351,7 @@ func (f *families) evaluate(snapshot *domain.Snapshot, applied *Applied, locale 
 			found = append(found, fuel)
 		}
 	}
-	flags := activeFlags(snapshot)
-	f.flags &= flags
-	if flags&1 != 0 && f.flags&1 == 0 {
-		found = append(found, Yellow)
-	}
-	if flags&2 != 0 && f.flags&2 == 0 {
-		found = append(found, Blue)
-	}
+	found = f.flags.evaluate(snapshot, now, f.can, found)
 	if spotter := f.sideState(snapshot, now); f.spotter != spotter {
 		f.spotter = IntentNone
 		if spotter != IntentNone {
@@ -465,28 +477,6 @@ func fuelIntent(snapshot *domain.Snapshot) Intent {
 	return IntentNone
 }
 
-func activeFlags(snapshot *domain.Snapshot) uint8 {
-	flags, ok := reliable(snapshot.State.Flags)
-	if !ok {
-		return 0
-	}
-	var result uint8
-	for _, flag := range flags {
-		mine := flag.Scope.Tag == domain.FlagScopeSession || flag.Scope.Tag == domain.FlagScopeCar &&
-			snapshot.State.Player != nil && flag.Scope.Car == snapshot.State.Player.Car
-		if !mine {
-			continue
-		}
-		switch flag.Kind.Tag {
-		case domain.FlagKindYellow:
-			result |= 1
-		case domain.FlagKindBlue:
-			result |= 2
-		}
-	}
-	return result
-}
-
 // same dice si la foto es del mismo coche en la misma sesión, en directo.
 func (m *Message) same(snapshot *domain.Snapshot) bool {
 	player := snapshot.State.Player
@@ -504,13 +494,21 @@ func (m *Message) isCurrent(snapshot *domain.Snapshot) bool {
 		return fuelIntent(snapshot) == m.Intent
 	case EngageLimiter, DisengageLimiter:
 		return limiterIntent(snapshot) == m.Intent
-	case Yellow:
-		return activeFlags(snapshot)&1 != 0
-	case Blue:
-		return activeFlags(snapshot)&2 != 0
+	case Yellow, YellowSector1, YellowSector2, YellowSector3:
+		target, ok := yellowTarget(snapshot, nil)
+		return ok && target == m.Intent
+	case Green:
+		target, ok := yellowTarget(snapshot, nil)
+		return ok && target == IntentNone
+	case Blue, BlueRepeat:
+		return hasFlag(snapshot, domain.FlagKindBlue)
+	case Red:
+		return hasFlag(snapshot, domain.FlagKindRed)
+	case Black:
+		return hasFlag(snapshot, domain.FlagKindBlack)
 	case PitEntry, PitExit:
 		car := snapshot.State.PlayerCar()
 		return m.Sequence <= snapshot.Sequence && car != nil && car.InPits == domain.Reliable(m.Intent == PitEntry)
 	}
-	return m.Intent.spotter() && evaluateSpotter(snapshot, m.Intent) == m.Intent
+	return m.Intent.beside() && evaluateSpotter(snapshot, m.Intent) == m.Intent
 }

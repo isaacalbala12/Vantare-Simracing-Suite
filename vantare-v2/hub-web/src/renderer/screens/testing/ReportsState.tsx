@@ -36,7 +36,7 @@ import {
   CloseReportSaveFailureDialog,
   CloseUnsavedReportDialog,
 } from "../../ui/DiscardReportDialog";
-import { flushRemovals } from "../../ui/undo";
+import { cancelRemovals, flushRemovals } from "../../ui/undo";
 import { testingText as text } from "./es";
 import { reportSuggestion, withReportKind } from "./report-kind";
 import { testingRequest } from "./TestingRequests";
@@ -655,6 +655,8 @@ function useReportsState() {
     if (reply.method === "testing.noticeRead") updateParticipation(reply.value);
   }
   async function discard() {
+    // Un borrado de captura posterior volvería a crear el borrador.
+    await cancelRemovals(client ?? document);
     const reply = await request({
       method: "draft.discard",
       expectedRevision: draftRevision.current,

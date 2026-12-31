@@ -46,7 +46,10 @@ interface State {
   /** Guarda el borrador; `patch` son los cambios que van directos. */
   save(patch?: Partial<PilotFields>): Promise<void>;
   /** Quita la foto; devuelve cómo devolverla, si se ha podido quitar. */
-  removePhoto(): Promise<(() => void) | undefined>;
+  removePhoto(): Promise<
+    | { undo: () => void; until: (withdraw: () => void) => () => void }
+    | undefined
+  >;
   retry(): Promise<void>;
   discard(): void;
   edit(fields: PilotFields | ((current: PilotFields) => PilotFields)): void;
@@ -340,12 +343,27 @@ export function PilotProvider({ children }: { children: ReactNode }) {
   // «Deshacer» guarda con lo que haya entonces, no con lo que había al quitar.
   const latestSave = useRef(save);
   latestSave.current = save;
+  const newPhoto = useRef(new Set<() => void>());
+  const photoNow = draft?.photo ?? view?.fields.photo;
+  useEffect(() => {
+    if (!photoNow) return;
+    for (const withdraw of [...newPhoto.current]) withdraw();
+  }, [photoNow]);
   async function removePhoto() {
     const photo = view?.fields.photo;
     const epoch = drafts.epoch();
     if (!photo || !(await persist({ photo: null }))) return;
     if (drafts.epoch() !== epoch) return;
-    return () => void latestSave.current({ photo });
+    return {
+      undo: () => void latestSave.current({ photo }),
+      // Con una foto puesta después, recuperar la de antes la pisaría.
+      until(withdraw: () => void) {
+        newPhoto.current.add(withdraw);
+        return () => {
+          newPhoto.current.delete(withdraw);
+        };
+      },
+    };
   }
   async function retry() {
     if (

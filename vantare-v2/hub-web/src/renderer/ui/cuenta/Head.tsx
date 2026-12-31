@@ -67,8 +67,8 @@ export function Head({
       id: "remove",
       label: text.photoRemove,
       onSelect: () =>
-        void pilot.removePhoto().then((undo) => {
-          if (undo) offerUndo({ title: undoText.photo, undo });
+        void pilot.removePhoto().then((removed) => {
+          if (removed) offerUndo({ title: undoText.photo, ...removed });
         }),
     },
   ];

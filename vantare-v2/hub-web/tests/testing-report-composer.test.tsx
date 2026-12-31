@@ -696,6 +696,24 @@ async function removedShot(failing = false, beforeClick?: () => void) {
         },
       };
     }
+    if (request.method === "draft.discard")
+      return {
+        method: "draft.discard",
+        value: {
+          legacy: "none",
+          fields: {
+            module: "unknown",
+            actionText: "",
+            expectedText: "",
+            observedText: "",
+            contextText: "",
+          },
+          exists: false,
+          revision: "c".repeat(32),
+          screenshots: [],
+          message: "",
+        },
+      };
     if (request.method === "report.prepare")
       return {
         method: "report.prepare",
@@ -750,6 +768,20 @@ it("prepares nothing and says so when the screenshot cannot be removed", async (
   expect(reports.failure).toBe("rejected");
   expect(screen.getByText(testingText.failed)).toBeTruthy();
   expect(screen.getByRole("img", { name: ui.oldShot(1) })).toBeTruthy();
+});
+
+it("discarding the report cancels the pending screenshot removal", async () => {
+  const { after } = await removedShot(false, () =>
+    vi.useFakeTimers({ shouldAdvanceTime: true }),
+  );
+  try {
+    await act(() => reports.discard());
+    await act(() => vi.advanceTimersByTimeAsync(undoMs + 1000));
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(after()).toEqual([]);
+  expect(screen.queryByText(undoText.undo)).toBeNull();
 });
 
 it("does not remove anything once the account is another one", async () => {

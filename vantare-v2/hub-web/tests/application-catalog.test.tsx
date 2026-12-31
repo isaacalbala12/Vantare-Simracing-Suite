@@ -82,6 +82,66 @@ afterEach(() => {
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
 });
+describe("el plazo de «Deshacer»", () => {
+  async function removed() {
+    mount();
+    const requests = vi.spyOn(Client.prototype, "request");
+    const remove = await screen.findByRole("button", {
+      name: "Eliminar Vantare Overlay",
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fireEvent.click(remove);
+    return () =>
+      requests.mock.calls.filter(([r]) => r.method === "launcher.app.remove");
+  }
+  const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  afterEach(() => vi.useRealTimers());
+
+  it("corre aunque la ventana pierda el foco", async () => {
+    const sent = await removed();
+    await wait(100);
+    // En jsdom el destino del evento no es `window` y Base UI no lo reconoce:
+    // se le da el que daría Chromium.
+    const blur = new FocusEvent("blur");
+    Object.defineProperty(blur, "composedPath", { value: () => [window] });
+    act(() => void window.dispatchEvent(blur));
+    await wait(undoMs + 500);
+    expect(sent()).toHaveLength(1);
+  });
+  it("se para con el puntero encima del aviso y sigue al quitarlo", async () => {
+    const sent = await removed();
+    const notice = screen.getByText(undoText.undo).closest(".v-toast");
+    if (!notice) throw new Error("falta el aviso");
+    await wait(1000);
+    fireEvent.pointerEnter(notice);
+    await wait(undoMs * 2);
+    expect(sent()).toHaveLength(0);
+    fireEvent.pointerLeave(notice);
+    await wait(undoMs - 1500);
+    expect(sent()).toHaveLength(0);
+    await wait(1000);
+    expect(sent()).toHaveLength(1);
+  });
+  it("se aplica antes de contestar al cierre de Vantare", async () => {
+    const sends = vi.spyOn(
+      Client.prototype as unknown as { send(message: unknown): void },
+      "send",
+    );
+    const clients = vi.spyOn(Client.prototype, "subscribe");
+    const sent = await removed();
+    const client = clients.mock.contexts[0] as Client;
+    act(() => client.closeWindow());
+    const answer = () =>
+      sends.mock.calls.findIndex(
+        ([message]) =>
+          (message as { kind: string }).kind === "closeAnswer",
+      );
+    await waitFor(() => expect(answer()).toBeGreaterThan(-1));
+    expect(sends.mock.calls[answer()]?.[0]).toMatchObject({ allow: true });
+    expect(sent()).toHaveLength(1);
+  });
+});
+
 function CatalogScreen() {
   const [catalog, setCatalog] = useState<CatalogView>();
   return <Applications catalog={catalog} setCatalog={setCatalog} />;

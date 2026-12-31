@@ -12,11 +12,12 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Reply, Request } from "../src/contract/generated/contract";
 import { AccountProvider } from "../src/renderer/app/AccountState";
 import { HostProvider, useHost } from "../src/renderer/app/Host";
-import { PilotProvider } from "../src/renderer/app/PilotState";
+import { PilotProvider, usePilot } from "../src/renderer/app/PilotState";
 import { SectionChromeProvider } from "../src/renderer/app/SectionChrome";
 import { Client, HostFailure } from "../src/renderer/bridge/client";
 import { accessText } from "../src/renderer/i18n/access.es";
@@ -51,13 +52,19 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-function Content() {
+let grabbed: ReturnType<typeof usePilot>;
+function GrabPilot() {
+  grabbed = usePilot();
+  return null;
+}
+function Content({ children }: { children?: ReactNode }) {
   return useHost().hello ? (
     <AccountProvider>
       <PilotProvider>
         <SectionChromeProvider>
           <AccountScreen />
         </SectionChromeProvider>
+        {children}
       </PilotProvider>
     </AccountProvider>
   ) : null;
@@ -475,6 +482,74 @@ it("removes the photo at once and Undo saves it again", async () => {
   );
   await user.click(await screen.findByText(undoText.undo));
   await waitFor(() => expect(saves).toEqual([null, photo]));
+});
+
+it("withdraws the photo Undo when a new photo is saved afterwards", async () => {
+  const photo = "/9j/2Q==";
+  const original = Client.prototype.request;
+  let saved: string | null = photo;
+  const saves: (string | null)[] = [];
+  vi.spyOn(Client.prototype, "request").mockImplementation(async function (
+    this: Client,
+    ...args: Parameters<typeof original>
+  ) {
+    const [request] = args;
+    if (request.method === "pilot.save") {
+      saved = request.fields.photo;
+      saves.push(saved);
+      const reply = await original.apply(this, [
+        { ...request, fields: { ...request.fields, photo: null } },
+      ]);
+      if (reply.method !== "pilot.save") return reply;
+      return {
+        ...reply,
+        value: {
+          ...reply.value,
+          fields: { ...reply.value.fields, photo: saved },
+        },
+      };
+    }
+    const reply = await original.apply(this, args);
+    if (reply.method !== "pilot.load") return reply;
+    return {
+      ...reply,
+      value: {
+        ...reply.value,
+        fields: { ...reply.value.fields, photo: saved },
+      },
+    };
+  });
+  window.history.replaceState(null, "", "/?escena=cuenta-tester");
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <HostProvider>
+        <CSPProvider disableStyleElements>
+          <TooltipProvider>
+            <ToastProvider>
+              <Content>
+                <GrabPilot />
+              </Content>
+              <ToastViewport closeLabel="Cerrar" />
+            </ToastProvider>
+          </TooltipProvider>
+        </CSPProvider>
+      </HostProvider>
+    </QueryClientProvider>,
+  );
+  const camera = await button(text.photoChange);
+  await waitFor(() =>
+    expect((camera as HTMLButtonElement).disabled).toBe(false),
+  );
+  camera.focus();
+  await user.keyboard("{Enter}");
+  await user.click(
+    await screen.findByRole("menuitem", { name: text.photoRemove }),
+  );
+  await screen.findByText(undoText.undo);
+  await act(() => grabbed.save({ photo: "/9j/4AAQ" }));
+  await waitFor(() => expect(screen.queryByText(undoText.undo)).toBeNull());
+  expect(saves).toEqual([null, "/9j/4AAQ"]);
 });
 
 it("does not switch buttons off while it checks the account, and keeps the press", async () => {

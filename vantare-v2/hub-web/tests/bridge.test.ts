@@ -153,6 +153,39 @@ describe("typed client with an isolated simulated host", () => {
   );
 });
 
+describe("lo pendiente al cerrar", () => {
+  it.each([
+    { escena: "base", live: false, ok: true },
+    { escena: "base", live: false, ok: false },
+    { escena: "cierre-live-pendiente", live: true, ok: true },
+  ])("puede pedir antes de contestar ($escena, $ok)", async (scene) => {
+    window.history.replaceState(null, "", `/?escena=${scene.escena}`);
+    const client = await Client.connect();
+    const answer = new Promise<boolean>((resolve) => {
+      client.onCloseSettled((_, allow) => resolve(allow));
+    });
+    try {
+      client.start();
+      let applied = false;
+      client.addCloseTask(() =>
+        client.request({ method: "core.get" }).then(() => {
+          applied = true;
+          return scene.ok;
+        }),
+      );
+      if (scene.live)
+        void client.request({ method: "diagnostics.prepare" }).catch(() => {});
+      else client.closeWindow();
+      // Salir a pista no se veta nunca.
+      expect(await answer).toBe(scene.ok);
+      expect(applied).toBe(true);
+    } finally {
+      client.close();
+      window.history.replaceState(null, "", "/");
+    }
+  });
+});
+
 describe("main process trust boundary", () => {
   it("rejects renderer handshakes and premature readiness while forwarding UI operations", () => {
     for (const message of [

@@ -13,6 +13,7 @@ import {
   WindowAlertDialog as BaseAlertDialog,
   WindowDialog as BaseDialog,
 } from "./WindowDialog";
+import type { UndoHold } from "./undo";
 export function Tooltip({
   id,
   label,
@@ -197,6 +198,15 @@ export function Menu({
     </BaseMenu.Root>
   );
 }
+const held = (data: unknown) => data as UndoHold | undefined;
+/** El foco de un clic no cuenta: se quedaría puesto al irse el puntero. */
+function byKeyboard(element: Element) {
+  try {
+    return element.matches(":focus-visible");
+  } catch {
+    return true;
+  }
+}
 export const ToastProvider = BaseToast.Provider;
 export const useToastManager = BaseToast.useToastManager;
 export function ToastViewport({
@@ -210,7 +220,22 @@ export function ToastViewport({
   const viewport = (
     <BaseToast.Viewport className="v-toast-viewport">
       {toasts.map((toast) => (
-        <BaseToast.Root key={toast.id} toast={toast} className="v-toast">
+        <BaseToast.Root
+          key={toast.id}
+          toast={toast}
+          className="v-toast"
+          // Lo que tiene plazo («Deshacer») no corre mientras se tiene encima.
+          onPointerEnter={() => held(toast.data)?.hold("pointer", true)}
+          onPointerLeave={() => held(toast.data)?.hold("pointer", false)}
+          onFocus={(event) => {
+            if (byKeyboard(event.target))
+              held(toast.data)?.hold("focus", true);
+          }}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget))
+              held(toast.data)?.hold("focus", false);
+          }}
+        >
           <BaseToast.Content>
             <BaseToast.Title />
             <BaseToast.Description />

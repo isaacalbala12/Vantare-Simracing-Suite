@@ -1,17 +1,28 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { useDrafts } from "../app/drafts";
+import { useHost } from "../app/Host";
+import type { Client } from "../bridge/client";
 import { undoText } from "../i18n/undo.es";
 import { useToastManager } from "./Layers";
 
 /** Lo que dura «Deshacer» a la vista. */
 export const undoMs = 5000;
 
+/** Lo que el aviso de `Layers` avisa mientras se tiene encima. */
+export type UndoHold = {
+  hold: (by: "pointer" | "focus", on: boolean) => void;
+};
+
 /**
  * El aviso con «Deshacer», el mismo para todo el Hub. `undo` si se pulsa;
- * `commit` cuando el aviso se va sin haberlo pulsado. Es de la persona que
- * quitó algo: si la cuenta cambia, el aviso se cierra, no se hace ni lo uno ni
- * lo otro y se llama a `forget`.
+ * `commit` al pasar el plazo o cerrar el aviso sin haberlo pulsado. Es de la
+ * persona que quitó algo: si la cuenta cambia, el aviso se cierra, no se hace
+ * ni lo uno ni lo otro y se llama a `forget`. `until` lo retira igual cuando
+ * el mismo dato cambia después.
+ *
+ * El plazo lo cuenta esto y no el aviso: Base UI lo para cuando la ventana
+ * pierde el foco. Solo lo paran el puntero o el teclado encima del aviso.
  */
 export function useUndo() {
   const toast = useToastManager();
@@ -22,38 +33,70 @@ export function useUndo() {
       undo,
       commit,
       forget,
+      until,
     }: {
       title: string;
       undo: () => void;
       commit?: () => void;
       forget?: () => void;
+      /** Llama a `withdraw` cuando deshacer ya pisaría algo; devuelve la baja. */
+      until?: (withdraw: () => void) => () => void;
     }) => {
       const epoch = drafts.epoch();
       let settled = false;
       let id = "";
+      let left = undoMs;
+      let since = 0;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const held = new Set<string>();
       // La primera salida gana; las demás no hacen nada.
       const settle = (then?: () => void) => {
         if (settled) return;
         settled = true;
+        clearTimeout(timer);
         unsubscribe();
+        unwatch?.();
         toast.close(id);
         if (drafts.epoch() === epoch) then?.();
         else forget?.();
       };
+      const count = () => {
+        since = Date.now();
+        timer = setTimeout(() => settle(commit), left);
+      };
+      const data: UndoHold = {
+        hold(by, on) {
+          const was = held.size > 0;
+          if (on) held.add(by);
+          else held.delete(by);
+          if (settled || was === held.size > 0) return;
+          if (was) return count();
+          clearTimeout(timer);
+          left -= Date.now() - since;
+        },
+      };
       const unsubscribe = drafts.subscribe(() => {
         if (drafts.epoch() !== epoch) settle();
       });
+      let unwatch: (() => void) | undefined;
       id = toast.add({
         title,
-        timeout: undoMs,
+        timeout: 0,
+        data,
         actionProps: {
           children: undoText.undo,
           onClick: () => settle(undo),
         },
         onClose: () => settle(commit),
       });
-      /** Da el plazo por pasado. */
-      return () => settle(commit);
+      count();
+      unwatch = until?.(() => settle(forget));
+      return {
+        /** Da el plazo por pasado. */
+        apply: () => settle(commit),
+        /** Retira el aviso sin hacer nada. */
+        cancel: () => settle(forget),
+      };
     },
     [toast, drafts],
   );
@@ -62,8 +105,8 @@ export function useUndo() {
 type Held = {
   ids: ReadonlySet<string>;
   queue: Promise<unknown>;
-  /** Los que aún se pueden deshacer: llamar a uno lo borra ya. */
-  waiting: Map<string, () => void>;
+  /** Los que aún se pueden deshacer. */
+  waiting: Map<string, { apply: () => void; cancel: () => void }>;
   /** Los que se están borrando; cada uno dice si lo consiguió. */
   running: Set<Promise<boolean>>;
 };
@@ -90,15 +133,39 @@ function storeOf(scope: object) {
 export async function flushRemovals(scope: object) {
   const { waiting, running } = storeOf(scope).getState();
   const had = waiting.size > 0 || running.size > 0;
-  for (const now of [...waiting.values()]) now();
+  for (const removal of [...waiting.values()]) removal.apply();
   const results = await Promise.all([...running]);
   return { had, ok: results.every(Boolean) };
 }
 
 /**
+ * Anula lo que aún esperaba en `scope` y deja terminar lo que ya se estaba
+ * borrando. Para cuando se tira entero aquello de lo que se quitó algo.
+ */
+export async function cancelRemovals(scope: object) {
+  const { waiting, running } = storeOf(scope).getState();
+  for (const removal of [...waiting.values()]) removal.cancel();
+  await Promise.all([...running]);
+}
+
+// Lo que ya se ha apuntado para aplicarse al cerrar, por conexión.
+const closing = new WeakMap<Client, WeakSet<object>>();
+function applyOnClose(client: Client, scope: object) {
+  const scopes = closing.get(client) ?? new WeakSet();
+  closing.set(client, scopes);
+  if (scopes.has(scope)) return;
+  scopes.add(scope);
+  client.addCloseTask(() => {
+    const { waiting, running } = storeOf(scope).getState();
+    if (waiting.size + running.size === 0) return;
+    return flushRemovals(scope).then(({ ok }) => ok);
+  });
+}
+
+/**
  * Para lo que no se puede recuperar una vez borrado: se quita de la vista al
- * momento y se borra de verdad al pasar el plazo. Si Vantare se cierra antes,
- * no se ha borrado nada. `alive` deja de ser cierto si cambia la cuenta: el
+ * momento y se borra de verdad al pasar el plazo, o al cerrar Vantare si es
+ * antes. `alive` deja de ser cierto si cambia la cuenta: el
  * borrado lo comprueba después de cada espera.
  */
 export function useDelayedRemoval(scope: object) {
@@ -106,6 +173,7 @@ export function useDelayedRemoval(scope: object) {
   const ids = useSyncExternalStore(store.subscribe, () => store.getState().ids);
   const drafts = useDrafts();
   const offer = useUndo();
+  const { client } = useHost();
   const hold = (id: string, held: boolean) => {
     const next = new Set(store.getState().ids);
     if (held) next.add(id);
@@ -126,7 +194,8 @@ export function useDelayedRemoval(scope: object) {
         hold(id, false);
       };
       hold(id, true);
-      const now = offer({
+      if (client) applyOnClose(client, scope);
+      const removal = offer({
         title,
         undo: release,
         forget: release,
@@ -148,7 +217,7 @@ export function useDelayedRemoval(scope: object) {
           store.setState({ queue: done });
         },
       });
-      store.getState().waiting.set(id, now);
+      store.getState().waiting.set(id, removal);
     },
   };
 }

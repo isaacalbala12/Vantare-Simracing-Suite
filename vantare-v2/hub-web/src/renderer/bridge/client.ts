@@ -52,6 +52,8 @@ export class ReportCloseDiscarded extends HostFailure {
     super({ kind: "busy" });
   }
 }
+/** Lo que se espera a lo pendiente cuando el Hub se cierra por salir a pista. */
+const liveWorkMs = 2000;
 export type RequestObservation = {
   id: number;
   method: Request["method"];
@@ -86,6 +88,9 @@ export class Client {
     (reason: CloseReason) => boolean | Promise<boolean>
   >();
   private liveSaves = new Set<() => Savable | undefined>();
+  private closeTasks = new Set<() => Promise<boolean> | undefined>();
+  /** Con el cierre en marcha, solo lo pendiente puede pedir algo. */
+  private applying = false;
   private vetoListeners = new Set<(reason: CloseReason) => void>();
   private closeListeners = new Set<
     (reason: CloseReason, allow: boolean) => void
@@ -291,6 +296,30 @@ export class Client {
       this.extraGuards.delete(guard);
     };
   }
+  /**
+   * Lo que quedaba por hacer y se aplica al cerrar, cuando ya nadie se opone.
+   * La tarea no devuelve nada si no tiene nada pendiente; `false` si no pudo.
+   */
+  addCloseTask(task: () => Promise<boolean> | undefined) {
+    this.closeTasks.add(task);
+    return () => {
+      this.closeTasks.delete(task);
+    };
+  }
+  private closeWork() {
+    this.applying = true;
+    const work = [...this.closeTasks].flatMap((task) => task() ?? []);
+    if (!work.length) {
+      this.applying = false;
+      return;
+    }
+    return Promise.all(work)
+      .then((done) => done.every(Boolean))
+      .catch(() => false)
+      .finally(() => {
+        this.applying = false;
+      });
+  }
   /** Lo que hay que guardar si el Hub se cierra porque se sale a pista. */
   addLiveSave(save: () => Savable | undefined) {
     this.liveSaves.add(save);
@@ -329,7 +358,14 @@ export class Client {
           const request = save();
           if (request) void this.issue(request).catch(() => {});
         }
-      this.finishClose(true, sequence, reason);
+      const work = reason === "live" ? this.closeWork() : undefined;
+      if (!work) this.finishClose(true, sequence, reason);
+      else
+        // Salir a pista no espera: lo que no quepa en el plazo se queda.
+        void Promise.race([
+          work,
+          new Promise((done) => setTimeout(done, liveWorkMs)),
+        ]).then(() => this.finishClose(true, sequence, reason));
       return;
     }
     if (reason === "restart") {
@@ -409,7 +445,9 @@ export class Client {
           ...this.extraGuards,
         ];
         const answers = await Promise.all(guards.map((guard) => guard(reason)));
-        return reason === "live" || answers.every(Boolean);
+        if (reason === "live") return true;
+        if (!answers.every(Boolean)) return false;
+        return (await this.closeWork()) ?? true;
       })
       .catch(() => reason === "live")
       .then((allow) => this.finishClose(allow, sequence, reason));
@@ -420,7 +458,8 @@ export class Client {
     onSent?: () => void,
     signal?: AbortSignal,
   ): Promise<Reply> {
-    if (this.closing) return Promise.reject(new HostFailure({ kind: "busy" }));
+    if (this.closing && !this.applying)
+      return Promise.reject(new HostFailure({ kind: "busy" }));
     return this.issue(request, onSent, signal);
   }
   private issue(

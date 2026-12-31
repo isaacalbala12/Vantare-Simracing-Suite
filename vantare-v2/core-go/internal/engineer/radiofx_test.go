@@ -58,6 +58,19 @@ func TestRadioNoiseSetsTheBackground(t *testing.T) {
 	}
 }
 
+// Un «coche a la izquierda» no puede esperar a la radio.
+func TestRadioBarelyDelaysTheVoice(t *testing.T) {
+	const rate = 24000
+	y := radioVoice(spokenTone(rate), rate, 0)
+	first := 0
+	for first < len(y) && math.Abs(float64(y[first])) < 0.02 {
+		first++
+	}
+	if delay := float64(first)/rate - 1; delay < 0 || delay > 0.05 {
+		t.Fatal("la voz tarda de más", delay)
+	}
+}
+
 func TestRadioNeverClipsNorBreaks(t *testing.T) {
 	for _, rate := range []int{16000, 48000} {
 		square := make([]float32, rate)
@@ -104,7 +117,7 @@ func TestRadioWavKeepsTheFormatAndSaysItsDuration(t *testing.T) {
 			out, duration := radioWav(in, 30)
 			read, err := pcmDuration(out)
 			check(t, err)
-			if (duration-2360*time.Millisecond).Abs() > time.Millisecond || (read-duration).Abs() > time.Millisecond {
+			if (duration-2260*time.Millisecond).Abs() > time.Millisecond || (read-duration).Abs() > time.Millisecond {
 				t.Error(rate, channels, duration, read)
 			}
 			if !bytes.Equal(in, keep) || !bytes.Equal(out[8:40], in[8:40]) {
@@ -137,7 +150,7 @@ func TestPlayedClipCarriesTheRadio(t *testing.T) {
 		started, err := voice.play(LocaleEs, FuelOne, 100, noise, 0)
 		check(t, err)
 		want, _ := radioWav(toneWav(16000, 1, 2), noise)
-		if !started || !bytes.Equal(sounding, want) || voice.until < 2360*time.Millisecond || voice.until > 4*time.Second {
+		if !started || !bytes.Equal(sounding, want) || voice.until < 2260*time.Millisecond || voice.until > 4*time.Second {
 			t.Fatal(noise, len(sounding), len(want), voice.until)
 		}
 	}

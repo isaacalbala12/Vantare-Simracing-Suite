@@ -14,7 +14,7 @@ import (
 const radioTone = 60
 
 const (
-	radioOpen  = 0.14 // segundos de canal abierto antes de la voz
+	radioOpen  = 0.04 // segundos de canal abierto antes de la voz: un aviso no puede esperar
 	radioClose = 0.22 // y después, hasta que se cierra
 )
 

@@ -89,7 +89,7 @@ it("tests the voice once, by itself, after being turned on", async () => {
   expect(host.previews()).toEqual([]);
   fireEvent.click(button(text.turnOn));
   await ready(text.testingVoice);
-  expect(host.previews()).toEqual(["spotter.car_left"]);
+  expect(host.previews()).toEqual(["radio.check"]);
 });
 
 it("does not test the voice just by opening the screen", async () => {
@@ -222,7 +222,9 @@ it("turning off and on again waits for the new one, without a false warning", as
 }, 15000);
 
 /** Los primeros `answers` los contesta esto; después, el núcleo de siempre. */
-function answering(...answers: ("disabled" | "old" | "muted" | "busy")[]) {
+function answering(
+  ...answers: ("disabled" | "old" | "muted" | "busy" | "noAccess")[]
+) {
   const asked: string[] = [];
   vi.spyOn(Client.prototype, "request").mockImplementation(async function (
     this: Client,
@@ -323,6 +325,79 @@ it("keeps the new greeting when the old answer arrives afterwards", async () => 
   await ready(text.on);
   await act(async () => release?.());
   await ready(text.testingVoice);
+  expect(warnings()).toEqual([]);
+});
+
+it("asks for the radio check with the button too", async () => {
+  const host = mount("encendido");
+  await ready(text.on);
+  fireEvent.click(button(text.test));
+  await ready(text.testingVoice);
+  expect(host.previews()).toEqual(["radio.check"]);
+});
+
+it("does not warn about an answer on its way when the ten seconds end", async () => {
+  clocked();
+  const host = mount("parado");
+  await ready(text.notRunning);
+  turnOff();
+  await ready(text.offVoice);
+  let release: (() => void) | undefined;
+  vi.spyOn(Client.prototype, "request").mockImplementation(async function (
+    this: Client,
+    ...args: Parameters<typeof send>
+  ) {
+    if (args[0].method !== "engineer.preview") return send.apply(this, args);
+    await new Promise<void>((done) => {
+      release = done;
+    });
+    return { method: "engineer.preview", result: "played" };
+  });
+  await turnOn();
+  await ready(text.notRunning);
+  await advance(9500);
+  await arrives(host.cache, { running: true });
+  await advance(1500);
+  expect(warnings()).toEqual([]);
+  await act(async () => release?.());
+  await ready(text.testingVoice);
+  expect(warnings()).toEqual([]);
+});
+
+it("keeps the greeting when the access has not arrived yet", async () => {
+  mount("apagadovoz");
+  await ready(text.offVoice);
+  answering("noAccess");
+  await turnOn();
+  await waitFor(() => expect(big()).toBe(text.testingVoice), {
+    timeout: 3000,
+  });
+  expect(warnings()).toEqual([]);
+});
+
+it("shows a late warning without taking the focus from where you are", async () => {
+  clocked();
+  mount("apagadosordo");
+  await ready(text.offVoice);
+  await turnOn();
+  await ready(text.on);
+  const volume = screen.getByRole("slider", { name: text.volume });
+  act(() => volume.focus());
+  await advance(11_000);
+  expect(warnings()).toEqual([text.results.noAnswer]);
+  expect(document.activeElement).toBe(volume);
+});
+
+it("muted with the game open says the key once and can still be tried", async () => {
+  const { cache } = mount("callado");
+  await ready(text.muted);
+  await arrives(cache, { keyState: "registered" });
+  await screen.findByText(text.mutedHelp("F8"));
+  // Con el juego delante, el núcleo contesta que está callado.
+  answering("muted");
+  fireEvent.click(button(text.test));
+  await wait(100);
+  expect(big()).toBe(text.muted);
   expect(warnings()).toEqual([]);
 });
 

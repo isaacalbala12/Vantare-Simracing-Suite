@@ -86,7 +86,6 @@ export function Voice({
       : view.unreadable
         ? text.unreadable
         : undefined);
-  const test = testPhrase(view);
   // Al encender o apagar, el botón tocado desaparece. El foco va al estado:
   // en un botón, otro Intro desharía lo que se acaba de hacer.
   const turned = useRef(false);
@@ -197,16 +196,14 @@ export function Voice({
                 {text.raiseVolume}
               </Button>
             ) : (
-              test && (
-                <Button
-                  variant="primary"
-                  busy={preview.pending}
-                  onClick={() => preview.play(test.intent)}
-                >
-                  <Glyph name="play" />
-                  {preview.sounding ? text.testing : text.test}
-                </Button>
-              )
+              <Button
+                variant="primary"
+                busy={preview.pending}
+                onClick={() => preview.play(testPhrase)}
+              >
+                <Glyph name="play" />
+                {preview.sounding ? text.testing : text.test}
+              </Button>
             )}
             <Button onClick={() => turn(false)}>{text.turnOff}</Button>
           </div>

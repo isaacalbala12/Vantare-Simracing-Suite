@@ -5,13 +5,10 @@ import { Creditos } from "../src/renderer/ui/ajustes/Creditos";
 
 afterEach(cleanup);
 
-// Licencia de Drama 3 (Fish Audio Community License 1.0), sección IV(a).
-it("shows the attribution and the notice of the voice model", () => {
+// Licencia de Drama 3 (Fish Audio Community License 1.0), sección IV(a): la
+// frase a la vista. El aviso acompaña a copias del modelo, que no repartimos.
+it("shows the attribution of the voice model and nothing more", () => {
   render(<Creditos />);
   expect(screen.getByText("Built with Fish Audio")).toBeTruthy();
-  const notice = document.body.textContent;
-  expect(notice).toContain(
-    "These Fish Audio Materials are licensed under the Fish Audio Community License, Version 1.0.",
-  );
-  expect(notice).toContain("Copyright © 39 AI, INC. All Rights Reserved.");
+  expect(document.body.textContent).not.toContain("licensed");
 });

@@ -5,11 +5,7 @@ import { Apartado, Fila } from "../kit/Apartado";
 export function Creditos() {
   return (
     <Apartado title={text.title}>
-      <Fila
-        id="creditos"
-        title={<span lang="en">{text.built}</span>}
-        detail={<span lang="en">{text.notice}</span>}
-      />
+      <Fila id="creditos" title={<span lang="en">{text.built}</span>} />
     </Apartado>
   );
 }

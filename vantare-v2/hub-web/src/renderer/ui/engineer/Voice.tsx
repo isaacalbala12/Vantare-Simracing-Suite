@@ -1,4 +1,10 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   type EngineerKeyRejection,
   type EngineerView,
@@ -36,6 +42,11 @@ type State = ReturnType<typeof useEngineer> & { view: EngineerView };
 // Tantos como filas tiene la otra tarjeta: las dos acaban a la vez.
 const latest = shownFamilies.length + 1;
 
+/** Mantener Intro no es pulsar muchas veces: encendería y apagaría sin parar. */
+function once(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat) event.preventDefault();
+}
+
 /** Lo que ACC no avisa, en la misma fila y solo con ACC instalado. */
 function FuelDetail({ detail }: { detail: string }) {
   const { view: acc } = useAcc();
@@ -58,13 +69,16 @@ export function Voice({
   const chatter = settings.chatter === "low" ? "low" : "normal";
   const missing = view.missingVoices.includes(settings.locale);
   const silent = settings.volume === 0;
-  // A volumen cero ya lo dice la línea de abajo: no dos veces.
   // Encendido, «enciéndelo» sería falso: es que aún no se ha enterado.
   const answer =
     preview.result === "disabled" && settings.enabled
       ? "noAnswer"
       : preview.result;
-  const result = silent && answer === "volumeZero" ? undefined : answer;
+  // El volumen a cero y el silencio ya los dice la pantalla: no dos veces.
+  const result =
+    (silent && answer === "volumeZero") || (view.muted && answer === "muted")
+      ? undefined
+      : answer;
   const warning =
     state.notice ??
     (result
@@ -73,19 +87,17 @@ export function Voice({
         ? text.unreadable
         : undefined);
   const test = testPhrase(view);
-  // Al encender o apagar, el botón tocado desaparece: el foco va al principal.
-  const focus = useRef(false);
+  // Al encender o apagar, el botón tocado desaparece. El foco va al estado:
+  // en un botón, otro Intro desharía lo que se acaba de hacer.
+  const turned = useRef(false);
   const turn = (enabled: boolean) => {
-    focus.current = true;
+    turned.current = true;
     preview.turn(enabled);
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: corre al cambiar de cara.
   useEffect(() => {
-    if (!focus.current) return;
-    focus.current = false;
-    document
-      .querySelector<HTMLElement>(".h-eng-actions :is(button, a)")
-      ?.focus();
+    if (turned.current && document.activeElement === document.body)
+      document.querySelector<HTMLElement>(".h-eng-big")?.focus();
   }, [settings.enabled]);
   if (!settings.enabled)
     return (
@@ -137,6 +149,7 @@ export function Voice({
             className="h-eng-big"
             data-long={big.length > 12 || undefined}
             role="status"
+            tabIndex={-1}
           >
             {big}
           </p>
@@ -146,7 +159,7 @@ export function Voice({
               {warning}
             </p>
           )}
-          <div className="h-eng-actions">
+          <div className="h-eng-actions" onKeyDownCapture={once}>
             {!view.running ? (
               !view.starting && (
                 <Button
@@ -285,7 +298,7 @@ export function Alone({
   return (
     <section className="h-eng-hero h-eng-empty" aria-label={text.title}>
       <div className="h-eng-now">
-        <p className="h-eng-big" data-long="true" role="status">
+        <p className="h-eng-big" data-long="true" role="status" tabIndex={-1}>
           {title}
         </p>
         {warning && (
@@ -293,7 +306,9 @@ export function Alone({
             {warning}
           </p>
         )}
-        <div className="h-eng-actions">{children}</div>
+        <div className="h-eng-actions" onKeyDownCapture={once}>
+          {children}
+        </div>
       </div>
     </section>
   );

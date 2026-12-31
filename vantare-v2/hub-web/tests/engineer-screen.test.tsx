@@ -26,6 +26,7 @@ import { drafts, GrabDrafts } from "./drafts-grab";
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   window.history.replaceState(null, "", "/");
 });
@@ -220,16 +221,223 @@ it("turning off and on again waits for the new one, without a false warning", as
   expect(host.previews().length).toBeLessThanOrEqual(4);
 }, 15000);
 
-it("stops asking a running one that never takes the order, and says so", async () => {
+/** Los primeros `answers` los contesta esto; después, el núcleo de siempre. */
+function answering(...answers: ("disabled" | "old" | "muted" | "busy")[]) {
+  const asked: string[] = [];
+  vi.spyOn(Client.prototype, "request").mockImplementation(async function (
+    this: Client,
+    ...args: Parameters<typeof send>
+  ) {
+    const result = args[0].method === "engineer.preview" && answers.shift();
+    if (!result) return send.apply(this, args);
+    asked.push(result);
+    return { method: "engineer.preview", result };
+  });
+  return asked;
+}
+/** Con el reloj de mentira: avanza solo y además se puede adelantar. */
+const clocked = () => vi.useFakeTimers({ shouldAdvanceTime: true });
+// A pasos: React solo corre sus efectos al cerrar cada `act`.
+async function advance(ms: number) {
+  for (let left = ms; left > 0; left -= 500)
+    await act(() => vi.advanceTimersByTimeAsync(Math.min(500, left)));
+}
+
+it("drops the greeting after ten seconds, with one warning", async () => {
+  clocked();
+  const host = mount("parado");
+  await ready(text.notRunning);
+  turnOff();
+  await ready(text.offVoice);
+  await turnOn();
+  await ready(text.notRunning);
+  await advance(9000);
+  expect(warnings()).toEqual([]);
+  await advance(1500);
+  expect(warnings()).toEqual([text.results.noAnswer]);
+  await arrives(host.cache, { running: true });
+  await advance(2000);
+  expect(host.previews()).toEqual([]);
+});
+
+it("stops asking a running one that never takes the order", async () => {
+  clocked();
   const host = mount("apagadosordo");
   await ready(text.offVoice);
   await turnOn();
-  await waitFor(() => expect(warnings()).toEqual([text.results.noAnswer]), {
-    timeout: 9000,
+  await advance(10_500);
+  expect(warnings()).toEqual([text.results.noAnswer]);
+  const asked = host.previews().length;
+  expect(asked).toBeGreaterThan(3);
+  await advance(10_000);
+  expect(host.previews()).toHaveLength(asked);
+});
+
+it("is not revived by an answer that comes late", async () => {
+  clocked();
+  mount("apagadovoz");
+  await ready(text.offVoice);
+  const release: (() => void)[] = [];
+  let asked = 0;
+  vi.spyOn(Client.prototype, "request").mockImplementation(async function (
+    this: Client,
+    ...args: Parameters<typeof send>
+  ) {
+    if (args[0].method !== "engineer.preview") return send.apply(this, args);
+    asked += 1;
+    await new Promise<void>((done) => release.push(done));
+    return { method: "engineer.preview", result: "disabled" };
   });
+  await turnOn();
+  await waitFor(() => expect(asked).toBe(1));
+  await advance(10_500);
+  await act(async () => release[0]?.());
+  await advance(5000);
+  expect(asked).toBe(1);
+  expect(warnings()).toEqual([text.results.noAnswer]);
+});
+
+it("keeps the new greeting when the old answer arrives afterwards", async () => {
+  mount("apagadovoz");
+  await ready(text.offVoice);
+  let release: (() => void) | undefined;
+  let asked = 0;
+  vi.spyOn(Client.prototype, "request").mockImplementation(async function (
+    this: Client,
+    ...args: Parameters<typeof send>
+  ) {
+    if (args[0].method !== "engineer.preview" || asked++)
+      return send.apply(this, args);
+    await new Promise<void>((done) => {
+      release = done;
+    });
+    return { method: "engineer.preview", result: "busy" };
+  });
+  await turnOn();
+  await waitFor(() => expect(asked).toBe(1));
+  turnOff();
+  await ready(text.offVoice);
+  await turnOn();
+  await ready(text.on);
+  await act(async () => release?.());
+  await ready(text.testingVoice);
+  expect(warnings()).toEqual([]);
+});
+
+it("forgets the greeting on leaving the screen", async () => {
+  const host = mount("parado");
+  await ready(text.notRunning);
+  turnOff();
+  await ready(text.offVoice);
+  await turnOn();
+  await ready(text.notRunning);
+  host.leave();
+  host.back();
+  await arrives(host.cache, { running: true });
+  await wait(100);
+  expect(host.previews()).toEqual([]);
+});
+
+it.each([
+  ["«Probar la voz»", () => text.test],
+  ["«Oír»", () => text.hearName("Banderas")],
+])("is replaced by %s pressed while it waits", async (_, name) => {
+  const host = mount("apagadovoz");
+  await ready(text.offVoice);
+  const asked = answering("disabled");
+  await turnOn();
+  await waitFor(() => expect(asked).toHaveLength(1));
+  fireEvent.click(button(name()));
   await wait(2000);
-  expect(host.previews()).toHaveLength(5);
-}, 20000);
+  // La del saludo y la mía: ningún reintento detrás.
+  expect(host.previews()).toHaveLength(2);
+});
+
+it("tries again when the answer is that the request got old", async () => {
+  mount("apagadovoz");
+  await ready(text.offVoice);
+  answering("old");
+  await turnOn();
+  await waitFor(() => expect(big()).toBe(text.testingVoice), {
+    timeout: 3000,
+  });
+  expect(warnings()).toEqual([]);
+});
+
+it("asks for nothing until the turning on is saved", async () => {
+  const host = mount("apagadovoz");
+  await ready(text.offVoice);
+  // Uno de antes que aún da señales.
+  await arrives(host.cache, { running: true });
+  const next = heldSaves();
+  await turnOn();
+  await ready(text.on);
+  await wait(100);
+  expect(host.previews()).toEqual([]);
+  await next();
+  await waitFor(() => expect(host.previews()).toHaveLength(1));
+});
+
+it("does not call «enciéndelo» something that is on", async () => {
+  mount("encendido");
+  await ready(text.on);
+  answering("disabled");
+  fireEvent.click(button(text.test));
+  await waitFor(() => expect(warnings()).toEqual([text.results.noAnswer]));
+});
+
+it("says it is muted once, and forgets it when it speaks again", async () => {
+  const { cache } = mount("encendido");
+  await ready(text.on);
+  answering("muted");
+  fireEvent.click(button(text.test));
+  await waitFor(() => expect(warnings()).toEqual([text.results.muted]));
+  await arrives(cache, { muted: true });
+  await ready(text.muted);
+  expect(warnings()).toEqual([]);
+  await arrives(cache, { muted: false });
+  await ready(text.on);
+  expect(warnings()).toEqual([]);
+});
+
+it("forgets the result when the engineer stops and comes back", async () => {
+  const { cache } = mount("encendido");
+  await ready(text.on);
+  answering("busy");
+  fireEvent.click(button(text.test));
+  await waitFor(() => expect(warnings()).toEqual([text.results.busy]));
+  await arrives(cache, { running: false });
+  await ready(text.notRunning);
+  await arrives(cache, { running: true });
+  await ready(text.on);
+  expect(warnings()).toEqual([]);
+});
+
+it("ignores a held Enter on the buttons that turn it on and off", async () => {
+  mount("encendido");
+  await ready(text.on);
+  const held = (name: string) =>
+    fireEvent.keyDown(button(name), { key: "Enter", repeat: true });
+  // `false`: se le ha quitado la pulsación al botón.
+  expect(held(text.turnOff)).toBe(false);
+  turnOff();
+  await ready(text.offVoice);
+  expect(held(text.turnOn)).toBe(false);
+});
+
+it("keeps the focus on screen when turning it on cannot be saved", async () => {
+  mount("apagadovoz");
+  await ready(text.offVoice);
+  const next = heldSaves(true);
+  button(text.turnOn).focus();
+  await turnOn();
+  await ready(text.starting);
+  await next();
+  await screen.findByText(text.notSaved);
+  await waitFor(() =>
+    expect(document.activeElement?.className).toContain("h-eng-big"),
+  );
+});
 
 it("greets once, however much the view changes afterwards", async () => {
   const host = mount("apagadovoz");
@@ -281,7 +489,7 @@ it("turning off while it starts cancels the test", async () => {
   expect(host.previews()).toEqual([]);
 });
 
-it("greets even if «Qué te dijo» is open while it starts", async () => {
+it("keeps the greeting while moving between its tabs", async () => {
   const host = mount("parado");
   await ready(text.notRunning);
   turnOff();
@@ -290,22 +498,27 @@ it("greets even if «Qué te dijo» is open while it starts", async () => {
   await ready(text.notRunning);
   fireEvent.click(screen.getByRole("tab", { name: text.saidTab }));
   await screen.findByRole("heading", { name: "Carrera, Spa-Francorchamps" });
+  fireEvent.click(screen.getByRole("tab", { name: text.voiceTab }));
+  fireEvent.click(screen.getByRole("tab", { name: text.saidTab }));
   await arrives(host.cache, { running: true });
   await waitFor(() => expect(host.previews()).toHaveLength(1));
 });
 
-it("moves the focus to the main button left on screen", async () => {
+it("moves the focus to the state, never to a button that undoes it", async () => {
   mount("apagadovoz");
   await ready(text.offVoice);
+  const onState = () =>
+    waitFor(() =>
+      expect(document.activeElement).toBe(document.querySelector(".h-eng-big")),
+    );
   button(text.turnOn).focus();
   await turnOn();
-  await waitFor(() =>
-    expect(document.activeElement?.closest(".h-eng-actions")).toBeTruthy(),
-  );
   await ready(text.testingVoice);
+  await onState();
+  button(text.turnOff).focus();
   turnOff();
   await ready(text.offVoice);
-  await waitFor(() => expect(document.activeElement).toBe(button(text.turnOn)));
+  await onState();
 });
 
 it("raises the volume to a level that does not startle", async () => {

@@ -4,7 +4,6 @@ import type {
   EngineerPreviewResult,
   EngineerView,
 } from "../../../contract/generated/contract";
-import { useDraft, useDrafts } from "../../app/drafts";
 import { useHost } from "../../app/Host";
 import type { useEngineer } from "./data";
 
@@ -13,10 +12,21 @@ export const testPhrase = (view: EngineerView) =>
   view.phrases.find((phrase) => phrase.family === "spotter");
 
 // Lo que contesta un proceso que se está yendo o que aún no ha llegado.
-const notYet: EngineerPreviewResult[] = ["disabled", "notRunning", "noAnswer"];
-// Con tope: si no se entera nunca, se deja de pedir y se dice.
-const tries = 5;
+const notYet: EngineerPreviewResult[] = [
+  "disabled",
+  "notRunning",
+  "noAnswer",
+  "old",
+];
 const retryMs = 1500;
+// Lo que vive el saludo desde «Encender», con todo: más tarde sería un aviso falso.
+const helloMs = 10_000;
+
+/** El saludo pendiente: es este objeto o ya no vale. */
+type Hello = {
+  end?: ReturnType<typeof setTimeout>;
+  retry?: ReturnType<typeof setTimeout>;
+};
 
 type Request = {
   intent: string;
@@ -30,7 +40,6 @@ type Request = {
  */
 export function useVoiceTest(state: ReturnType<typeof useEngineer>) {
   const { client } = useHost();
-  const drafts = useDrafts();
   const [sounding, setSounding] = useState(false);
   const [result, setResult] = useState<EngineerPreviewResult>();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -76,48 +85,76 @@ export function useVoiceTest(state: ReturnType<typeof useEngineer>) {
 
   const view = state.view;
   const settings = view?.settings;
-  // Con otro volumen u otro idioma, lo que dijo la prueba ya no vale.
+  // Con otro volumen u otro idioma, callado o vuelto a arrancar, ya no vale.
   // biome-ignore lint/correctness/useExhaustiveDependencies: son lo que la invalida.
-  useEffect(reset, [settings?.enabled, settings?.volume, settings?.locale]);
+  useEffect(reset, [
+    settings?.enabled,
+    settings?.volume,
+    settings?.locale,
+    view?.muted,
+    view?.running,
+  ]);
 
-  // Intentos que le quedan al saludo de recién encendido; 0, no hay saludo.
-  const [hello, setHello] = useDraft("engineer.hello", 0);
-  const round = () => drafts.get<number>("engineer.helloRound") ?? 0;
+  // El de recién encendido. Vive aquí: al salir de la pantalla se olvida.
+  const hello = useRef<Hello>(undefined);
+  // Toca pedirlo.
+  const [due, setDue] = useState(false);
+  const drop = useCallback(() => {
+    clearTimeout(hello.current?.end);
+    clearTimeout(hello.current?.retry);
+    hello.current = undefined;
+    setDue(false);
+  }, []);
+  useEffect(() => drop, [drop]);
   const { mutate, isPending } = mutation;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `round` lee el almacén.
   useEffect(() => {
+    const mine = hello.current;
     // Mientras se guarda, el núcleo aún no sabe que se ha encendido.
-    if (!hello || !view || state.saving) return;
-    if (!view.settings.enabled) return setHello(0);
+    if (!due || !mine || !view || state.saving) return;
+    if (!view.settings.enabled) return drop();
     if (!view.running || isPending) return;
-    setHello(0);
     const phrase = testPhrase(view);
     const { locale, volume } = view.settings;
-    if (!phrase || !volume || view.missingVoices.includes(locale)) return;
-    const from = round();
+    if (!phrase || !volume || view.missingVoices.includes(locale))
+      return drop();
+    setDue(false);
     mutate({
       intent: phrase.intent,
       judge: (answer) => {
-        if (!notYet.includes(answer) || hello <= 1) return true;
-        setTimeout(() => {
-          // Apagado o vuelto a encender entretanto, este intento sobra.
-          if (round() === from) setHello(hello - 1);
-        }, retryMs);
+        // Caducado o sustituido: lo que llegue no se enseña ni se repite.
+        if (hello.current !== mine) return false;
+        if (!notYet.includes(answer)) {
+          drop();
+          return true;
+        }
+        mine.retry = setTimeout(() => setDue(true), retryMs);
         return false;
       },
     });
-  }, [hello, view, state.saving, isPending, mutate, setHello]);
+  }, [due, view, state.saving, isPending, mutate, drop]);
 
   return {
     sounding,
     result,
     pending: isPending,
-    play: (intent: string) => mutate({ intent }),
+    /** La del botón y la de «Oír»: sustituyen al saludo. */
+    play(intent: string) {
+      drop();
+      mutate({ intent });
+    },
     /** Encender o apagar desde la pantalla. */
     turn(enabled: boolean) {
-      drafts.set("engineer.helloRound", round() + 1);
-      setHello(enabled ? tries : 0);
+      drop();
       reset();
+      if (enabled) {
+        const mine: Hello = {};
+        mine.end = setTimeout(() => {
+          drop();
+          setResult("noAnswer");
+        }, helloMs);
+        hello.current = mine;
+        setDue(true);
+      }
       state.change({ enabled });
     },
   };

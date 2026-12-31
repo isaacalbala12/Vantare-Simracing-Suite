@@ -10,6 +10,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import type { EngineerView } from "../src/contract/generated/contract";
 import * as accState from "../src/renderer/app/AccState";
 import { HostProvider } from "../src/renderer/app/Host";
 import {
@@ -356,20 +357,27 @@ it("after an account change, a half-done restart does not put the old view back"
 it.each(["saved", "failed"])(
   "back on the screen before the save answers, it stops spinning when it is %s",
   async (outcome) => {
-    const { leave, back } = mount("apagado");
+    const { cache, leave, back } = mount("apagado");
     const next = heldSaves(outcome === "failed");
     await ready(text.offWritten);
     fireEvent.click(button(text.turnOn));
     leave();
     back();
     await next();
-    if (outcome === "failed") {
-      await screen.findByText(text.notSaved);
-      expect(button(text.turnOn).getAttribute("aria-busy")).not.toBe("true");
-    } else {
+    if (outcome === "failed") await screen.findByText(text.notSaved);
+    else {
       await ready(text.writtenOnly);
-      await waitFor(() => expect(button(text.turnOff)).toBeTruthy());
-      expect(document.querySelector("[aria-busy=true]")).toBeNull();
+      // Encendido no hay botón que gire: se apaga desde fuera y vuelve a salir.
+      act(() =>
+        cache.setQueryData<EngineerView>(["engineer"], (view) =>
+          view
+            ? { ...view, settings: { ...view.settings, enabled: false } }
+            : view,
+        ),
+      );
     }
+    await waitFor(() =>
+      expect(button(text.turnOn).getAttribute("aria-busy")).not.toBe("true"),
+    );
   },
 );

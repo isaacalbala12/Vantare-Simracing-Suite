@@ -5,6 +5,8 @@ on:
     branches: [nightly]
     paths:
       - 'supabase/**'
+      - '.github/deno-pins/**'
+      - '.github/scripts/seed_deno_cache.py'
       - '.github/workflows/supabase-commercial-gates.yml'
 
 permissions:
@@ -34,6 +36,9 @@ jobs:
       - uses: denoland/setup-deno@667a34cdef165d8d2b2e98dde39547c9daac7282
         with:
           deno-version: 2.7.13
+
+      - name: Seed the esm.sh modules that differ between servers
+        run: python3 .github/scripts/seed_deno_cache.py
       - name: Prepare pinned Supabase PostgreSQL
         shell: bash
         run: |

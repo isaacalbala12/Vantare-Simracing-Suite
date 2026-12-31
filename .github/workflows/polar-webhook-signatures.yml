@@ -8,6 +8,8 @@ on:
       - 'supabase/functions/billing-webhook/**'
       - 'supabase/functions/clerk-webhook/**'
       - 'supabase/functions/deno.*'
+      - '.github/deno-pins/**'
+      - '.github/scripts/seed_deno_cache.py'
       - '.github/workflows/polar-webhook-signatures.yml'
 
 permissions:
@@ -25,6 +27,9 @@ jobs:
       - uses: denoland/setup-deno@667a34cdef165d8d2b2e98dde39547c9daac7282
         with:
           deno-version: 2.7.13
+
+      - name: Seed the esm.sh modules that differ between servers
+        run: python3 .github/scripts/seed_deno_cache.py
       - name: Verify independent signatures and commercial processing
         run: |
           deno test --frozen --config supabase/functions/deno.json --allow-env --allow-read \

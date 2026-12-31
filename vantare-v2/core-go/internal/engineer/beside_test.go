@@ -142,8 +142,8 @@ func TestWhatWasLastHeardMatchesWhoIsBeside(t *testing.T) {
 		churn   int
 		longest time.Duration
 	}{
-		{800 * ms, 1, 0, 3400 * ms}, {1500 * ms, 1, 12, 7900 * ms},
-		{800 * ms, 0.05, 0, 4150 * ms}, {1500 * ms, 0.05, 4, 5750 * ms},
+		{800 * ms, 1, 0, 3400 * ms}, {1500 * ms, 1, 15, 7900 * ms},
+		{800 * ms, 0.05, 0, 4450 * ms}, {1500 * ms, 0.05, 3, 7000 * ms},
 	} {
 		clip, noise := c.clip, c.noise
 		r, voice := voiced(t, LocaleEs)

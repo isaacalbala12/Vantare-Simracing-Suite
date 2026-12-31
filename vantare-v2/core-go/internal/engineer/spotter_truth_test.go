@@ -28,7 +28,7 @@ func TestAWaitingSideCallNeverStartsAlreadyFalse(t *testing.T) {
 func TestACarThatLeavesWhileItsCallWaitsIsNotCalled(t *testing.T) {
 	k := newLane(t)
 	k.run(500*ms, true, false)
-	k.run(750*ms, true, true) // llega otro y espera a que acabe «izquierda»
+	k.run(750*ms, false, true) // cambia de lado mientras suena «izquierda»
 	k.run(3*time.Second, false, false)
 	if !slices.Equal(k.voice.intents, []Intent{CarLeft}) {
 		t.Fatal(k.voice.intents, k.starts)

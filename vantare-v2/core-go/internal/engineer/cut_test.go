@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"vantare/core/internal/domain"
+	"vantare/core/internal/flows"
 	"vantare/core/internal/ipc"
 )
 
@@ -91,21 +92,14 @@ func TestAFlagRaisedAgainWhileSoundingIsNotCountedAsSaid(t *testing.T) {
 	}
 }
 
-// Sobre un aviso de lado que ya es falso, el coche nuevo corta al instante; sobre
-// uno que sigue siendo verdad, espera. La amarilla espera en los dos casos.
-func TestANewCarCutsASideCallThatIsAlreadyFalse(t *testing.T) {
+// El aviso de lado que suena termina y el nuevo sale detrás, y una amarilla
+// también espera.
+func TestWhatComesAfterASideCallWaitsForIt(t *testing.T) {
 	k := newLane(t)
-	k.run(100*ms, true, false)
-	k.run(550*ms, false, false)
-	k.run(4*time.Second, false, true)
-	if !slices.Equal(k.voice.intents, []Intent{CarLeft, CarRight}) || k.cut() != 1 || k.starts[1] > 700*ms {
-		t.Error("falso", k.voice.intents, k.starts, k.cut())
-	}
-	k = newLane(t)
 	k.run(650*ms, true, false)
 	k.run(4*time.Second, true, true)
 	if k.cut() != 0 {
-		t.Error("verdad", k.voice.intents, k.starts)
+		t.Error("lado", k.voice.intents, k.starts)
 	}
 	k = newLane(t)
 	k.run(100*ms, true, false)
@@ -114,6 +108,69 @@ func TestANewCarCutsASideCallThatIsAlreadyFalse(t *testing.T) {
 	k.run(5*time.Second, false, false)
 	if k.cut() != 0 || k.starts[1] < briefClip {
 		t.Error("amarilla", k.voice.intents, k.starts)
+	}
+}
+
+// Un pelotón: diez coches de uno en uno, 0,9 s cada uno, por lados alternos. Los
+// avisos no se cortan unos a otros en cadena.
+func TestAPackGoingByDoesNotCutEveryCall(t *testing.T) {
+	k := newLane(t)
+	for i := range 10 {
+		k.run(900*ms, i%2 == 0, i%2 == 1)
+	}
+	k.run(3*time.Second, false, false)
+	finished := 0
+	for _, d := range k.r.history {
+		if d.Audio == ipc.AudioOutcomeFinished {
+			finished++
+		}
+	}
+	if t.Log("enteros", finished, "de", len(k.r.history)); finished < 6 || k.cut() != 0 {
+		t.Error("se cortan unos a otros", finished, k.cut())
+	}
+}
+
+// Una sola foto dudosa mientras suena no deja el limitador callado cuando lo corta
+// un coche.
+func TestADoubtfulPhotoDoesNotSilenceACutLimiter(t *testing.T) {
+	k := newTalk(t)
+	k.s.State.Cars[0].CurrentSector = domain.Reliable(uint8(0))
+	k.s.State.Player.PitLimiterActive = domain.Reliable(true)
+	k.run(500 * ms)
+	k.s.State.Player.PitLimiterActive = domain.Quality[bool]{}
+	k.run(100 * ms)
+	k.s.State.Player.PitLimiterActive = domain.Reliable(true)
+	k.run(500 * ms)
+	k.car(true)
+	k.run(200 * ms)
+	k.car(false)
+	k.run(8 * time.Second)
+	if !slices.Equal(k.voice.intents, []Intent{DisengageLimiter, CarLeft, DisengageLimiter}) {
+		t.Fatal(k.voice.intents)
+	}
+}
+
+// Lo que quedó falso no contagia al siguiente que suena: si lo cortan antes de la
+// primera foto, vuelve a la cola.
+func TestTheNextMessageDoesNotInheritAFalseOne(t *testing.T) {
+	k := newTalk(t)
+	k.fuel()
+	k.run(700 * ms)
+	k.s.State.Player.Fuel = domain.Fuel{LevelL: domain.Reliable(60.0)}
+	k.run(8 * time.Second) // la gasolina acaba siendo ya falsa
+	k.s.Sequence++
+	exit := flows.PitEvent{Cursor: flows.Cursor{Epoch: 1, Index: 1}, Sequence: k.s.Sequence, Car: 1}
+	ingest(t, k.r, k.s, Applied{Event: &exit}, k.at, &k.out)
+	if k.r.sounding.Intent != PitExit {
+		t.Fatal(k.voice.intents)
+	}
+	flag, ok := newMessage(Yellow, LocaleEs, k.s, k.at)
+	if !ok || !k.r.queue.submit(flag) {
+		t.Fatal("sin bandera")
+	}
+	check(t, k.r.Tick(k.at+100*ms, &k.out))
+	if k.voice.intents[len(k.voice.intents)-1] != Yellow || !k.r.queue.has(PitExit, flag.subject) {
+		t.Fatal(k.voice.intents, k.r.queue.pending)
 	}
 }
 

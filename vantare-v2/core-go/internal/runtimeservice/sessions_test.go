@@ -279,7 +279,8 @@ func TestChangingGameStartsAnotherRecordingAtOnce(t *testing.T) {
 		t.Fatal("LMU se grabó en la toma de ACC")
 	}
 	close(release)
-	g.until(func() bool { return len(g.s.closing) == 0 && third.worker != nil })
+	// El ayudante crea el archivo después de arrancar: que haya worker no basta.
+	g.until(func() bool { return len(g.s.closing) == 0 && third.worker != nil && len(recordings(t, dir)) >= 3 })
 	if files := recordings(t, dir); len(files) != 3 {
 		t.Fatal(files)
 	}

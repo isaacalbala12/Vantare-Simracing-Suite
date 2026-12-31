@@ -217,6 +217,8 @@ func newFlagLane(t *testing.T) *banderas {
 	s := moving()
 	s.State.Cars = s.State.Cars[:1]
 	s.State.Cars[0].CurrentSector = domain.Reliable(uint8(0))
+	// Banderas como las de ACC: solo se nombra el sector en amarilla.
+	s.Origin.Source.Simulator = "acc"
 	return &banderas{t: t, r: r, voice: voice, s: s}
 }
 

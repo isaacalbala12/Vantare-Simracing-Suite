@@ -425,10 +425,7 @@ func (r *Radio) heardNow(m *Message, since time.Duration) {
 	switch {
 	case m.Intent.beside():
 		r.heard.say(m.Intent, since)
-		// Acabado de oír ya despacio o en boxes: tampoco habrá «libre».
-		if r.families.moving {
-			r.alongside.told(m.Intent)
-		}
+		r.alongside.told(m.Intent)
 	case m.Intent.clears():
 		r.alongside.closed(m.Intent)
 	default:
@@ -881,7 +878,7 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		case message.Intent.spotter():
 			r.stillAt = now + stillFirst
 		case message.Intent.hazard():
-			r.road.say(message.target, now)
+			r.road.say(message.target, message.Intent, now)
 		}
 		r.record(&message, audio)
 		r.presentation = &message

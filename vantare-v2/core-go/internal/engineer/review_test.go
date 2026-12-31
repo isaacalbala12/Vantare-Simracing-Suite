@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -259,6 +260,9 @@ func TestGreenNeedsLiveDataSayingSo(t *testing.T) {
 	} {
 		b := newFlagLane(t)
 		b.s.State.Player.Car, b.s.State.Cars[0].ID = 1, 1
+		if strings.Contains(name, "LMU") || strings.Contains(name, "sin sectores") {
+			b.s.Origin.Source.Simulator = "lmu"
+		}
 		b.run(6*time.Second, c.before...)
 		b.run(12*time.Second, c.after...)
 		if got := slices.Contains(b.voice.intents, Green); got != c.green {

@@ -65,8 +65,8 @@ var intents = [...]intentSpec{
 	RadioCheck: {"radio.check", 0, classCompany, 10 * time.Second,
 		[Variants]string{"Prueba de radio", "Prueba de radio", "Probando radio", "Comprobando radio", "Ya estoy contigo"},
 		[3]string{}},
-	// Los de Extra, solo en español. Sin sus cinco tomas, con la voz puesta no
-	// salen.
+	// Los de Extra, solo en español. Sin ninguna toma, con la voz puesta no
+	// salen; PackVoice solo los empaqueta con las cinco.
 	StillThere: {"spotter.still_there", 1, classSafety, 3 * time.Second,
 		[Variants]string{"Sigue ahí", "Sigue ahí", "Sigue ahí", "Sigue a tu lado", "Sigue a tu lado"}, [3]string{}},
 	ClearLeft: {"spotter.clear_left", 1, classSafety, 2 * time.Second,

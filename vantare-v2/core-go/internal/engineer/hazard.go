@@ -32,7 +32,8 @@ const (
 	lateS = 8
 	farM  = 500
 	nearM = 40
-	// Como mucho un aviso cada hazardGap; de cada coche, uno. Quien sale de
+	// Como mucho un aviso cada hazardGap, salvo uno parado tras uno lento; de
+	// cada coche, uno. Quien sale de
 	// boxes no cuenta hasta que coge ritmo o pasa pitGrace.
 	hazardGap = 20 * time.Second
 	pitGrace  = 15 * time.Second
@@ -45,6 +46,9 @@ type linePoint struct {
 type road struct {
 	track  trackKey
 	points []linePoint
+	// in es el punto por el que se está pasando y had lo que valía al entrar.
+	in  *linePoint
+	had float32
 	// since es desde cuándo va lento cada coche; told, de cuál ya se avisó y no
 	// se repite hasta que vuelva a andar.
 	since map[domain.CarID]time.Duration
@@ -54,6 +58,7 @@ type road struct {
 	session sessionKey
 	saidAt  time.Duration
 	said    bool
+	wasSlow bool // lo último dicho fue uno lento
 }
 
 // forget olvida desde cuándo va lento cada coche; el trazado aprendido y lo ya
@@ -149,7 +154,7 @@ func (r *road) observe(snapshot *domain.Snapshot, now time.Duration) {
 	}
 	name, _ := snapshot.State.Session.TrackName.Current()
 	if key := (trackKey{name: name, length: length}); key != r.track {
-		r.track, r.points = key, make([]linePoint, int(length/binM)+1)
+		r.track, r.points, r.in = key, make([]linePoint, int(length/binM)+1), nil
 		r.forget()
 	}
 	if session := (sessionKey{snapshot.Epoch, snapshot.State.Session.ID}); r.since == nil || session != r.session {
@@ -181,9 +186,15 @@ func (r *road) observe(snapshot *domain.Snapshot, now time.Duration) {
 	pose, posed := reliable(car.Pose)
 	if placed && posed && finite(pose.XM, pose.YM) && speed >= fastMps/2 && d <= length {
 		// Rodando muy por debajo de lo tuyo no se aprende nada.
-		if p := r.bin(d); p != nil && speed >= rollShare*float64(p.speed) {
-			// Una vuelta lenta suelta baja la referencia poco a poco.
-			*p = linePoint{float32(pose.XM), float32(pose.YM), max(float32(speed), p.speed*0.9)}
+		if p := r.bin(d); p != nil {
+			if p != r.in {
+				r.in, r.had = p, p.speed
+			}
+			if speed >= rollShare*float64(r.had) {
+				// Una vuelta lenta suelta baja la referencia poco a poco: como
+				// mucho un 10 % por pasada.
+				*p = linePoint{float32(pose.XM), float32(pose.YM), max(float32(speed), r.had*0.9)}
+			}
 		}
 	}
 }
@@ -199,7 +210,9 @@ func gap(mine, d, length float64) float64 {
 // ahead es el coche lento o parado más cercano del que toca avisar.
 func (r *road) ahead(snapshot *domain.Snapshot, now time.Duration) (domain.CarID, Intent) {
 	car, speed, length, ok := usable(snapshot)
-	if !ok || speed < fastMps || r.said && now-r.saidAt < hazardGap {
+	// Tras uno lento, el parado no espera.
+	recent := r.said && now-r.saidAt < hazardGap
+	if !ok || speed < fastMps || recent && !r.wasSlow {
 		return 0, IntentNone
 	}
 	laps, known := car.Laps.Current()
@@ -219,6 +232,9 @@ func (r *road) ahead(snapshot *domain.Snapshot, now time.Duration) (domain.CarID
 			continue
 		}
 		d, theirs, is, _ := r.crawling(rival)
+		if recent && theirs >= stoppedMps {
+			continue
+		}
 		g := gap(mine, d, length)
 		closing := speed - theirs
 		if !is || g < nearM || g > farM || g >= nearest || closing <= 0 || g < soonS*closing || g > lateS*closing {
@@ -228,6 +244,9 @@ func (r *road) ahead(snapshot *domain.Snapshot, now time.Duration) (domain.CarID
 		if theirs < stoppedMps {
 			intent = StoppedCar
 		}
+	}
+	if recent && intent != StoppedCar {
+		return 0, IntentNone
 	}
 	return id, intent
 }
@@ -249,8 +268,8 @@ func (r *road) still(snapshot *domain.Snapshot, id domain.CarID) bool {
 	return false
 }
 
-func (r *road) say(id domain.CarID, now time.Duration) {
+func (r *road) say(id domain.CarID, intent Intent, now time.Duration) {
 	if r.told != nil {
-		r.told[id], r.said, r.saidAt = true, true, now
+		r.told[id], r.said, r.saidAt, r.wasSlow = true, true, now, intent == SlowCar
 	}
 }

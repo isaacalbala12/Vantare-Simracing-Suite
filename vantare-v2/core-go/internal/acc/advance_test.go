@@ -58,3 +58,16 @@ func TestAdvancedRivalsDoNotJump(t *testing.T) {
 		t.Error("el rival salta más que antes")
 	}
 }
+
+// Sin datos nuevos el rival no sigue corriendo: como mucho velocityTTL.
+func TestAdvanceStopsAtTheVelocityTTL(t *testing.T) {
+	v := velocity{filtered: true, filteredValue: [2]float64{50, 0}}
+	for to, want := range map[time.Duration]float64{0: 0, 100 * time.Millisecond: 5, time.Second: 15} {
+		if got := v.advance(domain.Pose{}, 0, to).XM; math.Abs(got-want) > 1e-9 {
+			t.Error(to, got, want)
+		}
+	}
+	if got := v.advance(domain.Pose{}, time.Second, 0).XM; got != 0 {
+		t.Error("hacia atrás", got)
+	}
+}

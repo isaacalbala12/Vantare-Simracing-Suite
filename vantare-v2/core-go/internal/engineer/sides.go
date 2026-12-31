@@ -55,11 +55,13 @@ type alongside struct {
 	coming [2]bool // alguien va a llegar
 	lost   [2]bool // falta alguno de los que estaban
 	busyAt [2]time.Duration
-	// who son los que han estado y no se han vuelto a ver fuera.
-	who [2][]sighting
+	// who son los que han estado y no se han vuelto a ver fuera. No lo borra un
+	// olvido: en ACC cada paso por meta deja un instante sin velocidad.
+	who     [2][]sighting
+	session sessionKey
 }
 
-func (a *alongside) forget() { *a = alongside{who: [2][]sighting{a.who[0][:0], a.who[1][:0]}} }
+func (a *alongside) forget() { *a = alongside{who: a.who, session: a.session} }
 
 // seen dice si de ese coche se sabe ahora dónde está y a qué va.
 func seen(c *domain.Car) bool {
@@ -71,6 +73,11 @@ func seen(c *domain.Car) bool {
 // see mira una foto. Sin datos para mirar (boxes, despacio, sin señal) se olvida
 // todo: silencio, nunca «libre».
 func (a *alongside) see(snapshot *domain.Snapshot, watching bool, now time.Duration) {
+	// De quién estaba al lado solo se deja de saber al cambiar de sesión, o por
+	// lostFor.
+	if session := (sessionKey{snapshot.Epoch, snapshot.State.Session.ID}); session != a.session {
+		a.session, a.who = session, [2][]sighting{a.who[0][:0], a.who[1][:0]}
+	}
 	car := snapshot.State.PlayerCar()
 	if !watching || car == nil {
 		a.forget()

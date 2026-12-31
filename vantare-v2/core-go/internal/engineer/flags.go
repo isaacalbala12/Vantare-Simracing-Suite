@@ -45,9 +45,15 @@ func yellows(snapshot *domain.Snapshot) (general, mine bool, sectors uint8, ok b
 	return
 }
 
+const allSectors = 1<<3 - 1
+
 // yellowTarget es la amarilla que toca decir ahora: la de tu sector o la del
-// siguiente; la de siempre si no hay sector que valga o es de toda la pista; o
-// ninguna. Nunca las dos. ok es false si las banderas no se saben.
+// siguiente; la de siempre si no hay sector que valga, es de toda la pista o
+// están los tres; o ninguna. Nunca las dos. ok es false si las banderas no se
+// saben.
+//
+// Mientras falte grabada la de algún sector con amarilla, sale la de siempre y
+// como siempre: ni se espera ni se calla por lejana.
 func yellowTarget(snapshot *domain.Snapshot, can func(Intent) bool) (Intent, bool) {
 	general, mine, sectors, ok := yellows(snapshot)
 	if !ok {
@@ -61,6 +67,14 @@ func yellowTarget(snapshot *domain.Snapshot, can func(Intent) bool) (Intent, boo
 	if sectors == 0 || car == nil || general && snapshot.State.Session.GamePhase == domain.PhaseFullCourseYellow {
 		return usual, true
 	}
+	for n := range Intent(3) {
+		if sectors&(1<<n) != 0 && can != nil && !can(YellowSector1+n) {
+			return usual, true
+		}
+	}
+	if sectors == allSectors {
+		return Yellow, true
+	}
 	sector, known := reliable(car.CurrentSector)
 	if !known || sector > 2 {
 		return usual, true
@@ -69,16 +83,19 @@ func yellowTarget(snapshot *domain.Snapshot, can func(Intent) bool) (Intent, boo
 		if sectors&(1<<n) == 0 {
 			continue
 		}
-		if intent := YellowSector1 + Intent(n); can == nil || can(intent) {
-			return intent, true
-		}
-		return usual, true // sin voz para la del sector
+		return YellowSector1 + Intent(n), true
 	}
 	// Ya pasada: solo si el juego se la enseña a tu coche.
 	if mine {
 		return Yellow, true
 	}
 	return IntentNone, true
+}
+
+// anyYellow dice si hay alguna amarilla, general o de sector.
+func anyYellow(snapshot *domain.Snapshot) bool {
+	general, _, sectors, _ := yellows(snapshot)
+	return general || sectors != 0
 }
 
 // hasFlag mira una bandera que sea del piloto: la negra, solo la de su coche.
@@ -123,9 +140,10 @@ type flagWatch struct {
 	said       uint8
 	yellowSeen time.Duration
 	told       Intent
-	// bySector: la fuente dice cómo está cada sector aunque no haya amarilla
-	// (LMU). Si deja de decirlo, no se sabe que haya verde.
-	bySector   bool
+	// pending son los sectores que estuvieron en amarilla y aún no se sabe que
+	// estén libres, y yellowAny cuándo hubo la última amarilla, de quien sea.
+	pending    uint8
+	yellowAny  time.Duration
 	since      [3]time.Duration // desde cuándo hay amarilla en cada sector
 	sectorSeen [3]time.Duration
 	up         [3]bool
@@ -150,26 +168,37 @@ func (w *flagWatch) evaluate(snapshot *domain.Snapshot, now time.Duration, can f
 			w.up[n] = false
 		}
 	}
+	target, _ := yellowTarget(snapshot, can)
+	// La de los tres sectores cuenta como general solo si se dice como tal.
+	whole := general || sectors == allSectors && target == Yellow
 	// Como siempre, la general que se quita queda por decir otra vez. La de
 	// sector, cuando tampoco queda la general: es la misma.
-	if known && !general {
+	if !whole {
 		w.said &^= generalSaid
 		for n := range w.up {
-			if !w.up[n] {
+			if known && !w.up[n] {
 				w.said &^= 1 << n
 			}
 		}
 	}
-	target, _ := yellowTarget(snapshot, can)
-	heavier, told := false, false
+	heavier := false
+	w.pending |= sectors
 	if flags, ok := reliable(snapshot.State.Flags); ok {
+		// ACC solo nombra el sector que está en amarilla: no nombrarlo es que ya
+		// no lo está. En los demás hace falta que digan cómo está.
+		if snapshot.Origin.Source.Simulator == "acc" {
+			w.pending = sectors
+		}
 		for _, flag := range flags {
-			if flag.Scope.Tag == domain.FlagScopeSector {
-				told = true
-				w.bySector = w.bySector || flag.Kind.Tag != domain.FlagKindYellow
+			if flag.Scope.Tag == domain.FlagScopeSector && flag.Scope.Sector < 3 && flag.Kind.Tag != domain.FlagKindYellow &&
+				sectors&(1<<flag.Scope.Sector) == 0 {
+				w.pending &^= 1 << flag.Scope.Sector
 			}
 			heavier = heavier || flag.Kind.Tag == domain.FlagKindRed || flag.Kind.Tag == domain.FlagKindCheckered
 		}
+	}
+	if general || sectors != 0 || w.pending != 0 {
+		w.yellowAny = now
 	}
 	switch {
 	case !known || heavier:
@@ -181,12 +210,12 @@ func (w *flagWatch) evaluate(snapshot *domain.Snapshot, now time.Duration, can f
 			w.told >= YellowSector1 && w.told <= YellowSector3 && sectors&(1<<(w.told-YellowSector1)) != 0 {
 			w.told = IntentNone
 		}
-		if gone := now - w.yellowSeen; gone >= flagGone {
+		if gone := now - w.yellowSeen; gone >= flagGone && w.told != IntentNone {
 			switch {
-			case w.told == IntentNone:
-			case w.bySector && !told || snapshot.State.Session.GamePhase == domain.PhaseFullCourseYellow:
 			case gone >= flagGone+intents[Green].ttl || can != nil && !can(Green):
 				w.told = IntentNone
+			case now-w.yellowAny < flagGone || snapshot.State.Session.GamePhase == domain.PhaseFullCourseYellow:
+				// «Verde» es de toda la pista: con cualquier amarilla, aún no.
 			default:
 				found = append(found, Green)
 			}
@@ -194,7 +223,14 @@ func (w *flagWatch) evaluate(snapshot *domain.Snapshot, now time.Duration, can f
 	case target == Yellow:
 		w.yellowSeen = now
 		full := snapshot.State.Session.GamePhase == domain.PhaseFullCourseYellow
-		if w.said == 0 || full && w.said&generalSaid == 0 {
+		held := general
+		if !held {
+			held = true
+			for n := range w.since {
+				held = held && now-w.since[n] >= sectorHold
+			}
+		}
+		if held && (w.said == 0 || full && w.said&generalSaid == 0) {
 			found = append(found, Yellow)
 		}
 	default:

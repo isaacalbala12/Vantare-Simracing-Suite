@@ -503,7 +503,8 @@ func (m *Message) isCurrent(snapshot *domain.Snapshot) bool {
 		return ok && target == m.Intent
 	case Green:
 		target, ok := yellowTarget(snapshot, nil)
-		return ok && target == IntentNone && !hasFlag(snapshot, domain.FlagKindRed) && !hasFlag(snapshot, domain.FlagKindCheckered)
+		return ok && target == IntentNone && !anyYellow(snapshot) && snapshot.State.Session.GamePhase != domain.PhaseFullCourseYellow &&
+			!hasFlag(snapshot, domain.FlagKindRed) && !hasFlag(snapshot, domain.FlagKindCheckered)
 	case Blue, BlueRepeat:
 		return hasFlag(snapshot, domain.FlagKindBlue)
 	case Red:

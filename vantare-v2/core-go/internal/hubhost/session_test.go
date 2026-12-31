@@ -188,6 +188,17 @@ func TestTheHubStaysInTheGarageAndLeavesOnTrack(t *testing.T) {
 	r.expect(`{"kind":"closeRequested","reason":"live"}`)
 }
 
+// Una segunda X llega a la interfaz: es ella la que decide no esperar más.
+func TestASecondWindowCloseReachesTheInterface(t *testing.T) {
+	r := newRig(t, false)
+	r.tick()
+	r.take()
+	r.request("1", "window.close")
+	r.expect(`{"kind":"closeRequested","reason":"window"}`)
+	r.request("2", "window.close")
+	r.expect(`{"kind":"closeRequested","reason":"window"}`)
+}
+
 func TestLiveAndOwnerEOFOutrankTheWindow(t *testing.T) {
 	r := newRig(t, true)
 	r.tick()

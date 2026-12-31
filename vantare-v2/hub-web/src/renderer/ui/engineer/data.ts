@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type {
   EngineerKeyRejection,
@@ -11,11 +16,36 @@ import { engineer as text } from "../../i18n/engineer.es";
 
 const key = ["engineer"] as const;
 
+type Change = {
+  patch: Partial<EngineerPrefs>;
+  rejected?: (why: EngineerKeyRejection) => void;
+};
+type Saver = {
+  /** Lo último que el núcleo dio por guardado. */
+  saved: EngineerView;
+  flying?: Partial<EngineerPrefs>;
+  next?: Change;
+};
+// Fuera del gancho: salir de la pantalla a mitad no pierde lo pendiente.
+const savers = new WeakMap<QueryClient, Saver>();
+
+/** Lo guardado con lo pendiente encima. */
+function shown({ saved, flying, next }: Saver): EngineerView {
+  const settings = { ...saved.settings, ...flying, ...next?.patch };
+  return {
+    ...saved,
+    settings,
+    // Recién encendido aún no ha podido fallar.
+    starting: settings.enabled && (!saved.settings.enabled || saved.starting),
+  };
+}
+
 /** Los ajustes y el estado del Ingeniero, y cómo cambiarlos. */
 export function useEngineer() {
   const { client } = useHost();
   const cache = useQueryClient();
   const [notice, setNotice] = useState<string>();
+  const [saving, setSaving] = useState(() => savers.has(cache));
   const query = useQuery({
     queryKey: key,
     enabled: !!client,
@@ -29,8 +59,13 @@ export function useEngineer() {
   });
   useEffect(() => {
     const off = client?.listen((message) => {
-      if (message.kind === "event" && message.event.topic === "engineer")
-        cache.setQueryData(key, message.event.value);
+      if (message.kind !== "event" || message.event.topic !== "engineer")
+        return;
+      const saver = savers.get(cache);
+      if (!saver) return void cache.setQueryData(key, message.event.value);
+      // Mientras se guarda, lo que el usuario ha cambiado sigue a la vista.
+      saver.saved = message.event.value;
+      cache.setQueryData(key, shown(saver));
     });
     const unsubscribe = client?.subscribe("engineer");
     return () => {
@@ -39,56 +74,40 @@ export function useEngineer() {
     };
   }, [client, cache]);
 
-  const save = useMutation({
-    mutationFn: async ({
-      settings,
-      baseRevision,
-    }: {
-      settings: EngineerPrefs;
-      baseRevision: string;
-      rejected?: (why: EngineerKeyRejection) => void;
-    }) => {
-      const reply = await client?.request({
-        method: "engineer.save",
-        settings,
-        baseRevision,
-      });
-      if (reply?.method !== "engineer.save")
-        throw new Error("Engineer not saved");
-      return reply;
-    },
-    // Se ve al momento; si no se puede guardar, se deshace y se dice.
-    onMutate: async ({ settings }) => {
-      setNotice(undefined);
-      await cache.cancelQueries({ queryKey: key, exact: true });
-      const before = cache.getQueryData<EngineerView>(key);
-      if (before)
-        cache.setQueryData<EngineerView>(key, {
-          ...before,
-          settings,
-          // Recién encendido aún no ha podido fallar.
-          starting:
-            settings.enabled && (!before.settings.enabled || before.starting),
+  // Se manda un guardado cada vez. Lo que se cambie mientras tanto se junta y
+  // sale a continuación, encima de lo que de verdad quedó guardado.
+  async function drain(saver: Saver) {
+    await cache.cancelQueries({ queryKey: key, exact: true });
+    while (saver.next) {
+      const { patch, rejected } = saver.next;
+      saver.next = undefined;
+      saver.flying = patch;
+      try {
+        const reply = await client?.request({
+          method: "engineer.save",
+          settings: { ...saver.saved.settings, ...patch },
+          baseRevision: saver.saved.revision,
         });
-      return { before };
-    },
-    onSuccess: (reply, { rejected }) => {
-      cache.setQueryData(key, reply.value);
-      if (reply.rejected) rejected?.(reply.rejected);
-    },
-    onError: (error, _sent, context) => {
-      if (
-        error instanceof HostFailure &&
-        error.detail.kind === "engineerConflict"
-      ) {
-        cache.setQueryData(key, error.detail.current);
-        setNotice(text.changedOutside);
-        return;
+        if (reply?.method !== "engineer.save")
+          throw new Error("Engineer not saved");
+        saver.saved = reply.value;
+        if (reply.rejected) rejected?.(reply.rejected);
+      } catch (error) {
+        if (
+          error instanceof HostFailure &&
+          error.detail.kind === "engineerConflict"
+        ) {
+          saver.saved = error.detail.current;
+          saver.next = undefined;
+          setNotice(text.changedOutside);
+        } else setNotice(text.notSaved);
       }
-      cache.setQueryData(key, context?.before);
-      setNotice(text.notSaved);
-    },
-  });
+      saver.flying = undefined;
+      cache.setQueryData(key, shown(saver));
+    }
+    savers.delete(cache);
+    setSaving(false);
+  }
 
   const restart = useMutation({
     mutationFn: async () => {
@@ -108,7 +127,7 @@ export function useEngineer() {
     failed: query.isError,
     reload: () => void query.refetch(),
     notice,
-    saving: save.isPending,
+    saving,
     restart: () => restart.mutate(),
     restarting: restart.isPending,
     change(
@@ -116,12 +135,20 @@ export function useEngineer() {
       rejected?: (why: EngineerKeyRejection) => void,
     ) {
       const current = cache.getQueryData<EngineerView>(key);
-      if (!current || save.isPending) return;
-      save.mutate({
-        settings: { ...current.settings, ...patch },
-        baseRevision: current.revision,
-        rejected,
-      });
+      if (!current) return;
+      const busy = savers.get(cache);
+      const saver: Saver = busy ?? { saved: current };
+      saver.next = {
+        patch: { ...saver.next?.patch, ...patch },
+        rejected: rejected ?? saver.next?.rejected,
+      };
+      // Se ve al momento; si no se puede guardar, se deshace y se dice.
+      cache.setQueryData(key, shown(saver));
+      if (busy) return;
+      savers.set(cache, saver);
+      setNotice(undefined);
+      setSaving(true);
+      void drain(saver);
     },
   };
 }

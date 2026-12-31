@@ -214,3 +214,64 @@ it("says in the fuel row what ACC lacks, only with ACC installed", async () => {
     screen.getByText("Medio depósito, 2 litros y 1 litro. En ACC no."),
   ).toBeTruthy();
 });
+
+const send = Client.prototype.request;
+
+// Retiene cada guardado hasta que la prueba lo suelta.
+function heldSaves(failing = false) {
+  const release: (() => void)[] = [];
+  vi.spyOn(Client.prototype, "request").mockImplementation(async function (
+    this: Client,
+    ...args: Parameters<typeof send>
+  ) {
+    if (args[0].method === "engineer.save") {
+      await new Promise<void>((done) => release.push(done));
+      if (failing) throw new Error("disk full");
+    }
+    return send.apply(this, args);
+  });
+  return async () => {
+    await waitFor(() => expect(release.length).toBeGreaterThan(0));
+    release.shift()?.();
+  };
+}
+
+it("keeps the change made while another one is being saved", async () => {
+  const { saves } = mount("encendido");
+  const next = heldSaves();
+  await ready(text.on);
+  const [first, second] = screen.getAllByRole("switch");
+  const was = [first, second].map((s) => s?.getAttribute("aria-checked"));
+  fireEvent.click(first as HTMLElement);
+  // El segundo, con el primero ya de camino.
+  await waitFor(() => expect(saves()).toHaveLength(1));
+  fireEvent.click(second as HTMLElement);
+  await next();
+  await next();
+  await waitFor(() => expect(saves()).toHaveLength(2));
+  await waitFor(() =>
+    expect(screen.queryByRole("switch", { busy: true })).toBeNull(),
+  );
+  for (const [i, control] of [first, second].entries())
+    expect(control?.getAttribute("aria-checked")).not.toBe(was[i]);
+  expect(screen.queryByText(text.notSaved)).toBeNull();
+});
+
+it("says so and goes back to what is really saved when saving fails", async () => {
+  const { saves } = mount("encendido");
+  const next = heldSaves(true);
+  await ready(text.on);
+  const [first, second] = screen.getAllByRole("switch");
+  const was = [first, second].map((s) => s?.getAttribute("aria-checked"));
+  fireEvent.click(first as HTMLElement);
+  // El segundo, con el primero ya de camino.
+  await waitFor(() => expect(saves()).toHaveLength(1));
+  fireEvent.click(second as HTMLElement);
+  await next();
+  await next();
+  await screen.findByText(text.notSaved);
+  await waitFor(() => {
+    for (const [i, control] of [first, second].entries())
+      expect(control?.getAttribute("aria-checked")).toBe(was[i]);
+  });
+});

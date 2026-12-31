@@ -239,7 +239,6 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
                   label={title}
                   hideLabel
                   checked={settings[family]}
-                  pending={state.saving}
                   onCheckedChange={(checked) =>
                     state.change({ [family]: checked })
                   }

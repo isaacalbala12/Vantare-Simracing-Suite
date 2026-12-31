@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -245,6 +246,7 @@ type Packs struct {
 	installed string // voz instalada; "" si clips no es la carpeta del producto
 	stamps    []stamp
 	chosen    [len(localeCodes)]string
+	retry     bool            // el último Scan tropezó con un fallo pasajero: hay que repetir
 	Complete  map[string]bool // por código de idioma, con los cuatro
 }
 
@@ -281,31 +283,39 @@ func (p *Packs) Scan() {
 			}
 		}
 	}
-	if slices.Equal(p.stamps, stamps) {
+	if !p.retry && slices.Equal(p.stamps, stamps) {
 		return
 	}
-	p.stamps = stamps
+	p.stamps, p.retry = stamps, false
 	for locale, code := range localeCodes {
 		root := p.clips
-		ok := completeVoice(root, Locale(locale))
+		ok, passing := completeVoice(root, Locale(locale))
+		p.retry = p.retry || passing
 		if !ok && isDir(p.installed) {
 			root = p.installed
-			ok = completeVoice(root, Locale(locale))
+			ok, passing = completeVoice(root, Locale(locale))
+			p.retry = p.retry || passing
 		}
 		p.chosen[locale], p.Complete[code] = root, ok
 	}
 }
 
 // completeVoice dice si están todos los avisos y variantes, y se pueden sonar.
-func completeVoice(root string, locale Locale) bool {
-	return root != "" && !slices.ContainsFunc(Intents, func(intent Intent) bool {
+// passing avisa de que no se ha podido mirar (archivo ocupado o sin leer): no es
+// una respuesta que guardar.
+func completeVoice(root string, locale Locale) (complete, passing bool) {
+	if root == "" {
+		return false, false
+	}
+	for _, intent := range Intents {
 		for variant := uint8(1); variant <= Variants; variant++ {
 			if _, err := clipLength(root, locale, intent, variant); err != nil {
-				return true
+				var clip clipError
+				return false, !errors.As(err, &clip) && !errors.Is(err, fs.ErrNotExist)
 			}
 		}
-		return false
-	})
+	}
+	return true, false
 }
 
 func isDir(path string) bool {

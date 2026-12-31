@@ -19,11 +19,11 @@ import (
 // La voz instalada es un zip por idioma, sin comprimir (es.zip): un solo miembro
 // del manifiesto, tenga sesenta clips o mil. No se descomprime a disco.
 const (
-	maxPackBytes      = 256 * 1024 * 1024
-	maxPackEntries    = 20000
-	maxPackDirectory  = 4 * 1024 * 1024
+	maxPackDirectory  = 4 * 1024 * 1024 // acota la memoria del índice
 	zipEndSize        = 22
 	zipEndSignature   = 0x06054b50
+	zip64LocatorSize  = 20
+	zip64Locator      = 0x07064b50
 	firstJanuary1980  = 1<<5 | 1 // fecha MS-DOS fija: el zip solo cambia con sus clips
 	packedNoticeAsset = "NOTICE.txt"
 )
@@ -52,12 +52,17 @@ var packCache = struct {
 	byPath map[string]packIndex
 }{byPath: map[string]packIndex{}}
 
+// openPackFile se sustituye en las pruebas.
+var openPackFile = os.Open
+
+// loadPack guarda el índice o que el zip está roto. Un fallo pasajero (ocupado,
+// sin leer) no se guarda: la próxima vez se vuelve a mirar.
 func loadPack(path string) (map[string]packEntry, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Size() < zipEndSize || info.Size() > maxPackBytes {
+	if !info.Mode().IsRegular() || info.Size() < zipEndSize {
 		return nil, errPack
 	}
 	packCache.Lock()
@@ -66,33 +71,64 @@ func loadPack(path string) (map[string]packEntry, error) {
 	if !ok || index.size != info.Size() || !index.modified.Equal(info.ModTime()) {
 		index = packIndex{size: info.Size(), modified: info.ModTime()}
 		index.entries, index.err = readPack(path, info.Size())
+		if index.err != nil && !errors.Is(index.err, errPack) {
+			return nil, index.err
+		}
 		packCache.byPath[path] = index
 	}
 	return index.entries, index.err
 }
 
-// readPack rechaza el zip entero a la primera cosa rara.
+// sourceReader apunta el fallo de lectura, que archive/zip no distingue siempre
+// de un zip roto.
+type sourceReader struct {
+	file *os.File
+	err  error
+}
+
+func (r *sourceReader) ReadAt(p []byte, offset int64) (int, error) {
+	n, err := r.file.ReadAt(p, offset)
+	if err != nil && !errors.Is(err, io.EOF) {
+		r.err = err
+	}
+	return n, err
+}
+
+// readPack rechaza el zip entero a la primera cosa rara (errPack); cualquier
+// otro error es de abrirlo o leerlo.
 func readPack(path string, size int64) (map[string]packEntry, error) {
-	file, err := os.Open(path)
+	file, err := openPackFile(path)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
-	// El directorio se acota antes de que archive/zip lo lea: sin comentario, sin
-	// zip64 y pegado al final.
+	source := &sourceReader{file: file}
+	broken := func() (map[string]packEntry, error) {
+		if source.err != nil {
+			return nil, source.err
+		}
+		return nil, errPack
+	}
+	// El directorio se acota antes de que archive/zip lo lea: el fin sin
+	// comentario, el directorio pegado a él y sin zip64, que lo redirige.
 	end := make([]byte, zipEndSize)
-	if _, err := file.ReadAt(end, size-zipEndSize); err != nil {
-		return nil, errPack
+	if _, err := source.ReadAt(end, size-zipEndSize); err != nil {
+		return broken()
 	}
-	u16, u32 := binary.LittleEndian.Uint16, binary.LittleEndian.Uint32
-	count, length, offset := u16(end[10:]), u32(end[12:]), u32(end[16:])
-	if u32(end) != zipEndSignature || u16(end[20:]) != 0 || count > maxPackEntries || length == 0xffff ||
-		length > maxPackDirectory || int64(offset)+int64(length) != size-zipEndSize {
-		return nil, errPack
+	u32 := binary.LittleEndian.Uint32
+	length, offset := u32(end[12:]), u32(end[16:])
+	if u32(end) != zipEndSignature || length > maxPackDirectory || int64(offset)+int64(length) != size-zipEndSize {
+		return broken()
 	}
-	archive, err := zip.NewReader(file, size)
-	if err != nil || len(archive.File) > maxPackEntries {
-		return nil, errPack
+	if size >= zipEndSize+zip64LocatorSize {
+		locator := make([]byte, 4)
+		if _, err := source.ReadAt(locator, size-zipEndSize-zip64LocatorSize); err != nil || u32(locator) == zip64Locator {
+			return broken()
+		}
+	}
+	archive, err := zip.NewReader(source, size)
+	if err != nil {
+		return broken()
 	}
 	entries := make(map[string]packEntry, len(archive.File))
 	for _, member := range archive.File {
@@ -100,12 +136,12 @@ func readPack(path string, size int64) (map[string]packEntry, error) {
 		if repeated || !packName.MatchString(member.Name) || member.Method != zip.Store ||
 			member.UncompressedSize64 == 0 || member.UncompressedSize64 > maxClipBytes ||
 			member.CompressedSize64 != member.UncompressedSize64 {
-			return nil, errPack
+			return broken()
 		}
 		start, err := member.DataOffset()
 		length := int64(member.UncompressedSize64)
 		if err != nil || start < 0 || start+length > size {
-			return nil, errPack
+			return broken()
 		}
 		entries[member.Name] = packEntry{start, length, member.CRC32}
 	}
@@ -114,7 +150,7 @@ func readPack(path string, size int64) (map[string]packEntry, error) {
 
 // PackVoice junta la voz de source (NOTICE.txt y una carpeta de clips por idioma)
 // como viaja en el paquete: el aviso suelto y <idioma>.zip. Los mismos clips dan
-// los mismos bytes.
+// los mismos bytes. Falla si lo armado no es una voz completa del catálogo.
 func PackVoice(source, destination string) error {
 	top, err := os.ReadDir(source)
 	if err != nil {
@@ -135,7 +171,7 @@ func PackVoice(source, destination string) error {
 				return err
 			}
 			noticed = true
-		case entry.IsDir():
+		case entry.IsDir() && entry.Name() == LocaleEs.Code(): // la única con voz grabada
 			data, err := packLanguage(filepath.Join(source, entry.Name()))
 			if err != nil {
 				return err
@@ -151,6 +187,55 @@ func PackVoice(source, destination string) error {
 	if !noticed || languages == 0 {
 		return errors.New("voz sin aviso de licencia o sin clips")
 	}
+	return checkPacked(destination, LocaleEs)
+}
+
+// checkPacked lee lo empaquetado como lo leerá la radio. Admite cualquier clave
+// de la tabla del catálogo, entera; las de Intents son obligatorias.
+func checkPacked(destination string, locale Locale) error {
+	if isDir(filepath.Join(destination, locale.Code())) {
+		return errors.New("voz: la salida tiene una carpeta de clips que taparía el zip")
+	}
+	path := filepath.Join(destination, locale.Code()+".zip")
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	entries, err := readPack(path, info.Size())
+	if err != nil {
+		return fmt.Errorf("voz: %s: %w", path, err)
+	}
+	known := map[string]int{}
+	for i := range intents {
+		for variant := uint8(1); variant <= Variants; variant++ {
+			name, _ := clipName(locale, Intent(i), variant)
+			known[filepath.Base(name)] = i
+		}
+	}
+	takes := map[int]int{}
+	for name := range entries {
+		intent, ok := known[name]
+		if !ok {
+			return fmt.Errorf("voz: %s no está en el catálogo", name)
+		}
+		clip, err := openPacked(path, name, fs.ErrNotExist)
+		if err != nil {
+			return err
+		}
+		_, err = measure(clip)
+		if err != nil {
+			return fmt.Errorf("voz: %s: %w", name, err)
+		}
+		takes[intent]++
+	}
+	for intent, count := range takes {
+		if count != Variants {
+			return fmt.Errorf("voz: %s tiene %d tomas de %d", Intent(intent).Key(), count, Variants)
+		}
+	}
+	if complete, _ := completeVoice(destination, locale); !complete {
+		return errors.New("voz incompleta: faltan avisos del catálogo")
+	}
 	return nil
 }
 
@@ -159,7 +244,7 @@ func packLanguage(folder string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(clips) == 0 || len(clips) > maxPackEntries {
+	if len(clips) == 0 {
 		return nil, fmt.Errorf("voz: %d clips en %s", len(clips), folder)
 	}
 	var out bytes.Buffer
@@ -172,9 +257,6 @@ func packLanguage(folder string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if len(data) == 0 || len(data) > maxClipBytes {
-			return nil, fmt.Errorf("voz: tamaño no admitido en %s", clip.Name())
-		}
 		member, err := archive.CreateRaw(&zip.FileHeader{Name: clip.Name(), Method: zip.Store, ModifiedDate: firstJanuary1980,
 			CRC32: crc32.ChecksumIEEE(data), CompressedSize64: uint64(len(data)), UncompressedSize64: uint64(len(data))})
 		if err != nil {
@@ -186,9 +268,6 @@ func packLanguage(folder string) ([]byte, error) {
 	}
 	if err := archive.Close(); err != nil {
 		return nil, err
-	}
-	if out.Len() > maxPackBytes {
-		return nil, errors.New("voz: el paquete supera el máximo")
 	}
 	return out.Bytes(), nil
 }
@@ -245,7 +324,7 @@ func openPacked(path, name string, missing error) (voiceClip, error) {
 	if !ok {
 		return voiceClip{}, missing
 	}
-	file, err := os.Open(path)
+	file, err := openPackFile(path)
 	if err != nil {
 		return voiceClip{}, err
 	}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -117,30 +118,58 @@ func TestBrokenPackIsNoVoice(t *testing.T) {
 	bytesOf, err := os.ReadFile(whole)
 	check(t, err)
 	end := len(bytesOf) - zipEndSize
-	patched := func(at int, value uint32) []byte {
-		b := bytes.Clone(bytesOf)
-		binary.LittleEndian.PutUint32(b[end+at:], value)
-		return b
+	// Buenos en todo salvo en lo que dice su nombre: solo los para esa protección.
+	dirAt := int(binary.LittleEndian.Uint32(bytesOf[end+16:]))
+	ending := func(count uint16, length, offset int) []byte {
+		le := binary.LittleEndian
+		b := le.AppendUint32(nil, zipEndSignature)
+		b = le.AppendUint16(le.AppendUint16(le.AppendUint16(le.AppendUint16(b, 0), 0), count), count)
+		b = le.AppendUint32(le.AppendUint32(b, uint32(length)), uint32(offset))
+		return le.AppendUint16(b, 0)
 	}
-	many := make([]member, maxPackEntries+1)
-	for n := range many {
-		many[n] = member{name: fmt.Sprintf("a-%d.wav", n+1), data: []byte("x")}
+	// zip64 deja en el final corto un centinela y manda a archive/zip a otro
+	// final, con las cifras de verdad y sin tope.
+	zip64 := func() []byte {
+		le := binary.LittleEndian
+		n, size := uint64(len(good())), uint64(end-dirAt)
+		b := bytes.Clone(bytesOf[:end])
+		at := len(b)
+		b = le.AppendUint32(b, 0x06064b50)
+		b = le.AppendUint64(b, 44)
+		b = le.AppendUint16(le.AppendUint16(b, 45), 45)
+		b = le.AppendUint32(le.AppendUint32(b, 0), 0)
+		for _, v := range []uint64{n, n, size, uint64(dirAt)} {
+			b = le.AppendUint64(b, v)
+		}
+		b = le.AppendUint32(le.AppendUint32(b, zip64Locator), 0)
+		b = le.AppendUint32(le.AppendUint64(b, uint64(at)), 1)
+		return append(b, ending(0xffff, len(b)-dirAt, dirAt)...)
+	}
+	// El final de verdad lleva de comentario algo que, leído como final, cuadra.
+	commented := func() []byte {
+		b := bytes.Clone(bytesOf)
+		fake := make([]byte, zipEndSize)
+		binary.LittleEndian.PutUint32(fake[12:], 100)
+		binary.LittleEndian.PutUint32(fake[16:], uint32(len(b)-100))
+		binary.LittleEndian.PutUint16(b[end+20:], zipEndSize)
+		return append(b, fake...)
+	}
+	long := good()
+	for n := range 80 { // nombres de 60 000 letras: un directorio de casi 5 MiB
+		long = append(long, member{name: fmt.Sprintf("a%s-%d.wav", strings.Repeat("a", 60_000), n+1), data: []byte("x")})
+	}
+	raw := func(data []byte) func(string) {
+		return func(p string) { check(t, os.WriteFile(p, data, 0o600)) }
 	}
 	cases := map[string]func(path string){
-		"basura":            func(p string) { check(t, os.WriteFile(p, bytes.Repeat([]byte("no soy un zip "), 100), 0o600)) },
-		"vacío":             func(p string) { check(t, os.WriteFile(p, nil, 0o600)) },
-		"cortado":           func(p string) { check(t, os.WriteFile(p, bytesOf[:len(bytesOf)/2], 0o600)) },
-		"directorio enorme": func(p string) { check(t, os.WriteFile(p, patched(12, 1<<30), 0o600)) },
-		"zip64":             func(p string) { check(t, os.WriteFile(p, patched(16, 0xffffffff), 0o600)) },
-		"comentario":        func(p string) { rawZip(t, p, "x", good()) },
-		"demasiados":        func(p string) { rawZip(t, p, "", many) },
-		"archivo gigante": func(p string) {
-			file, err := os.Create(p)
-			check(t, err)
-			check(t, file.Truncate(maxPackBytes+1))
-			check(t, file.Close())
-		},
-		"falta un clip": func(p string) { rawZip(t, p, "", good()[1:]) },
+		"basura":                     func(p string) { check(t, os.WriteFile(p, bytes.Repeat([]byte("no soy un zip "), 100), 0o600)) },
+		"vacío":                      func(p string) { check(t, os.WriteFile(p, nil, 0o600)) },
+		"cortado":                    func(p string) { check(t, os.WriteFile(p, bytesOf[:len(bytesOf)/2], 0o600)) },
+		"zip64":                      raw(zip64()),
+		"comentario que cuadra":      raw(commented()),
+		"basura delante":             raw(append(bytes.Repeat([]byte("x"), 100), bytesOf...)),
+		"directorio de más de 4 MiB": func(p string) { rawZip(t, p, "", long) },
+		"falta un clip":              func(p string) { rawZip(t, p, "", good()[1:]) },
 		"formato malo": func(p string) {
 			rawZip(t, p, "", first(func(m *member) { m.data = []byte("esto no es un wav, ni de lejos, ni nada de nada") }))
 		},
@@ -191,6 +220,37 @@ func TestBrokenPackIsNoVoice(t *testing.T) {
 	}
 }
 
+// El zip se vuelve a mirar si cambia de tamaño o de fecha.
+func TestPackIsReadAgainWhenSizeOrDateChange(t *testing.T) {
+	path := filepath.Join(packed(t, voiceSource(t, 320)), "es.zip")
+	info, err := os.Stat(path)
+	check(t, err)
+	good, err := os.ReadFile(path)
+	check(t, err)
+	broken := bytes.Clone(good)
+	broken[len(broken)-zipEndSize] = 0
+	for name, change := range map[string]struct {
+		data []byte
+		date time.Time
+	}{
+		"otro tamaño, misma fecha": {append(bytes.Clone(good), 0), info.ModTime()},
+		"mismo tamaño, otra fecha": {broken, info.ModTime().Add(-time.Hour)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			check(t, os.WriteFile(path, good, 0o600))
+			modifiedAt(t, path, info.ModTime())
+			if _, err := loadPack(path); err != nil {
+				t.Fatal(err)
+			}
+			check(t, os.WriteFile(path, change.data, 0o600))
+			modifiedAt(t, path, change.date)
+			if _, err := loadPack(path); err == nil {
+				t.Fatal("se quedó con el índice anterior")
+			}
+		})
+	}
+}
+
 // Medir lee la cabecera; el sonido dañado se descubre al ir a sonar, sin caerse.
 func TestCorruptedSoundIsCaughtWhenPlayed(t *testing.T) {
 	root := packed(t, voiceSource(t, 320))
@@ -211,19 +271,49 @@ func TestCorruptedSoundIsCaughtWhenPlayed(t *testing.T) {
 	}
 }
 
-func TestPackerRefusesForeignFiles(t *testing.T) {
-	for _, name := range []string{"es/guion.txt", "muestra.wav", "es/Toma 1.wav"} {
-		source := voiceSource(t, 320)
-		check(t, os.WriteFile(filepath.Join(source, name), []byte("x"), 0o600))
-		if err := PackVoice(source, t.TempDir()); err == nil {
-			t.Error("aceptó", name)
+func TestPackerRefusesAVoiceThatIsNotTheCatalogue(t *testing.T) {
+	blue := "es/flags.blue-1.wav"
+	write := func(data []byte, names ...string) func(string) {
+		return func(source string) {
+			for _, name := range names {
+				check(t, os.MkdirAll(filepath.Dir(filepath.Join(source, name)), 0o700))
+				check(t, os.WriteFile(filepath.Join(source, name), data, 0o600))
+			}
 		}
 	}
-	source := voiceSource(t, 320)
-	check(t, os.Remove(filepath.Join(source, "NOTICE.txt")))
-	if PackVoice(source, t.TempDir()) == nil {
-		t.Error("aceptó una voz sin licencia")
+	remove := func(pattern string) func(string) {
+		return func(source string) {
+			found, err := filepath.Glob(filepath.Join(source, pattern))
+			check(t, err)
+			for _, name := range found {
+				check(t, os.Remove(name))
+			}
+		}
 	}
+	var misspelt []string
+	for v := range Variants {
+		misspelt = append(misspelt, fmt.Sprintf("es/radio.chek-%d.wav", v+1))
+	}
+	for name, spoil := range map[string]func(string){
+		"archivo ajeno":       write([]byte("x"), "es/guion.txt"),
+		"clip suelto":         write(wavBytes(320), "muestra.wav"),
+		"nombre raro":         write(wavBytes(320), "es/Toma 1.wav"),
+		"sin licencia":        remove("NOTICE.txt"),
+		"falta un clip":       remove(blue),
+		"falta un aviso":      remove("es/flags.blue-*.wav"),
+		"un wav que no lo es": write([]byte("esto no es un wav, ni de lejos, ni nada de nada"), blue),
+		"otro idioma":         write(wavBytes(320), "es-ES/flags.blue-1.wav"),
+		"clave que no existe": write(wavBytes(320), misspelt...),
+		"toma de más":         write(wavBytes(320), "es/flags.blue-6.wav"),
+		"clip de 5 MiB":       write(wavBytes(5<<20), blue),
+	} {
+		source := voiceSource(t, 320)
+		spoil(source)
+		if err := PackVoice(source, t.TempDir()); err == nil {
+			t.Error("aceptó:", name)
+		}
+	}
+	check(t, PackVoice(voiceSource(t, 320), t.TempDir()))
 }
 
 // Mil clips del tamaño de los de verdad: siguen siendo dos archivos y la radio
@@ -234,14 +324,13 @@ func TestThousandClips(t *testing.T) {
 	for n := len(Intents) * Variants; n < 1000; n++ {
 		check(t, os.WriteFile(filepath.Join(source, "es", fmt.Sprintf("extra.%d-1.wav", n)), clip, 0o600))
 	}
-	root := packed(t, source)
-	files, err := os.ReadDir(root)
+	// PackVoice solo admite el catálogo: el zip de mil se arma por debajo.
+	data, err := packLanguage(filepath.Join(source, "es"))
 	check(t, err)
+	root := t.TempDir()
+	check(t, os.WriteFile(filepath.Join(root, "es.zip"), data, 0o600))
 	info, err := os.Stat(filepath.Join(root, "es.zip"))
 	check(t, err)
-	if len(files) != 2 {
-		t.Fatal(files)
-	}
 
 	var before, after runtime.MemStats
 	runtime.GC()

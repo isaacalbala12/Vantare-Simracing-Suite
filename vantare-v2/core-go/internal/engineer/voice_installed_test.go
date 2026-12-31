@@ -4,66 +4,40 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
 )
 
 // repoVoice es la voz que se empaqueta: la carpeta es la única lista.
-const (
-	repoVoice   = "../../../native/resources/voz"
-	voiceNotice = "These Fish Audio Materials are licensed under the Fish Audio Community License, Version 1.0. Copyright © 39 AI, INC. All Rights Reserved."
-)
+const repoVoice = "../../../native/resources/voz"
 
-// Un aviso o una variante nuevos sin su clip, o la voz sin su licencia, rompen
-// aquí. Regrabar es cambiar el .wav; una clave nueva es dejar sus cinco clips.
+// Un aviso o una variante nuevos sin su clip, una clave mal escrita o la voz sin
+// su licencia rompen aquí. Regrabar es cambiar el .wav.
 func TestShippedVoiceCoversTheCatalogue(t *testing.T) {
-	takes := map[string]int{}
-	for _, intent := range Intents {
-		takes[intent.Key()] = 0
-	}
-	clip := regexp.MustCompile(`^es/([a-z0-9_.]+)-([1-9])\.wav$`)
-	check(t, filepath.WalkDir(repoVoice, func(path string, entry os.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
-			return err
-		}
-		relative, _ := filepath.Rel(repoVoice, path)
-		name := filepath.ToSlash(relative)
-		if name == "NOTICE.txt" {
-			return nil
-		}
-		parts := clip.FindStringSubmatch(name)
-		if parts == nil || int(parts[2][0]-'0') > Variants {
-			t.Errorf("%s: no es un clip <aviso>-<1..%d>.wav", name, Variants)
-			return nil
-		}
-		takes[parts[1]]++
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		if _, err := pcmDuration(data); err != nil {
-			t.Errorf("%s: %v", name, err)
-			return nil
-		}
-		if channels, rate := binary.LittleEndian.Uint16(data[22:]), binary.LittleEndian.Uint32(data[24:]); channels != 1 || rate != 24000 {
-			t.Errorf("%s: %d canales a %d Hz; se entrega mono a 24000", name, channels, rate)
-		}
-		return nil
-	}))
-	for key, count := range takes {
-		if count != Variants {
-			t.Errorf("%s: %d clips de %d", key, count, Variants)
+	check(t, PackVoice(repoVoice, t.TempDir()))
+	for i := range intents {
+		for variant := uint8(1); variant <= Variants; variant++ {
+			name, _ := clipName(LocaleEs, Intent(i), variant)
+			data, err := os.ReadFile(filepath.Join(repoVoice, name))
+			if err != nil {
+				continue // lo obligatorio ya lo exige PackVoice
+			}
+			if channels, rate := binary.LittleEndian.Uint16(data[22:]), binary.LittleEndian.Uint32(data[24:]); channels != 1 || rate != 24000 {
+				t.Errorf("%s: %d canales a %d Hz; se entrega mono a 24000", name, channels, rate)
+			}
 		}
 	}
-
 	notice, err := os.ReadFile(filepath.Join(repoVoice, "NOTICE.txt"))
 	check(t, err)
-	for _, text := range []string{"Built with Fish Audio", voiceNotice} {
+	for _, text := range []string{"Built with Fish Audio", "Fish Audio Drama 3"} {
 		if !strings.Contains(string(notice), text) {
 			t.Errorf("falta en NOTICE.txt: %s", text)
 		}
+	}
+	// Los audios son salida del modelo, no «Fish Audio Materials».
+	if strings.Contains(string(notice), "Fish Audio Materials are licensed") {
+		t.Error("NOTICE.txt afirma que los audios son material licenciado")
 	}
 }
 

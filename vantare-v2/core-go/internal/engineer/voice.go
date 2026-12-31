@@ -110,10 +110,19 @@ func clipLength(root string, locale Locale, intent Intent, variant uint8) (time.
 	if err != nil {
 		return 0, err
 	}
+	return measure(clip)
+}
+
+// measure lee la cabecera de un clip abierto y lo cierra. Un archivo corto es un
+// WAV malo; un fallo de lectura se devuelve tal cual.
+func measure(clip voiceClip) (time.Duration, error) {
 	defer clip.close()
 	header := make([]byte, wavHeader)
-	if _, err := io.ReadFull(clip, header); err != nil {
+	switch _, err := io.ReadFull(clip, header); {
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
 		return 0, errBadWav
+	case err != nil:
+		return 0, err
 	}
 	return wavDuration(header, clip.size)
 }

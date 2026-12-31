@@ -1015,3 +1015,26 @@ it("al volver enseña al momento el plan que tenía, sin esperar al anfitrión (
   render(shell(request));
   expect(document.body.textContent).toBe(before);
 });
+
+it("asks before discarding unsaved changes and keeps them if told to", async () => {
+  const request = mount("empty");
+  await openWizard();
+  completeWizard();
+  click("Crear carrera");
+  await screen.findByText("Sin guardar");
+  const sent = () =>
+    request.mock.calls.filter(([r]) => r.method === "strategy.discard").length;
+
+  await fileMenu("Descartar cambios");
+  const dialog = await screen.findByRole("alertdialog");
+  expect(sent()).toBe(0);
+  click("Seguir editando");
+  await waitFor(() => expect(dialog.isConnected).toBe(false));
+  expect(sent()).toBe(0);
+  expect(screen.getByText("Sin guardar")).toBeTruthy();
+
+  await fileMenu("Descartar cambios");
+  await screen.findByRole("alertdialog");
+  click("Descartar cambios");
+  await waitFor(() => expect(sent()).toBe(1));
+});

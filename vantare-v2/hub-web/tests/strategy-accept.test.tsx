@@ -316,6 +316,11 @@ describe("the accepted plan of an opened file", () => {
     await user.click(
       await screen.findByRole("menuitem", { name: "Descartar cambios" }),
     );
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Descartar cambios",
+      }),
+    );
     await heading(/ (vueltas|vuelta)\.$/);
   });
 

@@ -52,6 +52,10 @@ export const strategy = {
   open: "Abrir archivo…",
   openOther: "Abrir otro archivo…",
   discard: "Descartar cambios",
+  discardTitle: "¿Descartar los cambios sin guardar?",
+  discardHelp:
+    "Se vuelve a lo último guardado. Lo que no has guardado se pierde.",
+  discardKeep: "Seguir editando",
   conflict: "No se ha guardado: el archivo ha cambiado fuera de esta pantalla.",
   confirmConflict:
     "Los datos de la carrera han cambiado fuera de esta pantalla. Revisa lo que has escrito y vuelve a confirmar.",

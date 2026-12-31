@@ -675,8 +675,6 @@ it("removes the warning only after the last conserved instance is removed", asyn
     const row = await listRow(name);
     fireEvent.click(row);
     fireEvent.keyDown(row, { key: "Delete" });
-    const dialog = await screen.findByRole("dialog", { name: t.removeTitle });
-    fireEvent.click(within(dialog).getByRole("button", { name: t.remove }));
     await waitFor(() =>
       expect(document.querySelector(`[data-widget="${id}"]`)).toBeNull(),
     );

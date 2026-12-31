@@ -4,7 +4,9 @@ import { coreKey, offline } from "../../app/Host";
 import { SectionChrome } from "../../app/SectionChrome";
 import { type Section, useUi } from "../../app/UiState";
 import { notices as text } from "../../i18n/notifications";
+import { undoText } from "../../i18n/undo.es";
 import { NotificationsLayout } from "../../ui/NotificationsLayout";
+import { useUndo } from "../../ui/undo";
 import type { Destination } from "./center";
 import { useNotifications } from "./NotificationsState";
 export function Notifications({ compact = false }: { compact?: boolean }) {
@@ -38,6 +40,7 @@ export function Notifications({ compact = false }: { compact?: boolean }) {
     ui.notices(false);
     ui.navigate(section, action === "testing:reports" ? "reports" : undefined);
   }
+  const offerUndo = useUndo();
   const content = (
     <NotificationsLayout
       records={center.records.map((record) =>
@@ -50,7 +53,9 @@ export function Notifications({ compact = false }: { compact?: boolean }) {
       filter={filter === "beta" && !tester ? "all" : filter}
       onFilter={setFilter}
       onRead={center.read}
-      onClear={center.clear}
+      onClear={() =>
+        offerUndo({ title: undoText.notices, undo: center.clear() })
+      }
       onOpen={open}
       onFull={() => {
         ui.notices(false);

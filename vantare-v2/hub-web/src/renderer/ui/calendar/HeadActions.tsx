@@ -36,6 +36,7 @@ export function HeadActions({
   health,
   now,
   busy,
+  check,
   canUtc,
   onAlerts,
   onExport,
@@ -46,6 +47,7 @@ export function HeadActions({
   health: CalendarHealth;
   now: number;
   busy: boolean;
+  check?: "working" | "done" | "failed";
   canUtc: boolean;
   onAlerts?: () => void;
   onExport?: () => void;
@@ -66,6 +68,9 @@ export function HeadActions({
   const city = cityName();
   return (
     <>
+      <span role="status" className="v-cal-check" data-check={check}>
+        {check && text.check[check]}
+      </span>
       <Button onClick={onAlerts} disabled={!onAlerts}>
         <Glyph name="bell" size={15} />
         {text.actions.alerts}

@@ -99,3 +99,21 @@ export function applyAlertChange(
   }
   return next;
 }
+/** Lo que devuelve un aviso quitado; undefined si el cambio no quita nada. */
+export function undoAlertChange(
+  before: CalendarAlerts,
+  change: CalendarAlertChange,
+): CalendarAlertChange | undefined {
+  if (change.kind === "slot" && !change.enabled)
+    return { ...change, enabled: true };
+  if (change.kind !== "band" || change.enabled) return;
+  const band = before.bands.find((band) => band.seriesId === change.id);
+  if (!band) return;
+  const { from, to, days, mode } = band;
+  return {
+    kind: "band",
+    id: change.id,
+    enabled: true,
+    patch: { from, to, days, mode },
+  };
+}

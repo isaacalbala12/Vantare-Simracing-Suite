@@ -53,14 +53,20 @@ export function AccountScreen() {
     );
 
   const demo = !!hello?.demo;
+  const { account } = value.cloud;
   const disabled = pending || demo;
+  // Al entrar se comprueba la cuenta. Con los datos ya a la vista, lo que no es
+  // plan, equipo ni borrado no se apaga mientras: si se pulsa, sale al acabar.
+  const locked =
+    demo ||
+    (pending && !(state.pendingMethod === "account.refresh" && account));
   const run = (request: AccountRequest) => {
-    if (!disabled) void act(request);
+    if (!demo) void act(request);
   };
   const web = value.portal
     ? () => run({ method: "account.portal", page: "profile" })
     : undefined;
-  const { status, account } = value.cloud;
+  const { status } = value.cloud;
   const kind = planKind(value);
   const notices = [
     ...new Set(
@@ -86,10 +92,7 @@ export function AccountScreen() {
     accountText.connected;
 
   const logout = (
-    <Button
-      disabled={disabled}
-      onClick={() => run({ method: "account.logout" })}
-    >
+    <Button disabled={locked} onClick={() => run({ method: "account.logout" })}>
       {value.gate === "loggingOut"
         ? accountText.loggingOut
         : accountText.logout}
@@ -142,7 +145,7 @@ export function AccountScreen() {
     <Fila title={label} detail={connected ? text.connected : text.notConnected}>
       {web && (
         <Button
-          disabled={disabled}
+          disabled={locked}
           aria-label={
             connected ? text.removeName(label) : text.connectName(label)
           }
@@ -164,7 +167,7 @@ export function AccountScreen() {
             detail={account.password ? text.connected : text.notConnected}
           >
             {web && (
-              <Button disabled={disabled} onClick={web}>
+              <Button disabled={locked} onClick={web}>
                 {text.changePassword}
               </Button>
             )}
@@ -172,7 +175,7 @@ export function AccountScreen() {
         </>
       ) : (
         <Fila title={text.signInOnWeb}>
-          <Button disabled={disabled} onClick={web}>
+          <Button disabled={locked} onClick={web}>
             {text.openWeb}
           </Button>
         </Fila>
@@ -219,7 +222,7 @@ export function AccountScreen() {
               fallbackPhoto={value.photo ?? undefined}
               plan={text.planNames[kind ?? "unknown"]}
               email={account?.email}
-              disabled={disabled}
+              disabled={locked}
               onChangeEmail={web}
             />
             {status === "loading" && !account && <Note>{text.loading}</Note>}

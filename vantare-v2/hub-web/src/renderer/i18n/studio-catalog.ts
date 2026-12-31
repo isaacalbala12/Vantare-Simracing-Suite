@@ -15,6 +15,6 @@ export const studioCatalogText = {
   catalogUnavailable: "Disponible próximamente",
   moreLabel: "Más acciones",
   more: "Más acciones",
-  moreRemove: (name: string) => `Eliminar ${name}…`,
+  moreRemove: (name: string) => `Eliminar ${name}`,
   moreRemoveHelp: "Se quita del layout. Puedes recuperarlo con Deshacer.",
 };

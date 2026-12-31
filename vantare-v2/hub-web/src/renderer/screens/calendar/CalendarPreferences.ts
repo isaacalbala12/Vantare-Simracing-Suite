@@ -38,6 +38,31 @@ function copiesOf(client: object) {
   copies.set(client, set);
   return set;
 }
+/**
+ * «Deshacer» de un aviso quitado: sobre lo que haya guardado ahora, aunque ya
+ * se haya salido de Calendario.
+ */
+export async function restoreAlert(
+  client: NonNullable<ReturnType<typeof useHost>["client"]>,
+  change: CalendarAlertChange,
+  alive: () => boolean,
+) {
+  const loaded = await client.request({ method: "calendar.configLoad" });
+  if (
+    loaded.method !== "calendar.configLoad" ||
+    loaded.value.alertsRevision === null
+  )
+    throw new HostFailure({ kind: "rejected" });
+  if (!alive()) return;
+  const alerts = applyAlertChange(loaded.value.alerts, change);
+  if (!isCalendarAlerts(alerts)) throw new HostFailure({ kind: "rejected" });
+  await client.request({
+    method: "calendar.alertsSave",
+    alerts,
+    expectedRevision: loaded.value.alertsRevision,
+  });
+  for (const reread of copiesOf(client)) reread();
+}
 export function useCalendarPreferences(allowed: boolean) {
   const { client } = useHost();
   const [config, setConfig] = useKept<CalendarConfigView | undefined>(
@@ -252,6 +277,9 @@ export function useCalendarPreferences(allowed: boolean) {
     alert: async (change: CalendarAlertChange) => {
       await apply({ kind: "alerts", change });
     },
+    /** Como `alert`, y dice si quedó guardado. */
+    alertSaved: async (change: CalendarAlertChange) =>
+      !!(await apply({ kind: "alerts", change })),
     band: async (id: string, value: CalendarBand | undefined) => {
       if (current.current)
         await apply({

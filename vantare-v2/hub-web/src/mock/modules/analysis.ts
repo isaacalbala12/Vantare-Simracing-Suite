@@ -122,8 +122,10 @@ export function create({ core, sceneName }: MockContext): MockHandler {
               sceneName === "analysis-status-null"
                 ? null
                 : {
-                    state: "recording",
-                    cause: null,
+                    // Los dos avisos de la ventana a la vez, para verlos.
+                    state:
+                      sceneName === "avisos-barra" ? "degraded" : "recording",
+                    cause: sceneName === "avisos-barra" ? "writerDown" : null,
                     rowId: catalogued ? (rows[1]?.id ?? null) : null,
                     startedAtMs: 1700000120000,
                     durableWatermark: "1200",

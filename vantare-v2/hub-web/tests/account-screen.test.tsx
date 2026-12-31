@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+
 import { CSPProvider } from "@base-ui/react/csp-provider";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -23,9 +24,15 @@ import {
   accountText,
   cuentaText as text,
 } from "../src/renderer/i18n/account.es";
+import { undoText } from "../src/renderer/i18n/undo.es";
 import { AccountScreen } from "../src/renderer/screens/account/AccountScreen";
 import { holdMs } from "../src/renderer/ui/HoldButton";
-import { ToastProvider, TooltipProvider } from "../src/renderer/ui/Layers";
+import {
+  ToastProvider,
+  ToastViewport,
+  TooltipProvider,
+} from "../src/renderer/ui/Layers";
+import { drafts, GrabDrafts } from "./drafts-grab";
 
 const mail = "marco@ejemplo.com";
 
@@ -404,4 +411,159 @@ it("keeps a level-one heading without a session", async () => {
   mount("ajustes-con-diseno");
   await button(accountText.login);
   expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
+});
+
+it("removes the photo at once and Undo saves it again", async () => {
+  const photo = "/9j/2Q==";
+  const original = Client.prototype.request;
+  let saved: string | null = photo;
+  const saves: (string | null)[] = [];
+  vi.spyOn(Client.prototype, "request").mockImplementation(async function (
+    this: Client,
+    ...args: Parameters<typeof original>
+  ) {
+    const [request] = args;
+    if (request.method === "pilot.save") {
+      saved = request.fields.photo;
+      saves.push(saved);
+      const reply = await original.apply(this, [
+        { ...request, fields: { ...request.fields, photo: null } },
+      ]);
+      if (reply.method !== "pilot.save") return reply;
+      return {
+        ...reply,
+        value: {
+          ...reply.value,
+          fields: { ...reply.value.fields, photo: saved },
+        },
+      };
+    }
+    const reply = await original.apply(this, args);
+    if (reply.method !== "pilot.load") return reply;
+    return {
+      ...reply,
+      value: {
+        ...reply.value,
+        fields: { ...reply.value.fields, photo: saved },
+      },
+    };
+  });
+  window.history.replaceState(null, "", "/?escena=cuenta-tester");
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <HostProvider>
+        <CSPProvider disableStyleElements>
+          <TooltipProvider>
+            <ToastProvider>
+              <Content />
+              <ToastViewport closeLabel="Cerrar" />
+            </ToastProvider>
+          </TooltipProvider>
+        </CSPProvider>
+      </HostProvider>
+    </QueryClientProvider>,
+  );
+  const camera = await button(text.photoChange);
+  await waitFor(() =>
+    expect((camera as HTMLButtonElement).disabled).toBe(false),
+  );
+  camera.focus();
+  await user.keyboard("{Enter}");
+  await user.click(
+    await screen.findByRole("menuitem", { name: text.photoRemove }),
+  );
+  await user.click(await screen.findByText(undoText.undo));
+  await waitFor(() => expect(saves).toEqual([null, photo]));
+});
+
+it("does not switch buttons off while it checks the account, and keeps the press", async () => {
+  const original = Client.prototype.request;
+  let finish: (() => void) | undefined;
+  const sent: string[] = [];
+  vi.spyOn(Client.prototype, "request").mockImplementation(async function (
+    this: Client,
+    ...args: Parameters<typeof original>
+  ) {
+    sent.push(args[0].method);
+    if (args[0].method === "account.refresh")
+      await new Promise<void>((done) => {
+        finish = done;
+      });
+    return original.apply(this, args);
+  });
+  window.history.replaceState(null, "", "/?escena=cuenta-tester");
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <HostProvider>
+        <CSPProvider disableStyleElements>
+          <TooltipProvider>
+            <ToastProvider>
+              <Content />
+            </ToastProvider>
+          </TooltipProvider>
+        </CSPProvider>
+      </HostProvider>
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(finish).toBeDefined());
+  const password = (await button(text.changePassword)) as HTMLButtonElement;
+  expect(password.disabled).toBe(false);
+  fireEvent.click(password);
+  expect(sent).not.toContain("account.portal");
+  await act(async () => finish?.());
+  await waitFor(() => expect(sent).toContain("account.portal"));
+});
+
+it("forgets the removed photo when the account changes, with Undo still in sight", async () => {
+  const original = Client.prototype.request;
+  const saves: (string | null)[] = [];
+  vi.spyOn(Client.prototype, "request").mockImplementation(async function (
+    this: Client,
+    ...args: Parameters<typeof original>
+  ) {
+    const [request] = args;
+    const reply = await original.apply(
+      this,
+      request.method === "pilot.save"
+        ? [{ ...request, fields: { ...request.fields, photo: null } }]
+        : args,
+    );
+    if (request.method === "pilot.save") saves.push(request.fields.photo);
+    if (reply.method !== "pilot.load") return reply;
+    return {
+      ...reply,
+      value: {
+        ...reply.value,
+        fields: { ...reply.value.fields, photo: "/9j/2Q==" },
+      },
+    };
+  });
+  window.history.replaceState(null, "", "/?escena=cuenta-tester");
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <HostProvider>
+        <CSPProvider disableStyleElements>
+          <TooltipProvider>
+            <ToastProvider>
+              <GrabDrafts />
+              <Content />
+              <ToastViewport closeLabel="Cerrar" />
+            </ToastProvider>
+          </TooltipProvider>
+        </CSPProvider>
+      </HostProvider>
+    </QueryClientProvider>,
+  );
+  const camera = await button(text.photoChange);
+  camera.focus();
+  await user.keyboard("{Enter}");
+  await user.click(
+    await screen.findByRole("menuitem", { name: text.photoRemove }),
+  );
+  await screen.findByText(undoText.undo);
+  act(() => drafts.clear());
+  await waitFor(() => expect(screen.queryByText(undoText.undo)).toBeNull());
+  expect(saves).toEqual([null]);
 });

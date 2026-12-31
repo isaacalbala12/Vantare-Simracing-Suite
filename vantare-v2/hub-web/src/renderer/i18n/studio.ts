@@ -240,14 +240,10 @@ export const studioText = {
   filters: { all: "Todos", visible: "Visibles", hidden: "Ocultos" },
   noVisible: "No hay overlays visibles.",
   noHidden: "No hay overlays ocultos.",
-  removeNamed: (name: string) =>
-    `${name}. Se eliminará del diseño. Puedes recuperarlo con Deshacer.`,
 
   undo: "Deshacer",
   redo: "Rehacer",
   remove: "Eliminar widget",
-  removeTitle: "Eliminar widget",
-  removeHelp: "Se eliminará del diseño. Puedes recuperarlo con Deshacer.",
   cancel: "Cancelar",
   catalog: "Añadir widget",
   kit: "Sugeridos",

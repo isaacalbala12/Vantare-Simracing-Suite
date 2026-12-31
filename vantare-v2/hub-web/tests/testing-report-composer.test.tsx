@@ -11,8 +11,11 @@ import { coreKey } from "../src/renderer/app/Host";
 import { Client, HostFailure } from "../src/renderer/bridge/client";
 import { reportText as text } from "../src/renderer/i18n/testing-report";
 import { testingTriageText } from "../src/renderer/i18n/testing-triage";
+import { undoText } from "../src/renderer/i18n/undo.es";
 import { testingText } from "../src/renderer/screens/testing/es";
 import { pruebasText as ui } from "../src/renderer/screens/testing/pruebas.es";
+import { undoMs } from "../src/renderer/ui/undo";
+import { drafts, GrabDrafts } from "./drafts-grab";
 import {
   box,
   button,
@@ -230,6 +233,19 @@ it("keeps actions blocked while the initial host draft is pending", async () => 
   );
   await waitFor(() => expect(box(ui.field).readOnly).toBe(false));
 });
+// Quitar la captura la esconde al momento; se borra al pasar «Deshacer».
+async function removeShotForReal(meanwhile: () => void) {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    fireEvent.click(button(ui.removeShot(1)));
+    expect(screen.queryByRole("img", { name: ui.oldShot(1) })).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(undoMs - 500));
+    meanwhile();
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+  } finally {
+    vi.useRealTimers();
+  }
+}
 it("keeps a legacy image on failure, then removes it once with the current local fields", async () => {
   const original = Client.prototype.request;
   const fields = {
@@ -287,7 +303,7 @@ it("keeps a legacy image on failure, then removes it once with the current local
     screen.getByRole("img", { name: ui.oldShot(1) }).getAttribute("src"),
   ).toBe("data:image/jpeg;base64,/9j/");
   button(ui.removeShot(1)).focus();
-  fireEvent.click(button(ui.removeShot(1)));
+  await removeShotForReal(() => expect(attempts).toBe(0));
   expect(await screen.findByText(testingText.failed)).toBeTruthy();
   expect(screen.getByRole("img", { name: ui.oldShot(1) })).toBeTruthy();
   const remove = button(testingText.retry);
@@ -418,11 +434,11 @@ it("keeps draft images separate from an original pending preview and revokes it 
   expect(await screen.findByText(text.retryOriginal)).toBeTruthy();
   expect(screen.getByRole("img", { name: ui.oldShot(1) })).toBeTruthy();
   fireEvent.click(screen.getByRole("checkbox", { name: consentLabel }));
-  fireEvent.click(button(ui.removeShot(1)));
+  await removeShotForReal(() => expect(completeRemoval).toBeUndefined());
   await waitFor(() => expect(completeRemoval).toBeTypeOf("function"));
 
   expect(screen.queryByRole("checkbox", { name: consentLabel })).toBeNull();
-  expect(screen.getByRole("img", { name: ui.oldShot(1) })).toBeTruthy();
+  expect(screen.queryByRole("img", { name: ui.oldShot(1) })).toBeNull();
   expect(screen.queryByRole("button", { name: text.send })).toBeNull();
   expect(
     calls.mock.calls.some(([request]) => request.method === "report.send"),
@@ -630,4 +646,117 @@ it.each([
   );
   if (kind !== "draftConflict")
     expect(screen.queryAllByText(approved)).toHaveLength(0);
+});
+
+// Una captura quitada, con «Deshacer» aún a la vista.
+const shot = {
+  id: "c".repeat(64),
+  jpeg: "/9j/",
+  width: 1,
+  height: 1,
+  byteSize: 3,
+};
+async function removedShot(failing = false, beforeClick?: () => void) {
+  const original = Client.prototype.request;
+  const sent: string[] = [];
+  vi.spyOn(Client.prototype, "request").mockImplementation(async function (
+    this: Client,
+    request,
+  ): Promise<Reply> {
+    sent.push(request.method);
+    if (request.method === "draft.load")
+      return {
+        method: "draft.load",
+        value: {
+          legacy: "none",
+          fields: {
+            module: "hub",
+            actionText: "Nota",
+            expectedText: "Panel",
+            observedText: "Vacío",
+            contextText: "",
+          },
+          exists: true,
+          revision: "a".repeat(32),
+          screenshots: [shot],
+          message: "",
+        },
+      };
+    if (request.method === "report.removeScreenshot") {
+      if (failing) throw new HostFailure({ kind: "rejected" });
+      return {
+        method: "report.removeScreenshot",
+        value: {
+          legacy: "none",
+          fields: request.fields,
+          exists: true,
+          revision: "a".repeat(32),
+          screenshots: [],
+          message: "",
+        },
+      };
+    }
+    if (request.method === "report.prepare")
+      return {
+        method: "report.prepare",
+        value: {
+          id: "a".repeat(64),
+          digest: "b".repeat(64),
+          fields: {
+            module: "hub",
+            actionText: "Nota",
+            expectedText: "Panel",
+            observedText: "Vacío",
+            contextText: "",
+          },
+          appVersion: "QA",
+          osVersion: "Windows",
+          channel: "nightly",
+          retry: false,
+          screenshots: [],
+          kind: "",
+          log: null,
+        },
+      };
+    return original.call(this, request);
+  });
+  await mount(<GrabDrafts />);
+  beforeClick?.();
+  fireEvent.click(button(ui.removeShot(1)));
+  const after = () =>
+    sent.filter(
+      (m) => m === "report.removeScreenshot" || m === "report.prepare",
+    );
+  return { after, accountChanged: () => act(() => drafts.clear()) };
+}
+
+it("removes a pending screenshot for good before preparing the report", async () => {
+  const { after } = await removedShot();
+  await act(() => reports.prepare());
+  expect(after()).toEqual(["report.removeScreenshot", "report.prepare"]);
+  expect(screen.queryByText(undoText.undo)).toBeNull();
+});
+
+it("prepares nothing and says so when the screenshot cannot be removed", async () => {
+  const { after } = await removedShot(true);
+  await act(() => reports.prepare().catch(() => {}));
+  expect(after()).toEqual(["report.removeScreenshot"]);
+  expect(reports.failure).toBe("rejected");
+  expect(screen.getByText(testingText.failed)).toBeTruthy();
+  expect(screen.getByRole("img", { name: ui.oldShot(1) })).toBeTruthy();
+});
+
+it("does not remove anything once the account is another one", async () => {
+  // El plazo del aviso, con el reloj de la prueba.
+  const { after, accountChanged } = await removedShot(false, () =>
+    vi.useFakeTimers({ shouldAdvanceTime: true }),
+  );
+  try {
+    accountChanged();
+    await act(() => vi.advanceTimersByTimeAsync(undoMs + 1000));
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(after()).toEqual([]);
+  expect(screen.queryByText(undoText.undo)).toBeNull();
 });

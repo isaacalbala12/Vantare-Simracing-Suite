@@ -43,20 +43,6 @@
   display: block;
   min-width: 0;
 }
-.v-studio-remove {
-  width: min(420px, calc(100vw - 32px));
-  padding: 24px;
-  background: var(--surface-1);
-  border: 1px solid var(--line-1);
-  border-radius: var(--radius-lg);
-  color: var(--text-1);
-}
-.v-studio-remove > div {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 24px;
-}
 .v-studio-catalog-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

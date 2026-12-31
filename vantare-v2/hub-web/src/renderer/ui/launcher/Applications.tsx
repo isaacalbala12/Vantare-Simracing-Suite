@@ -406,45 +406,6 @@ export function ApplicationFields({
     </div>
   );
 }
-export function ApplicationRemoval({
-  app,
-  pending,
-  onCancel,
-  onConfirm,
-}: {
-  app: CatalogApp | null;
-  pending: boolean;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  return (
-    <Dialog.Root
-      open={app !== null}
-      onOpenChange={(open) => {
-        if (!open && !pending) onCancel();
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Backdrop className="v-backdrop" />
-        <Dialog.Popup className="v-launcher-removal">
-          <Dialog.Title>
-            {app ? text.removeMessage(app.name) : text.remove}
-          </Dialog.Title>
-          <Dialog.Description>{text.confirmHelp}</Dialog.Description>
-          <div className="v-launcher-actions">
-            <Button disabled={pending} onClick={onCancel}>
-              {text.cancel}
-            </Button>
-            <Button variant="danger" busy={pending} onClick={onConfirm}>
-              {text.remove}
-            </Button>
-          </div>
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
-}
-
 export function ApplicationArgumentReset({
   open,
   profiles,

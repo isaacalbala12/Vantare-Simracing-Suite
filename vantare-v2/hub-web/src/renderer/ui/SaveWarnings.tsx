@@ -14,6 +14,7 @@ export function SaveWarnings({ onSettings }: { onSettings: () => void }) {
         <Callout
           tone="err"
           title={t("settings.failed")}
+          full={`${t("settings.failed")}. ${t("settings.failedHelp")}`}
           actions={
             <ActionGroup>
               <Button busy={settings.pending} onClick={settings.retry}>
@@ -36,6 +37,11 @@ export function SaveWarnings({ onSettings }: { onSettings: () => void }) {
         <Callout
           tone={pilot.error ? "err" : "warn"}
           title={t(pilot.error ? "pilot.failed" : "pilot.unsaved")}
+          full={
+            pilot.error
+              ? `${t("pilot.failed")}. ${t("pilot.failedHelp")}`
+              : t("pilot.unsaved")
+          }
           actions={
             <ActionGroup>
               <Button onClick={onSettings}>{t("settings.account")}</Button>

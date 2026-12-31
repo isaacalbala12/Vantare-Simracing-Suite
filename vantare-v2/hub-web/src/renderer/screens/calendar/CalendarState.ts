@@ -24,6 +24,13 @@ export function useCalendar(period = 1000) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<HostError["kind"]>();
   const now = useVisibleNow(period, allowed);
+  // Lo que pasa con «Buscar horario nuevo», que se pide a mano.
+  const [check, setCheck] = useState<"working" | "done" | "failed">();
+  useEffect(() => {
+    if (check !== "done" && check !== "failed") return;
+    const timer = setTimeout(() => setCheck(undefined), 4000);
+    return () => clearTimeout(timer);
+  }, [check]);
   const generation = useRef(0),
     pending = useRef(false),
     access = useRef(allowed),
@@ -44,7 +51,7 @@ export function useCalendar(period = 1000) {
           update !== updates.current ||
           !access.current
         )
-          return;
+          return true;
         if (
           reply.method !== method ||
           (reply.method !== "calendar.load" &&
@@ -52,6 +59,7 @@ export function useCalendar(period = 1000) {
         )
           throw new HostFailure({ kind: "rejected" });
         setView(reply.value);
+        return true;
       } catch (error) {
         if (
           sequence === generation.current &&
@@ -63,6 +71,7 @@ export function useCalendar(period = 1000) {
               ? error.detail.kind
               : "coreUnavailable",
           );
+        return false;
       } finally {
         if (sequence === generation.current) {
           pending.current = false;
@@ -80,6 +89,7 @@ export function useCalendar(period = 1000) {
     if (!allowed) setView(undefined);
     setFailure(undefined);
     setBusy(false);
+    setCheck(undefined);
     if (allowed) void read("calendar.load");
     return () => {
       generation.current++;
@@ -110,7 +120,13 @@ export function useCalendar(period = 1000) {
     loaded: view !== undefined,
     failure,
     now,
-    refresh: () => read("calendar.refresh"),
+    check,
+    refresh: async () => {
+      if (pending.current) return;
+      setCheck("working");
+      const ok = await read("calendar.refresh");
+      setCheck(ok === undefined ? undefined : ok ? "done" : "failed");
+    },
     reload: () => read("calendar.load"),
   };
 }

@@ -26,30 +26,42 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"vantare/core/internal/engineer"
 )
 
-// shippedVoice es la voz que mete en el paquete build-candidate.ps1: todo lo de
-// native/resources/voz. version cambia una grabación por versión y la 1.2.3
+// shippedVoice es la voz que mete en el paquete build-candidate.ps1, armada con
+// el mismo empaquetador. version cambia una grabación por versión y la 1.2.3
 // lleva además una frase que luego se retira.
 func shippedVoice(t *testing.T, version string) map[string][]byte {
 	t.Helper()
-	const source = "../../../native/resources/voz"
-	members := map[string][]byte{}
-	err := filepath.WalkDir(source, func(path string, entry os.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
-			return err
-		}
-		name, _ := filepath.Rel(source, path)
-		members["bin/voz/"+filepath.ToSlash(name)], err = os.ReadFile(path)
-		return err
-	})
-	if err != nil || len(members) == 0 {
-		t.Fatal("sin voz que empaquetar:", err)
+	source, packed := t.TempDir(), t.TempDir()
+	err := os.CopyFS(source, os.DirFS("../../../native/resources/voz"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	clip := members["bin/voz/es/flags.blue-1.wav"]
-	clip[len(clip)-1] ^= version[len(version)-1]
+	clip := filepath.Join(source, "es", "flags.blue-1.wav")
+	data, err := os.ReadFile(clip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data[len(data)-1] ^= version[len(version)-1]
+	if err := os.WriteFile(clip, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if version == "1.2.3" {
-		members["bin/voz/es/retirada-1.wav"] = clip
+		if err := os.WriteFile(filepath.Join(source, "es", "retirada-1.wav"), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := engineer.PackVoice(source, packed); err != nil {
+		t.Fatal(err)
+	}
+	members := map[string][]byte{}
+	for _, name := range []string{"NOTICE.txt", "es.zip"} {
+		if members["bin/voz/"+name], err = os.ReadFile(filepath.Join(packed, name)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return members
 }

@@ -212,24 +212,23 @@ function Assert-RuneLock([string]$Path,[string]$ExpectedHash) {
     $hash
 }
 
-# La voz del Ingeniero viaja junto al programa (bin/voz), con su aviso de licencia.
-# La carpeta es la única lista: un aviso nuevo entra dejando ahí sus clips. Que
-# estén todos los del catálogo lo exige la prueba Go de la radio.
+# La voz del Ingeniero viaja junto al programa (bin/voz): el aviso de licencia
+# suelto y un zip por idioma, que arma Go (cmd/vantare-voz) con bytes fijos. La
+# carpeta de clips es la única lista.
 $script:BuildVoiceSource=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../resources/voz'))
 function Get-VoiceMembers([string]$Source=$script:BuildVoiceSource) {
     $source=Assert-BuildPath $Source
-    $members=@(Get-ChildItem -LiteralPath $source -Recurse -File -Force|ForEach-Object {$_.FullName.Substring($source.Length+1).Replace('\','/')})
-    if('NOTICE.txt' -cnotin $members){throw 'Voz sin aviso de licencia'}
-    if(@($members|Where-Object {$_ -cne 'NOTICE.txt' -and $_ -cnotmatch '^es/[a-z0-9_.]+-[0-9]+\.wav\z'}).Count){throw 'Archivo de voz no permitido'}
-    if($members.Count -lt 2){throw 'Voz sin clips'}
-    $members
+    'NOTICE.txt'
+    Get-ChildItem -LiteralPath $source -Directory -Force|ForEach-Object {"$($_.Name).zip"}
 }
 function Copy-PayloadVoice([string]$Payload,[string]$Source=$script:BuildVoiceSource) {
-    foreach($relative in Get-VoiceMembers $Source){
-        $dest=Join-Path $Payload ('bin/voz/'+$relative)
-        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))|Out-Null
-        Copy-Item -LiteralPath (Assert-BuildPath (Join-Path $Source $relative)) -Destination $dest
-    }
+    $source=Assert-BuildPath $Source
+    $destination=Assert-BuildPath (Join-Path $Payload 'bin/voz')
+    Push-Location (Join-Path $PSScriptRoot '../../core-go')
+    try{
+        & go run ./cmd/vantare-voz $source $destination | Out-Host
+        if($LASTEXITCODE){throw 'No se pudo empaquetar la voz'}
+    }finally{Pop-Location}
 }
 
 function Assert-PublicInventory([string]$Payload,[object]$Inventory,$HubFiles=@()) {

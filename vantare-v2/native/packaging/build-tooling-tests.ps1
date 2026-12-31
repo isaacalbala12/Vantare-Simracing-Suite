@@ -49,29 +49,29 @@ foreach($name in $inventory.executables){
     [IO.File]::WriteAllText("$file.sha256","$(Get-NativeHash $file)  $name`n")
 }
 Assert-PublicInventory $payload $inventory
-# La voz real del repositorio entra entera en el paquete, byte a byte.
+# La voz real del repositorio entra como el aviso y un zip por idioma, con los
+# mismos bytes aunque cambien las fechas de los clips.
 $voiceSource=Join-Path $PSScriptRoot '../resources/voz'
-$voicePayload=Join-Path $root 'voice-payload'
-Copy-PayloadVoice $voicePayload
-foreach($relative in Get-VoiceMembers){
-    if((Get-NativeHash (Join-Path $voicePayload "bin/voz/$relative")) -cne (Get-NativeHash (Join-Path $voiceSource $relative))){throw "Voz distinta en el paquete: $relative"}
-}
-# Un aviso nuevo entra con solo dejar sus clips; un archivo ajeno o sin licencia, no.
 $voiceCopy=Join-Path $root 'voice-source'
 Copy-Item -LiteralPath $voiceSource -Destination $voiceCopy -Recurse
-[IO.File]::WriteAllText((Join-Path $voiceCopy 'es/radio.check-1.wav'),'x')
-if('es/radio.check-1.wav' -cnotin @(Get-VoiceMembers $voiceCopy)){throw 'Aviso nuevo fuera del paquete'}
-foreach($name in @('es/guion.txt','muestra.wav')){
-    $file=Join-Path $voiceCopy $name
-    [IO.File]::WriteAllText($file,'x')
-    $rejected=$false;try{Get-VoiceMembers $voiceCopy|Out-Null}catch{$rejected=$true}
-    if(-not $rejected){throw "Voz aceptó $name"}
-    [IO.File]::Delete($file)
+Get-ChildItem -LiteralPath $voiceCopy -Recurse -File|ForEach-Object {$_.LastWriteTime=[datetime]'2001-02-03'}
+$first=Join-Path $root 'voice-payload';$second=Join-Path $root 'voice-again'
+Copy-PayloadVoice $first
+Copy-PayloadVoice $second $voiceCopy
+$members=@(Get-VoiceMembers)
+if(($members -join ',') -cne 'NOTICE.txt,es.zip' -or @(Get-ChildItem -LiteralPath (Join-Path $first 'bin/voz') -Recurse -File).Count -ne 2){throw 'La voz no son dos archivos'}
+foreach($relative in $members){
+    if((Get-NativeHash (Join-Path $first "bin/voz/$relative")) -cne (Get-NativeHash (Join-Path $second "bin/voz/$relative"))){throw "Voz no reproducible: $relative"}
 }
-[IO.File]::Delete((Join-Path $voiceCopy 'NOTICE.txt'))
-$rejected=$false;try{Get-VoiceMembers $voiceCopy|Out-Null}catch{$rejected=$true}
-if(-not $rejected){throw 'Voz sin licencia aceptada'}
-foreach($relative in @('NOTICE.txt','es/flags.blue-1.wav')){
+# Mil clips más siguen siendo dos miembros del manifiesto; un archivo ajeno, no entra.
+foreach($n in 1..1000){[IO.File]::WriteAllText((Join-Path $voiceCopy "es/radio.check-$n.wav"),'x')}
+$many=Join-Path $root 'voice-many'
+Copy-PayloadVoice $many $voiceCopy
+if(@(Get-VoiceMembers $voiceCopy).Count -ne 2 -or @(Get-ChildItem -LiteralPath (Join-Path $many 'bin/voz') -Recurse -File).Count -ne 2){throw 'El manifiesto crece con los clips'}
+[IO.File]::WriteAllText((Join-Path $voiceCopy 'es/guion.txt'),'x')
+$rejected=$false;try{Copy-PayloadVoice (Join-Path $root 'voice-bad') $voiceCopy}catch{$rejected=$true}
+if(-not $rejected){throw 'Voz aceptó un archivo ajeno'}
+foreach($relative in @('NOTICE.txt','es.zip')){
     $file=Join-Path $payload "bin/voz/$relative"
     [IO.File]::Delete($file)
     $rejected=$false;try{Assert-PublicInventory $payload $inventory}catch{$rejected=$true}

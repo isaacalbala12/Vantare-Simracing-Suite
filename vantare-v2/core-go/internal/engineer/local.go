@@ -300,7 +300,7 @@ func (p *Packs) Scan() {
 func completeVoice(root string, locale Locale) bool {
 	return root != "" && !slices.ContainsFunc(Intents, func(intent Intent) bool {
 		for variant := uint8(1); variant <= Variants; variant++ {
-			if _, _, err := resolveClip(root, locale, intent, variant); err != nil {
+			if _, err := clipLength(root, locale, intent, variant); err != nil {
 				return true
 			}
 		}

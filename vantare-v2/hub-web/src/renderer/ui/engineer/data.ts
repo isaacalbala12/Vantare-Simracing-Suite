@@ -5,7 +5,8 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { createStore, type StoreApi } from "zustand/vanilla";
 import type {
   EngineerKeyRejection,
   EngineerPrefs,
@@ -33,6 +34,19 @@ type Saver = {
 // Fuera del gancho: salir de la pantalla a mitad no pierde lo pendiente.
 const savers = new WeakMap<QueryClient, Saver>();
 
+/** Cómo va lo guardado. Vive junto al `Saver`: se lee al volver. */
+type Status = { epoch: number; saving: boolean; notice?: string };
+const idle: Status = { epoch: -1, saving: false };
+const statuses = new WeakMap<QueryClient, StoreApi<Status>>();
+function statusOf(cache: QueryClient) {
+  let status = statuses.get(cache);
+  if (!status) {
+    status = createStore<Status>(() => idle);
+    statuses.set(cache, status);
+  }
+  return status;
+}
+
 /** Lo guardado con lo pendiente encima. */
 function shown({ saved, flying, next }: Saver): EngineerView {
   const settings = { ...saved.settings, ...flying, ...next?.patch };
@@ -49,13 +63,34 @@ export function useEngineer() {
   const { client } = useHost();
   const cache = useQueryClient();
   const drafts = useDrafts();
-  const [notice, setNotice] = useState<string>();
+  const status = statusOf(cache);
+  // Como el `Saver`, es de una persona: la siguiente no ve nada de la anterior.
+  const read = () => {
+    const current = status.getState();
+    return current.epoch === drafts.epoch() ? current : idle;
+  };
+  const subscribe = useCallback(
+    (refresh: () => void) => {
+      const off = status.subscribe(refresh);
+      const offDrafts = drafts.subscribe(refresh);
+      return () => {
+        off();
+        offDrafts();
+      };
+    },
+    [status, drafts],
+  );
+  const { saving, notice } = useSyncExternalStore(subscribe, read);
+  const tell = (epoch: number, change: Partial<Status>) => {
+    // Lo de quien ya se fue no se apunta.
+    if (epoch === drafts.epoch())
+      status.setState({ ...read(), ...change, epoch }, true);
+  };
   // El de la persona anterior ya no cuenta: ni se le añade ni se le pinta.
   const saverOf = useCallback(() => {
     const saver = savers.get(cache);
     return saver?.epoch === drafts.epoch() ? saver : undefined;
   }, [cache, drafts]);
-  const [saving, setSaving] = useState(() => !!saverOf());
   const query = useQuery({
     queryKey: key,
     enabled: !!client,
@@ -114,8 +149,8 @@ export function useEngineer() {
         ) {
           saver.saved = error.detail.current;
           saver.next = undefined;
-          setNotice(text.changedOutside);
-        } else setNotice(text.notSaved);
+          tell(saver.epoch, { notice: text.changedOutside });
+        } else tell(saver.epoch, { notice: text.notSaved });
       }
       saver.flying = undefined;
       cache.setQueryData(key, shown(saver));
@@ -123,7 +158,7 @@ export function useEngineer() {
     // Otra persona puede haber empezado ya el suyo.
     if (savers.get(cache) !== saver) return;
     savers.delete(cache);
-    setSaving(false);
+    tell(saver.epoch, { saving: false });
   }
 
   const restart = useMutation({
@@ -134,13 +169,16 @@ export function useEngineer() {
       return reply.value;
     },
     onMutate: () => {
-      setNotice(undefined);
-      return drafts.epoch();
+      const epoch = drafts.epoch();
+      tell(epoch, { notice: undefined });
+      return epoch;
     },
     onSuccess: (value, _, epoch) => {
       if (epoch === drafts.epoch()) cache.setQueryData(key, value);
     },
-    onError: () => setNotice(text.notRestarted),
+    onError: (_, __, epoch) => {
+      if (epoch !== undefined) tell(epoch, { notice: text.notRestarted });
+    },
   });
 
   const view = query.data;
@@ -168,8 +206,7 @@ export function useEngineer() {
       cache.setQueryData(key, shown(saver));
       if (busy) return;
       savers.set(cache, saver);
-      setNotice(undefined);
-      setSaving(true);
+      tell(saver.epoch, { saving: true, notice: undefined });
       void drain(saver);
     },
   };

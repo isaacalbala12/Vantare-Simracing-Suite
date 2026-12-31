@@ -53,6 +53,7 @@ function mount(scene: string) {
   return {
     cache,
     leave: () => ui.rerender(tree(false)),
+    back: () => ui.rerender(tree(true)),
     saves: () =>
       sent.mock.calls.flatMap(([request]) =>
         request.method === "engineer.save" ? [request.settings] : [],
@@ -351,3 +352,24 @@ it("after an account change, a half-done restart does not put the old view back"
   await act(() => new Promise((done) => setTimeout(done, 100)));
   expect(cache.getQueryData(["engineer"])).toBeUndefined();
 });
+
+it.each(["saved", "failed"])(
+  "back on the screen before the save answers, it stops spinning when it is %s",
+  async (outcome) => {
+    const { leave, back } = mount("apagado");
+    const next = heldSaves(outcome === "failed");
+    await ready(text.offWritten);
+    fireEvent.click(button(text.turnOn));
+    leave();
+    back();
+    await next();
+    if (outcome === "failed") {
+      await screen.findByText(text.notSaved);
+      expect(button(text.turnOn).getAttribute("aria-busy")).not.toBe("true");
+    } else {
+      await ready(text.writtenOnly);
+      await waitFor(() => expect(button(text.turnOff)).toBeTruthy());
+      expect(document.querySelector("[aria-busy=true]")).toBeNull();
+    }
+  },
+);

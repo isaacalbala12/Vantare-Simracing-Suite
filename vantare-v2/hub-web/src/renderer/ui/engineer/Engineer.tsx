@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useDraft } from "../../app/drafts";
 import { coreKey, offline } from "../../app/Host";
+import { useRefreshFailed } from "../../app/refresh-failed";
 import { SectionChrome, SectionPanel } from "../../app/SectionChrome";
 import { useUi } from "../../app/UiState";
 import { engineer as text } from "../../i18n/engineer.es";
@@ -26,6 +27,7 @@ export default function Engineer() {
     enabled: false,
     queryFn: async () => offline,
   });
+  useRefreshFailed(state.failed && !!state.view);
   const active = tab === "said" ? "said" : "voice";
   return (
     <>

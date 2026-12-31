@@ -1,6 +1,7 @@
 import { Tabs } from "@base-ui/react/tabs";
-import { useId, useState } from "react";
+import { useId } from "react";
 import type { OverlayInstance } from "../../../contract/generated/studio";
+import { useKept } from "../../app/kept";
 import { Icon } from "../../assets/icons/Icon";
 import { studioText as t } from "../../i18n/studio";
 import { useStudio } from "../../screens/studio/state";
@@ -30,7 +31,15 @@ function Steps({
   const state = useStudio();
   const hint = useId();
   const hasAppearance = !!item.settings && "designSystem" in item.settings;
-  const [step, setStep] = useState(hasAppearance ? "appearance" : "track");
+  const [kept, setStep] = useKept(
+    "studio.step",
+    hasAppearance ? "appearance" : "track",
+  );
+  const step =
+    (kept === "appearance" && !hasAppearance) ||
+    (kept === "content" && !item.settings)
+      ? "track"
+      : kept;
   if (state.view?.state !== "ready" && !readOnly)
     return <p>{t.appearanceUnavailable}</p>;
   const disabled = readOnly || item.locked || state.view?.plan === "unverified";

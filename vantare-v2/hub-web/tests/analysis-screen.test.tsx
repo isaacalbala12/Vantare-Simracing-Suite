@@ -143,7 +143,10 @@ it("filters locally and clears search by keyboard", async () => {
   ).toBeTruthy();
   await userEvent.clear(screen.getByRole("searchbox"));
   expect(screen.getAllByText("Coche sin identificar")).toHaveLength(10);
-  expect(request.mock.calls.length).toBe(before);
+  // Buscando se leen las que faltan (#3049); no se relee el catálogo.
+  expect(request.mock.calls.slice(before).map(([r]) => r.method)).not.toContain(
+    "analysis.catalog",
+  );
 });
 it("lists the date in words, concise, and the unidentified fallback text", async () => {
   mount();

@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type {
   EngineerKeyRejection,
@@ -20,6 +25,7 @@ export function useEngineer() {
     queryKey: key,
     enabled: !!client,
     staleTime: 0,
+    gcTime: Number.POSITIVE_INFINITY,
     queryFn: async () => {
       const reply = await client?.request({ method: "engineer.get" });
       if (reply?.method !== "engineer.get")
@@ -133,6 +139,7 @@ export function useRaces() {
     queryKey: [...key, "history"],
     enabled: !!client,
     staleTime: 0,
+    gcTime: Number.POSITIVE_INFINITY,
     queryFn: async () => {
       const reply = await client?.request({ method: "engineer.history.list" });
       if (reply?.method !== "engineer.history.list")
@@ -148,6 +155,9 @@ export function useRace(id: string | undefined) {
     queryKey: [...key, "race", id],
     enabled: !!client && !!id,
     staleTime: 0,
+    gcTime: Number.POSITIVE_INFINITY,
+    // La carrera anterior sigue en pantalla hasta que llega la elegida.
+    placeholderData: keepPreviousData,
     queryFn: async () => {
       const reply = await client?.request({
         method: "engineer.history.get",

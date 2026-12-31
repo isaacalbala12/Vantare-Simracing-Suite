@@ -1,6 +1,8 @@
 import { type ComponentType, useEffect } from "react";
 import { Skeleton } from "../ui/Data";
+import { KeptScroll } from "./KeptScroll";
 import { Loaded, Loader } from "./Loaded";
+import { RefreshFailedNotice } from "./refresh-failed";
 import { isSection, type Section } from "./sections";
 
 const entries = import.meta.glob<{ default: ComponentType }>(
@@ -53,12 +55,16 @@ export function RegisteredScreen({
 }) {
   const loader = screens.get(section);
   return loader ? (
-    <Loaded
-      key={section}
-      loader={loader}
-      props={{}}
-      fallback={<Skeleton label={loading} />}
-    />
+    <>
+      <Loaded
+        key={section}
+        loader={loader}
+        props={{}}
+        fallback={<Skeleton label={loading} />}
+      />
+      <RefreshFailedNotice />
+      <KeptScroll key={`scroll:${section}`} section={section} />
+    </>
   ) : (
     fallback
   );

@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import type { HomeView } from "../../../contract/generated/contract";
 import type { HomeMark } from "../../../contract/generated/home";
 import { useHost } from "../../app/Host";
+import { useKept } from "../../app/kept";
 import { useRace } from "../../app/Race";
+import { useRefreshFailed } from "../../app/refresh-failed";
 import { SectionChrome } from "../../app/SectionChrome";
 import { homeText as t } from "../../i18n/home";
 import { HomeFrame } from "../../ui/home/Hero";
@@ -11,9 +13,22 @@ import { HomeCard } from "./Card";
 import { Starts } from "./Starts";
 import { homeMoment } from "./view";
 
+/** La conexión y el lanzamiento son de ahora: no se recuerdan. */
+const notLive = (view?: HomeView): HomeView | undefined =>
+  view && {
+    ...view,
+    sim: { connected: false, track: null },
+    launch: { kind: "idle" },
+  };
 function useHome() {
   const { client } = useHost();
-  const [view, setView] = useState<HomeView>();
+  const [view, setView] = useKept<HomeView | undefined>(
+    "home.view",
+    undefined,
+    notLive,
+  );
+  const [failed, setFailed] = useState(false);
+  useRefreshFailed(failed && view !== undefined && view !== unread);
   useEffect(() => {
     if (!client) return;
     let active = true;
@@ -32,20 +47,22 @@ function useHome() {
       })
       // Sin este resumen Inicio sigue valiendo: solo falta la fila de overlays.
       .catch(() => {
-        if (active && !received) setView(unread);
+        if (!active || received) return;
+        setFailed(true);
+        setView((current) => current ?? unread);
       });
     return () => {
       active = false;
       unsubscribe();
       off();
     };
-  }, [client]);
+  }, [client, setView]);
   return view;
 }
 /** Tus marcas por circuito; llegan solas cuando hay una grabación nueva. */
 function useMarks() {
   const { client } = useHost();
-  const [marks, setMarks] = useState<readonly HomeMark[]>([]);
+  const [marks, setMarks] = useKept<readonly HomeMark[]>("home.marks", []);
   useEffect(() => {
     if (!client) return;
     const off = client.listen((message) => {
@@ -57,7 +74,7 @@ function useMarks() {
       unsubscribe();
       off();
     };
-  }, [client]);
+  }, [client, setMarks]);
   return marks;
 }
 const unread: HomeView = {

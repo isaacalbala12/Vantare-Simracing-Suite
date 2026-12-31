@@ -39,6 +39,7 @@ import {
 import { civilDay } from "../ui/calendarDate";
 import { useVisibleNow } from "../ui/useVisibleNow";
 import { coreKey, offline } from "./Host";
+import { useMemory } from "./kept";
 import { launcherAccess, useLauncherLaunch } from "./LauncherLaunch";
 import { useLauncherRequest } from "./LauncherRequest";
 import {
@@ -58,6 +59,7 @@ export interface LaunchBlock {
 }
 function useRaceState() {
   const cache = useQueryClient();
+  const memory = useMemory();
   const { data: core = offline } = useQuery({
     queryKey: coreKey,
     queryFn: async () => offline,
@@ -235,6 +237,7 @@ function useRaceState() {
     pickProfile: setPicked,
     openProfile: (id: string) => {
       cache.setQueryData(launcherSelectionKey, id);
+      memory.delete("launcher.tab");
       navigate("launcher");
     },
     launch,

@@ -28,6 +28,8 @@ export type AnalysisSnapshot = {
   compareView?: boolean;
   compareError?: HostError["kind"];
   zoom?: [number, number];
+  /** Lo que se ve es lo anterior: no se ha podido releer el catálogo. */
+  stale?: boolean;
   rows: AnalysisRow[];
   recordingStatus?: AnalysisRecordingStatus | null;
   recordingStatusPending?: boolean;
@@ -47,6 +49,33 @@ type Bridge = {
   ) => Promise<Reply>;
 };
 type StatusClock = Pick<typeof globalThis, "setTimeout" | "clearTimeout">;
+/** Lo que se recuerda al salir de la pantalla. El estado de la grabación en
+ * curso es de ahora y no entra; a medias de abrir o comparar, tampoco. */
+export function keepable(
+  value: AnalysisSnapshot,
+): AnalysisSnapshot | undefined {
+  if (value.loading) return undefined;
+  const { rows, inspections } = value;
+  const list = {
+    rows,
+    inspections,
+    rowErrors: {},
+    loading: false,
+    opening: false,
+  };
+  if (value.opening || value.comparing || value.error || !value.opened)
+    return list;
+  const { selected, opened, pair, comparison, compareView, zoom } = value;
+  return {
+    ...list,
+    selected,
+    opened,
+    pair,
+    comparison,
+    compareView,
+    zoom,
+  };
+}
 const recordingStatusIntervalMs = 12_000;
 const failure = (e: unknown) =>
   e instanceof HostFailure ? e.detail.kind : "io";
@@ -76,10 +105,19 @@ export class AnalysisController {
   private wake?: () => void;
   private session?: string;
   private comparingSession?: string;
+  /** Se está releyendo el catálogo por debajo de lo recordado. */
+  private resuming = false;
+  private kept: boolean;
+  private searching = false;
   constructor(
     private client: Bridge,
     private statusClock: StatusClock = globalThis,
-  ) {}
+    kept?: AnalysisSnapshot,
+  ) {
+    this.kept = !!kept?.rows.length;
+    if (kept && this.kept)
+      this.value = { ...kept, recordingStatusPending: true };
+  }
   snapshot = () => this.value;
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
@@ -102,6 +140,8 @@ export class AnalysisController {
     });
   }
   private interrupt() {
+    // Releyendo lo recordado no se corta nada: lo pedido hace cola detrás.
+    if (this.resuming) return Promise.resolve();
     clearTimeout(this.timer);
     this.wake?.();
     this.wake = undefined;
@@ -126,8 +166,9 @@ export class AnalysisController {
     // Busy alone must never be reported as an unreadable recording.
     while (
       this.active &&
-      generation === this.generation &&
-      (request.method !== "analysis.inspect" || this.visible.has(request.id))
+      (generation === this.generation ||
+        (this.resuming && request.method === "analysis.catalog")) &&
+      (request.method !== "analysis.inspect" || this.wanted(request.id))
     ) {
       try {
         if (request.method === "analysis.compare")
@@ -143,7 +184,10 @@ export class AnalysisController {
           this.session === request.session
         )
           this.session = undefined;
-        if (!this.active || generation !== this.generation) return undefined;
+        const current =
+          generation === this.generation ||
+          (this.resuming && request.method === "analysis.catalog");
+        if (!this.active || !current) return undefined;
         if (kind !== "busy") throw e;
       } finally {
         if (
@@ -182,12 +226,77 @@ export class AnalysisController {
         this.publish({ error: failure(e), loading: false, opening: false }),
       );
   }
+  private sorted(recordings: AnalysisRow[]) {
+    return [...recordings].sort((a, b) => b.startedAtMs - a.startedAtMs);
+  }
+  /** El host da identificadores nuevos: lo ya leído se reconoce por su fecha. */
+  private remapped(rows: AnalysisRow[]) {
+    const same = (old?: AnalysisRow) =>
+      old && rows.find((row) => row.startedAtMs === old.startedAtMs);
+    const inspections: Record<string, Inspection> = {};
+    for (const old of this.value.rows) {
+      const row = same(old);
+      const read = this.value.inspections[old.id];
+      if (row && read) inspections[row.id] = read;
+    }
+    return { inspections, same };
+  }
+  /** Lo recordado sigue en pantalla mientras se relee el catálogo. */
+  private resume() {
+    this.resuming = true;
+    this.publish({ stale: false });
+    this.enqueue(async () => {
+      try {
+        const r = await this.request(
+          { method: "analysis.catalog" },
+          this.generation,
+        );
+        if (r?.method !== "analysis.catalog") return;
+        const rows = this.sorted(r.recordings);
+        const { inspections, same } = this.remapped(rows);
+        const selected = same(this.value.selected);
+        // La grabación abierta ya no está: se vuelve a la lista.
+        const gone = this.value.selected && !selected;
+        this.publish({
+          rows,
+          inspections,
+          rowErrors: {},
+          selected,
+          ...(gone && {
+            opened: undefined,
+            pair: undefined,
+            comparison: undefined,
+            compareView: false,
+            zoom: undefined,
+          }),
+        });
+      } catch {
+        this.publish({ stale: true });
+      } finally {
+        this.resuming = false;
+        void this.readRecordingStatus();
+      }
+    });
+  }
+  /** El identificador vigente de una grabación pedida con uno anterior. */
+  private currentId(row: AnalysisRow) {
+    return (
+      this.value.rows.find((item) => item.startedAtMs === row.startedAtMs)
+        ?.id ?? row.id
+    );
+  }
   load = () => {
+    if (this.kept) {
+      this.kept = false;
+      this.resume();
+      return;
+    }
     const generation = ++this.generation;
     this.publish({
       loading: true,
       opening: false,
       error: undefined,
+      stale: false,
       selected: undefined,
       opened: undefined,
       inspections: {},
@@ -213,7 +322,7 @@ export class AnalysisController {
       if (r?.method !== "analysis.catalog" || generation !== this.generation)
         return;
       this.publish({
-        rows: [...r.recordings].sort((a, b) => b.startedAtMs - a.startedAtMs),
+        rows: this.sorted(r.recordings),
         loading: false,
       });
     });
@@ -294,17 +403,8 @@ export class AnalysisController {
         );
         if (r?.method !== "analysis.catalog" || generation !== this.generation)
           return;
-        const rows = [...r.recordings].sort(
-          (a, b) => b.startedAtMs - a.startedAtMs,
-        );
-        const same = (old?: AnalysisRow) =>
-          old && rows.find((row) => row.startedAtMs === old.startedAtMs);
-        const inspections: Record<string, Inspection> = {};
-        for (const old of this.value.rows) {
-          const row = same(old);
-          const read = this.value.inspections[old.id];
-          if (row && read) inspections[row.id] = read;
-        }
+        const rows = this.sorted(r.recordings);
+        const { inspections, same } = this.remapped(rows);
         const selected = same(this.value.selected) ?? this.value.selected;
         this.publish({ rows, inspections, rowErrors: {}, selected });
       } catch {
@@ -315,11 +415,22 @@ export class AnalysisController {
   visibleRow = (id: string, visible: boolean) => {
     if (visible) this.visible.add(id);
     else this.visible.delete(id);
-    if (!visible) return;
+    if (visible) this.inspect(id);
+  };
+  private wanted(id: string) {
+    return this.visible.has(id) || this.searching;
+  }
+  /** Buscando hay que leerlas todas, se vean o no. */
+  search = (searching: boolean) => {
+    this.searching = searching;
+    if (!searching) return;
+    for (const row of this.value.rows) if (!row.recording) this.inspect(row.id);
+  };
+  private inspect(id: string) {
     const generation = this.generation;
     this.enqueue(async () => {
       if (
-        !this.visible.has(id) ||
+        !this.wanted(id) ||
         this.value.selected ||
         this.value.inspections[id] ||
         this.value.rowErrors[id] ||
@@ -356,7 +467,7 @@ export class AnalysisController {
           });
       }
     });
-  };
+  }
   open = (row: AnalysisRow) => {
     const generation = ++this.generation;
     this.publish({
@@ -378,7 +489,7 @@ export class AnalysisController {
       if (row.recording || generation !== this.generation) return;
       try {
         const r = await this.requestWhenSaved(
-          { method: "analysis.open", id: row.id },
+          { method: "analysis.open", id: this.currentId(row) },
           generation,
           () => this.publish({ error: "analysisClosing", opening: false }),
         );
@@ -468,7 +579,7 @@ export class AnalysisController {
       try {
         if (!this.session) {
           const r = await this.request(
-            { method: "analysis.open", id: selected.id },
+            { method: "analysis.open", id: this.currentId(selected) },
             generation,
           );
           if (r?.method !== "analysis.open") return;

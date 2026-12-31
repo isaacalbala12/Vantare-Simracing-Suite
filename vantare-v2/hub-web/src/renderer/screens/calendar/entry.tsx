@@ -10,6 +10,7 @@ import {
   calendarStartsLimit,
 } from "../../../contract/generated/calendar";
 import { useHost } from "../../app/Host";
+import { useKept } from "../../app/kept";
 import { useRace } from "../../app/Race";
 import { SectionChrome, SectionPanel } from "../../app/SectionChrome";
 import { useSettings } from "../../app/SettingsState";
@@ -82,20 +83,28 @@ export default function CalendarEntry() {
   };
   const returnAlertsFocus = () =>
     alertsOrigin.current?.isConnected ? alertsOrigin.current : false;
-  const [activeTab, setActiveTab] = useState("upcoming");
-  const [filters, setFilters] = useState<UpcomingFilters>(noFilters);
-  const [agenda, setAgenda] = useState<AgendaState>({
+  const [activeTab, setActiveTab] = useKept("calendar.tab", "upcoming");
+  const [filters, setFilters] = useKept<UpcomingFilters>(
+    "calendar.filters",
+    noFilters,
+  );
+  const [agenda, setAgenda] = useKept<AgendaState>("calendar.agenda", {
     span: "week",
     offset: 0,
   });
   // La salida que enseña la ficha; sin elegir, la próxima carrera.
-  const [selection, setSelection] = useState<{ id: string; at?: number }>();
+  const [selection, setSelection] = useKept<
+    { id: string; at?: number } | undefined
+  >("calendar.selection", undefined);
   const openSheet = (id: string, at?: number) => {
     setSelection({ id, at });
     setSelectedSerie(undefined);
     setActiveTab("upcoming");
   };
-  const [selectedSerie, setSelectedSerie] = useState<string>();
+  const [selectedSerie, setSelectedSerie] = useKept<string | undefined>(
+    "calendar.series",
+    undefined,
+  );
   const origin = useRef<
     { id: string; element: HTMLElement | null } | undefined
   >(undefined);
@@ -171,7 +180,7 @@ export default function CalendarEntry() {
       setFilters(noFilters);
       setAgenda({ span: "week", offset: 0 });
     }
-  }, [state.allowed]);
+  }, [state.allowed, setSelectedSerie, setSelection, setFilters, setAgenda]);
   const { hello } = useHost();
   const runs = useCalendarQARuns(state.allowed && hello?.demo === true);
   const raw = state.view;
@@ -195,7 +204,14 @@ export default function CalendarEntry() {
     setSelection(requested);
     setSelectedSerie(undefined);
     setActiveTab("upcoming");
-  }, [requested, state.loaded, consumeRequest]);
+  }, [
+    requested,
+    state.loaded,
+    consumeRequest,
+    setSelection,
+    setSelectedSerie,
+    setActiveTab,
+  ]);
   const alerts = preferences.config?.alerts ?? {
     ...calendarDefaultAlerts,
     bands: [],

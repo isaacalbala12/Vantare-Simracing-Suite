@@ -31,6 +31,9 @@ const (
 	// limitador: con un coche que entra y sale, repetir al instante sería cortarla
 	// otra vez.
 	calm = time.Second
+	// spotterGrace: recién empezado no se ha entendido nada (40 ms son canal
+	// abierto) y un coche al lado sí se corta por otro. Después se deja acabar.
+	spotterGrace = 200 * time.Millisecond
 )
 
 // DefaultSettings son los ajustes sin documento: apagado.
@@ -303,11 +306,22 @@ func (r *Radio) shortest(m *Message) {
 func (r *Radio) current(m Message, snapshot *domain.Snapshot, sounding bool) bool {
 	switch {
 	case m.Intent.spotter():
-		return m.same(snapshot) && r.families.side == m.Intent
+		return m.same(snapshot) && (r.families.side == m.Intent || sounding && r.finishing(m))
 	case m.Intent.fuel() && !sounding:
 		return m.same(snapshot) && r.families.fuelNow == m.Intent
 	}
 	return m.isCurrent(snapshot)
+}
+
+// finishing dice si el aviso de coche al lado que suena se acaba aunque el lado
+// haya cambiado: sigue habiendo alguien, ya se le estaba entendiendo y lo nuevo
+// sale justo detrás.
+func (r *Radio) finishing(m Message) bool {
+	return r.families.side != IntentNone && r.hearing(m.Intent) && r.latestAt-r.soundingAt >= spotterGrace
+}
+
+func (r *Radio) hearing(intent Intent) bool {
+	return r.activeDelivery != 0 && r.sounding.Intent == intent
 }
 
 // Configure aplica ajustes nuevos retirando antes la cola y la voz anteriores.
@@ -533,6 +547,11 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 		// foto la volvería eterna. Cada paso por boxes sí es uno nuevo.
 		if !r.settings.Enabled || !r.enabled(message.Intent) ||
 			message.Intent != PitEntry && message.Intent != PitExit && r.queue.has(message.Intent, message.subject) {
+			continue
+		}
+		// El lado volvió a ser el que se está diciendo: no hay nada que añadir.
+		if message.Intent.spotter() && r.hearing(message.Intent) {
+			r.families.started(&message)
 			continue
 		}
 		if !r.queue.submit(message) {

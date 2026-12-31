@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { AnalysisGameRow } from "../../../contract/analysis-validation";
 import type { AnalysisRow } from "../../../contract/generated/analysis";
 import type { HostError } from "../../../contract/generated/contract";
 import type {
@@ -157,11 +158,14 @@ function RecordingRow({
           ? t.incompatibleShort
           : undefined;
   const track = latest?.trackName;
+  const recorded = (row as AnalysisGameRow).game;
+  const game = recorded ? t.games[recorded] : t.unknownGame;
   const car = [latest?.vehicle, latest?.className].filter(Boolean).join(" · ");
   const name = [
     track || t.track,
     car || t.car,
     ...(more ? [t.moreSessions(more)] : []),
+    game,
     date(row.startedAtMs, timeZone),
   ].join(", ");
   return (
@@ -179,6 +183,7 @@ function RecordingRow({
         {more > 0 && (
           <small title={t.moreSessionsHelp(more)}>{t.moreSessions(more)}</small>
         )}
+        <small>{game}</small>
       </td>
       <td className="h-an-car">{car ? car : <em>{t.car}</em>}</td>
       <td className="h-an-session-col">{sessionType(latest) ?? t.dash}</td>

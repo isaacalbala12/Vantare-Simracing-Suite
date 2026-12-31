@@ -14,6 +14,7 @@ import (
 
 	"vantare/core/internal/domain"
 	"vantare/core/internal/flows"
+	"vantare/core/internal/guard"
 	"vantare/core/internal/ipc"
 )
 
@@ -54,6 +55,8 @@ type SeriesRecording struct {
 	opening      bool // abriéndose en segundo plano
 	// backlog guarda las órdenes de sesión hasta que hay proceso.
 	backlog []flows.SessionEvent
+	// game es el juego de lo muestreado; gameNoted, la base que ya lo dice.
+	game, gameNoted string
 }
 
 // StartSeriesRecording: directory "" no graba. Todo fallo de arranque degrada
@@ -201,6 +204,9 @@ func wallMs() uint64 { return millis(time.Now()) }
 // Check corre con cada foto nueva.
 func (r *SeriesRecording) Check(snapshot *domain.Snapshot) {
 	r.CheckStorage()
+	if r.game == "" && snapshot.State.PlayerCar() != nil {
+		r.game = snapshot.Origin.Source.Simulator
+	}
 	if r.failed || r.worker == nil && !r.opening || r.worker != nil && !r.worker.SessionEventsEnabled() {
 		return
 	}
@@ -220,6 +226,9 @@ func (r *SeriesRecording) Check(snapshot *domain.Snapshot) {
 func (r *SeriesRecording) CheckStorage() {
 	if r.failed {
 		return
+	}
+	if database, game := r.unnoted(); database != "" {
+		guard.Go("juego de la grabación", func() { flows.NoteRecordingGame(database, game) })
 	}
 	publication, subscribed := r.Series.Status()
 	r.hasLosses = r.hasLosses || (subscribed && publication.Dropped > 0)
@@ -291,9 +300,24 @@ func (r *SeriesRecording) Finish() {
 	})
 }
 
+// unnoted devuelve, una vez, la base que aún no dice su juego. La primera toma
+// de un juego lento puede abrirse tarde y el relevo de storage cambia de base.
+func (r *SeriesRecording) unnoted() (database, game string) {
+	if r.worker == nil || r.game == "" || r.worker.Database() == r.gameNoted {
+		return "", ""
+	}
+	r.gameNoted = r.worker.Database()
+	return r.gameNoted, r.game
+}
+
 type closer func(attempted uint64, onConfirmed func(flows.SeriesStorageState)) flows.SeriesClose
 
 func (r *SeriesRecording) finishWith(close closer) {
+	// Aquí se escribe esperando: puede ser lo último antes de salir, y una toma
+	// cerrada recién abierta aún no ha pasado por CheckStorage.
+	if database, game := r.unnoted(); database != "" {
+		flows.NoteRecordingGame(database, game)
+	}
 	r.CheckStorage()
 	if !r.failed && r.worker != nil && r.worker.SessionEventsEnabled() {
 		for _, event := range r.tracker.Finish(r.events[:0], wallMs()) {

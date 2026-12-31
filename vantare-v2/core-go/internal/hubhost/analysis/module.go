@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"vantare/core/internal/flows"
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/strict"
 	"vantare/core/internal/ipc/files"
@@ -33,6 +34,8 @@ type Row struct {
 	StartedAtMs uint64 `json:"startedAtMs"`
 	SizeBytes   uint64 `json:"sizeBytes"`
 	Recording   bool   `json:"recording"`
+	// Game es "lmu" o "acc"; las grabaciones que no lo anotaron no lo llevan.
+	Game string `json:"game,omitempty" strict:"default"`
 }
 
 type statusReply struct {
@@ -267,7 +270,8 @@ func (m *Module) catalog() ([]Row, error) {
 			return nil, hostError(err)
 		}
 		m.created[id], m.paths[id] = stamp.created, path
-		rows = append(rows, Row{id, ms, uint64(info.Size()), filepath.Base(path) == recording})
+		rows = append(rows, Row{id, ms, uint64(info.Size()), filepath.Base(path) == recording,
+			flows.ReadRecordingGame(path)})
 	}
 	// Las rutas llegan ordenadas: a igual fecha, gana el nombre.
 	slices.SortStableFunc(rows, func(a, b Row) int { return cmp.Compare(b.StartedAtMs, a.StartedAtMs) })

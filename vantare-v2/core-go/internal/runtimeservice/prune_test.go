@@ -239,3 +239,16 @@ func TestDeletingThroughExclusiveRemovesTheLinkAndNeverItsTarget(t *testing.T) {
 		t.Fatal("se borra el enlace y solo el enlace")
 	}
 }
+
+func TestTheGameNoteGoesWithItsRecording(t *testing.T) {
+	s := newScratch(t)
+	s.file("series-1-1.duckdb", 1, 1)
+	s.file("series-2-1.duckdb", 1, 2)
+	kept := s.file("series-2-1.game", 3, 2)
+	gone := s.file("series-1-1.game", 3, 1)
+	stray := s.file("series-9-1.game", 3, 1)
+	pruned(t, s.dir, at2000, 2, maxBytes)
+	if exists(s.path("series-1-1.duckdb")) || exists(gone) || exists(stray) || !exists(kept) {
+		t.Fatal(exists(s.path("series-1-1.duckdb")), exists(gone), exists(stray), exists(kept))
+	}
+}

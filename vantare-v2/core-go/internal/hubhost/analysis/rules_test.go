@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -205,6 +206,29 @@ func TestCatalogRules(t *testing.T) {
 	}
 	if _, err := call(t, m, h, 1, "analysis.catalog", ""); kind(err) != "analysisTooMany" {
 		t.Fatal(err)
+	}
+}
+
+// El juego sale de la nota que deja el núcleo; sin ella, o rara, no se supone.
+func TestCatalogSaysTheGameOnlyWhenItWasNoted(t *testing.T) {
+	m, h, root := setup(t)
+	for name, note := range map[string]string{"1": "lmu", "2": "acc", "3": "", "4": "iracing"} {
+		base := filepath.Join(root, "series-170000000000"+name+"-1")
+		os.WriteFile(base+".duckdb", []byte("x"), 0o600)
+		if note != "" {
+			os.WriteFile(base+".game", []byte(note), 0o600)
+		}
+	}
+	payload, err := call(t, m, h, 1, "analysis.catalog", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var games []string
+	for _, row := range payload.(catalogReply).Recordings {
+		games = append(games, row.Game)
+	}
+	if want := []string{"", "", "acc", "lmu"}; !slices.Equal(games, want) {
+		t.Fatalf("%q", games)
 	}
 }
 

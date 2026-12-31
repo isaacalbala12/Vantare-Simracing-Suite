@@ -52,13 +52,15 @@ try {
         await page.goto(`${base}?escena=visual-${scheme}:${scene}`);
         await page.locator(".v-titlebar").waitFor();
         await provoke?.(page);
-        const notice = page.locator(".v-titlebar-notice > *").first();
+        const notice = page.locator(".v-titlebar-notice > .v-callout").first();
         await notice.waitFor({ timeout: 8000 }).catch(async (error) => {
           await page.screenshot({ path: resolve("test-results/fallo.png") });
           throw error;
         });
         await page.waitForTimeout(600);
-        const count = await page.locator(".v-titlebar-notice > *").count();
+        const count = await page
+          .locator(".v-titlebar-notice > .v-callout")
+          .count();
         assert.equal(count, name === "los-dos" ? 2 : 1, name);
         // Se ve uno solo y su título entero.
         const shown = await page

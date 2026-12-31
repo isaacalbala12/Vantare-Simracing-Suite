@@ -89,6 +89,17 @@ func TestFixtureAdmission(t *testing.T) {
 		math.Abs(p.Telemetry.EngineSpeedRadS.Value-3395.991911935684*(2*math.Pi)/60) >= 1e-6 {
 		t.Fatalf("sesión o telemetría inesperada: %+v %+v", s, p)
 	}
+	// El modelo del coche del jugador; si no es texto, hueco.
+	if p.Model != "ADE" {
+		t.Fatalf("modelo %q", p.Model)
+	}
+	broken := bytes.Clone(raw)
+	for i := range maxVehicles {
+		broken[telemetryBase+i*telemetryStride+modelOffset] = 1
+	}
+	if o, err = tr.observe(broken, "1.3.0.0", 0); err != nil || o.State.Player.Model != "" {
+		t.Fatalf("modelo ilegible: %v %q", err, o.State.Player.Model)
+	}
 	for _, edit := range []func([]byte){
 		func(b []byte) { binary.LittleEndian.PutUint32(b[1736:], 105) },
 		func(b []byte) { b[scoringBase+196] = 1 },

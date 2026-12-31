@@ -6,6 +6,39 @@ import (
 	"vantare/core/internal/domain"
 )
 
+// spent es el gasto real desde que se abre, sin esperar a meta.
+type spent struct {
+	on                bool // hay un tramo en marcha
+	from, start, last float64
+	per               float64 // el último medido; 0, aún ninguno
+}
+
+// measure sigue el tramo y da el último gasto medido, con media vuelta como
+// poco. Un repostaje o un hueco empiezan otro tramo sin olvidar el anterior.
+func (s *spent) measure(at position, level float64, ok bool, epsilon float64) float64 {
+	pos := float64(at.laps) + at.done
+	if !ok || !at.measured || !s.on || level > s.last+epsilon || pos < s.from {
+		*s = spent{ok && at.measured, pos, level, level, s.per}
+		return s.per
+	}
+	s.last = level
+	if n := pos - s.from; n >= spentLaps && s.start > level {
+		s.per = (s.start - level) / n
+	}
+	return s.per
+}
+
+// limit no deja que lo guardado pase de lo que el coche está gastando: el alto,
+// con holgura; el típico, que decide si se dice algo, sin ella. Sin gasto
+// medido no se usa.
+func limit(high, typical *float64, per float64) {
+	if per <= 0 {
+		*high, *typical = 0, 0
+	} else {
+		*high, *typical = min(*high, per*spentSlack*storedMargin), min(*typical, per)
+	}
+}
+
 // lapMeter mide el gasto de cada vuelta entre dos pasos por meta.
 type lapMeter struct {
 	at           position
@@ -145,6 +178,11 @@ const (
 	// leaveLaps es lo que un depósito lleno no da: la salida de boxes y lo que
 	// se mueve el cálculo. Sin él, tras llenar aún faltaría la misma parada.
 	leaveLaps = 0.3
+	// storedMargin es lo que se añade al consumo guardado, que ya es el alto.
+	storedMargin = 1.05
+	// Con spentLaps vueltas medidas desde que se abrió, el típico guardado no
+	// pasa de lo gastado por spentSlack.
+	spentLaps, spentSlack = 0.5, 1.10
 	// maxSaving es lo más que alguien ahorra de verdad por vuelta.
 	maxSaving = 0.12
 )
@@ -155,13 +193,20 @@ type tank struct {
 	used                          float64 // en esta vuelta; negativo, sin medir
 	at                            position
 	reserve                       Reserve
-	cut                           bool // la reserva no cabía
+	cut                           bool    // la reserva no cabía
+	stored                        bool    // el consumo es el guardado
+	typical                       float64 // entonces, el consumo sin márgenes
 }
 
-func makeTank(level, capacity, used float64, at position, s samples, estimate domain.Quality[float64], reserve Reserve) tank {
+func makeTank(level, capacity, used float64, at position, s samples, estimate domain.Quality[float64], stored, typical float64, reserve Reserve) tank {
 	rate, sigma := s.typical()
 	if v, ok := estimate.Current(); ok && finite(v) && s.count < minSamples && v > rate {
 		rate, sigma = v, max(sigma, lapSpread*v)
+	}
+	// Lo guardado solo entra sin ninguna vuelta propia.
+	own, fromStored := rate, false
+	if v := stored * storedMargin; s.count == 0 && finite(v) && v > rate {
+		rate, sigma, fromStored = v, max(sigma, lapSpread*v), true
 	}
 	// Una reserva que apenas deja tanda pediría parar sin fin: medio depósito
 	// como mucho.
@@ -169,7 +214,23 @@ func makeTank(level, capacity, used float64, at position, s samples, estimate do
 	if cut {
 		reserve = Reserve{Amount: capacity / 2}
 	}
-	return tank{level: level, capacity: capacity, rate: rate, spread: s.high - s.low, sigma: sigma, count: float64(s.count), used: used, at: at, reserve: reserve, cut: cut}
+	return tank{level: level, capacity: capacity, rate: rate, spread: s.high - s.low, sigma: sigma, count: float64(s.count), used: used, at: at, reserve: reserve, cut: cut, stored: fromStored, typical: max(own, typical)}
+}
+
+// short dice si no se llega ni con el consumo sin márgenes: el típico de lo
+// guardado, o el propio de la carrera si es mayor.
+func (t tank) short(laps int) bool {
+	rate, left := t.rate, 1.0
+	if t.stored {
+		rate = t.typical
+	}
+	if rate <= 0 {
+		return false
+	}
+	if t.at.measured {
+		left = 1 - t.at.done
+	}
+	return t.level < rate*(float64(laps-1)+left+t.reserve.Laps)+t.reserve.Amount
 }
 
 // atLeast sube el consumo si unas vueltas aparte dan claramente más.

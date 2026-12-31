@@ -87,6 +87,8 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
   const { settings } = view;
   const preview = usePreview();
   const key = settings.muteKey ? shown(settings.muteKey) : "";
+  // «Mucho» de un archivo se ve como Normal y no se toca.
+  const chatter = settings.chatter === "low" ? "low" : "normal";
   const missing = view.missingVoices.includes(settings.locale);
   const warning =
     state.notice ??
@@ -229,18 +231,27 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
       <div className="h-eng-low">
         <Apartado title={text.about}>
           <Fila
+            id="chatter"
             title={text.level}
             detail={
               <>
-                <span className="h-eng-line">{text.levelHelp.low}</span>
-                <span className="h-eng-line">{text.levelHelp.normal}</span>
+                <span className="h-eng-levels" aria-hidden="true">
+                  {(["low", "normal"] as const).map((value) => (
+                    <span key={value} data-off={value !== chatter || undefined}>
+                      {text.levelHelp[value]}
+                    </span>
+                  ))}
+                </span>
+                {/* Solo la elegida: el lector la dice al cambiar. */}
+                <span className="v-sr-only" role="status">
+                  {text.levelHelp[chatter]}
+                </span>
               </>
             }
           >
             <Segmented
               label={text.level}
-              // «Mucho» de un archivo se ve como Normal y no se toca.
-              value={settings.chatter === "low" ? "low" : "normal"}
+              value={chatter}
               options={(["low", "normal"] as const).map((value) => ({
                 value,
                 label: text.levels[value],

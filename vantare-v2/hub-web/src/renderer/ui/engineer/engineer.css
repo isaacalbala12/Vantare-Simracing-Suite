@@ -92,8 +92,32 @@
 .h-eng-low .h-apartado > header {
   min-height: 36px;
 }
-.h-eng-line {
-  display: block;
+/* La explicación va debajo, a todo el ancho; las dos ocupan la misma celda
+   para que la fila no cambie de alto al elegir. */
+.h-eng [data-fila="chatter"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  row-gap: 4px;
+}
+.h-eng [data-fila="chatter"] .h-fila-text {
+  display: contents;
+}
+.h-eng [data-fila="chatter"] .h-fila-actions {
+  grid-area: 1 / 2;
+}
+.h-eng [data-fila="chatter"] p {
+  grid-area: 2 / 1 / auto / -1;
+  margin: 0;
+}
+.h-eng-levels {
+  display: grid;
+}
+.h-eng-levels > span {
+  grid-area: 1 / 1;
+}
+.h-eng-levels > span[data-off] {
+  visibility: hidden;
 }
 .h-eng-alert {
   display: grid;

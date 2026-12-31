@@ -89,8 +89,8 @@ export const engineer = {
   level: "Cuánto habla",
   levels: { low: "Poco", normal: "Normal" },
   levelHelp: {
-    low: "Poco: solo coches al lado, banderas, limitador y últimos litros.",
-    normal: "Normal: además, medio depósito y la entrada y salida de boxes.",
+    low: "Solo coches al lado, banderas, limitador y últimos litros.",
+    normal: "Lo de Poco, más medio depósito y la entrada y salida de boxes.",
   },
   families: {
     spotter: [

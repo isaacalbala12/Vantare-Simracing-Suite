@@ -1,6 +1,6 @@
 /**
  * Capturas y repaso de la pantalla del Ingeniero y de sus créditos.
- *   bun scripts/capturas-ingeniero.ts <carpeta>
+ *   bun scripts/capturas-ingeniero.ts <carpeta> [casos separados por coma]
  */
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
@@ -11,6 +11,7 @@ import { sectionTab } from "./nav.ts";
 import { webQaPreview } from "./web-qa";
 
 const output = resolve(process.argv[2] ?? "test-results/capturas-ingeniero");
+const only = process.argv[3]?.split(",");
 const nav = (page: Page, name: RegExp) =>
   page.getByRole("navigation").getByRole("button", { name }).first().click();
 const cases = [
@@ -82,12 +83,32 @@ try {
         await page.screenshot({ path: resolve(output, file) });
         console.log(file);
       };
+      const heights = new Set<number>();
       for (const [name, scene, act] of cases) {
+        if (only && !only.includes(name)) continue;
         await page.goto(`${base}?escena=visual-${scheme}:${scene}`);
         await nav(page, /^Ingeniero/);
         await page.locator(".h-eng-big").waitFor();
         await act?.(page);
+        const row = page.locator('[data-fila="chatter"]');
+        if (await row.count()) {
+          const [height, lines] = await row.evaluate((node) => {
+            const text = node.querySelector(".h-eng-levels") as HTMLElement;
+            return [
+              node.getBoundingClientRect().height,
+              text.offsetHeight /
+                Number.parseFloat(getComputedStyle(text).lineHeight),
+            ];
+          });
+          assert.equal(Math.round(lines), 1, `${name} ${width}: una línea`);
+          heights.add(height);
+        }
         await shot(name, ".h-eng");
+      }
+      assert.ok(heights.size <= 1, `la fila cambia de alto: ${[...heights]}`);
+      if (only && !only.includes("creditos")) {
+        await context.close();
+        continue;
       }
       await page.goto(`${base}?escena=visual-${scheme}:ajustes-con-diseno`);
       await sectionTab(page, "Versión y ayuda");

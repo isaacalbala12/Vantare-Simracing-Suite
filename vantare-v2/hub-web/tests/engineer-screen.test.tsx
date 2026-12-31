@@ -132,11 +132,27 @@ it("offers only little and normal, and says what changes", async () => {
   expect(
     [...group.querySelectorAll("button")].map((item) => item.textContent),
   ).toEqual(["Poco", "Normal"]);
-  expect(screen.getByText(text.levelHelp.low)).toBeTruthy();
-  expect(screen.getByText(text.levelHelp.normal)).toBeTruthy();
   fireEvent.click(button("Poco"));
   expect(button("Poco").getAttribute("aria-pressed")).toBe("true");
   await waitFor(() => expect(host.saves()).toMatchObject([{ chatter: "low" }]));
+});
+
+it("explains only the chosen level and says it on choosing", async () => {
+  mount("encendido");
+  await ready(text.on);
+  const row = () => document.querySelector('[data-fila="chatter"]');
+  // Las dos ocupan su sitio, para que la fila no cambie de alto; se ve una.
+  const seen = () =>
+    [...(row()?.querySelectorAll(".h-eng-levels > span") ?? [])]
+      .filter((line) => !line.hasAttribute("data-off"))
+      .map((line) => line.textContent);
+  const heard = () => row()?.querySelector('[role="status"]')?.textContent;
+  expect(seen()).toEqual([text.levelHelp.normal]);
+  expect(heard()).toBe(text.levelHelp.normal);
+  expect(row()?.querySelectorAll(".h-eng-levels > span")).toHaveLength(2);
+  fireEvent.click(button("Poco"));
+  expect(seen()).toEqual([text.levelHelp.low]);
+  expect(heard()).toBe(text.levelHelp.low);
 });
 
 it("shows a saved high level as normal and keeps it", async () => {

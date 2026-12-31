@@ -57,7 +57,7 @@ export const engineer = {
 
   sound: "Cómo suena",
   voice: "Idioma",
-  voiceOnly: "Con voz solo en español",
+  voiceOnly: "Voz solo en español",
   writtenIn: "Idioma de los avisos",
   volume: "Volumen",
   radioNoise: "Ruido de radio",

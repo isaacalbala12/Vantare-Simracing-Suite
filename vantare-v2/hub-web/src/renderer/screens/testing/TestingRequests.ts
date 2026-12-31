@@ -31,7 +31,9 @@ export async function testingRequest(
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted();
     try {
-      const reply = await client.request(request, undefined, undefined, apply);
+      const reply = await (apply
+        ? client.request(request, undefined, undefined, true)
+        : client.request(request));
       signal.throwIfAborted();
       return reply;
     } catch (error) {

@@ -178,6 +178,12 @@ jobs:
         with:
           deno-version: 2.7.13
 
+      - name: Seed the esm.sh modules that differ between servers
+        run: python3 .github/scripts/seed_deno_cache.py
+
+      - name: Test the pinned Deno cache modules
+        run: python .github/scripts/test_seed_deno_cache.py
+
       - name: Test Testing Center agent workflow contract
         run: deno test --no-lock --allow-read=.github/workflows,.github/agents,supabase/tests/testing-center-agent-workflow-contract.test.ts supabase/tests/testing-center-agent-workflow-contract.test.ts
 
@@ -220,6 +226,9 @@ jobs:
       - uses: denoland/setup-deno@667a34cdef165d8d2b2e98dde39547c9daac7282
         with:
           deno-version: 2.7.13
+
+      - name: Seed the esm.sh modules that differ between servers
+        run: python3 .github/scripts/seed_deno_cache.py
       - name: Check Docker capability
         id: docker
         shell: bash

@@ -24,11 +24,6 @@ Los dos bloqueos del núcleo se reproducen (FAIL esperado) con
 Capturas pendientes y condiciones exactas:
 [microplan de fase 6](../../docs/superpowers/plans/2026-09-30-fase-6-acc-completo.md).
 Se necesitan repostaje/consumo, jugador en pista, estados/banderas/MP y >5 min
-de broadcasting con pausas/reinicio. No aceptar fase completa solo por el
-corpus de práctica con jugador parado.
-
-Depósito (#3049): el núcleo Go publica nivel y capacidad en litros. En esta
-captura `physics.fuel` = 62, `fuelXLap` = 3,6, `fuelEstimatedLaps` = 17,2222
-(= 62 / 3,6) y `maxFuel` = 120, el depósito del BMW M4 GT3. El manual de Kunos
-(v1.8.12) dice kg en `fuel` y litros en `fuelXLap`; no pueden ser ciertas las
-dos. Falta ver en pista que el nivel baja por vuelta lo que dice `fuelXLap`.
+de broadcasting con pausas/reinicio. Nivel/capacidad de fuel no tienen unidad
+en litros demostrada y no se publican como tales. No aceptar fase completa
+solo por el corpus de práctica con jugador parado.

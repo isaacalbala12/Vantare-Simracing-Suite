@@ -213,6 +213,9 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	if car.Class != nil {
 		use = domain.VirtualEnergy(car.Class.Name)
 	}
+	if photo.Origin.Source.Simulator == "acc" { // su clase es la copa, y no hay energía virtual
+		use = domain.EnergyUnused
+	}
 	hasEnergy := use == domain.EnergyUsed
 	f := &s.Player.Fuel
 	level, capacity, fuelOK := levels(f.LevelL, f.CapacityL)

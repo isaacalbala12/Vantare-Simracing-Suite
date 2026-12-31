@@ -1,15 +1,11 @@
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type {
-  EngineerPreviewResult,
-  EngineerView,
-} from "../../../contract/generated/contract";
+import type { EngineerPreviewResult } from "../../../contract/generated/contract";
 import { useHost } from "../../app/Host";
 import type { useEngineer } from "./data";
 
-/** La única frase que se pide para probar la voz. */
-export const testPhrase = (view: EngineerView) =>
-  view.phrases.find((phrase) => phrase.family === "spotter");
+/** La única frase que se pide para probar la voz: la prueba de radio. */
+export const testPhrase = "radio.check";
 
 // Lo que contesta un proceso que se está yendo o que aún no ha llegado.
 const notYet: EngineerPreviewResult[] = [
@@ -17,6 +13,8 @@ const notYet: EngineerPreviewResult[] = [
   "notRunning",
   "noAnswer",
   "old",
+  // Recién arrancado, la concesión puede no haberle llegado aún.
+  "noAccess",
 ];
 const retryMs = 1500;
 // Lo que vive el saludo desde «Encender», con todo: más tarde sería un aviso falso.
@@ -26,6 +24,12 @@ const helloMs = 10_000;
 type Hello = {
   end?: ReturnType<typeof setTimeout>;
   retry?: ReturnType<typeof setTimeout>;
+  /** Lo último que contestó sin poder sonar. */
+  last?: EngineerPreviewResult;
+  /** Hay una petición sin contestar. */
+  flying?: boolean;
+  /** Pasó su tiempo: esa petición es lo único que queda. */
+  over?: boolean;
 };
 
 type Request = {
@@ -100,6 +104,12 @@ export function useVoiceTest(state: ReturnType<typeof useEngineer>) {
   running.current = !!view?.running;
   // El de recién encendido. Vive aquí: al salir de la pantalla se olvida.
   const hello = useRef<Hello>(undefined);
+  // Lo que se dice si el saludo se acaba sin sonar. Solo si se le llegó a pedir
+  // y está en marcha: si no, la pantalla ya dice lo que pasa.
+  const giveUp = useCallback((last: EngineerPreviewResult | undefined) => {
+    if (last && running.current)
+      setResult(last === "noAccess" ? last : "noAnswer");
+  }, []);
   // Toca pedirlo.
   const [due, setDue] = useState(false);
   const drop = useCallback(() => {
@@ -116,25 +126,31 @@ export function useVoiceTest(state: ReturnType<typeof useEngineer>) {
     if (!due || !mine || !view || state.saving) return;
     if (!view.settings.enabled) return drop();
     if (!view.running || isPending) return;
-    const phrase = testPhrase(view);
     const { locale, volume } = view.settings;
-    if (!phrase || !volume || view.missingVoices.includes(locale))
-      return drop();
+    if (!volume || view.missingVoices.includes(locale)) return drop();
     setDue(false);
+    mine.flying = true;
     mutate({
-      intent: phrase.intent,
+      intent: testPhrase,
       judge: (answer) => {
         // Caducado o sustituido: lo que llegue no se enseña ni se repite.
         if (hello.current !== mine) return false;
+        mine.flying = false;
         if (!notYet.includes(answer)) {
           drop();
           return true;
+        }
+        mine.last = answer;
+        if (mine.over) {
+          drop();
+          giveUp(answer);
+          return false;
         }
         mine.retry = setTimeout(() => setDue(true), retryMs);
         return false;
       },
     });
-  }, [due, view, state.saving, isPending, mutate, drop]);
+  }, [due, view, state.saving, isPending, mutate, drop, giveUp]);
 
   return {
     sounding,
@@ -152,9 +168,13 @@ export function useVoiceTest(state: ReturnType<typeof useEngineer>) {
       if (enabled) {
         const mine: Hello = {};
         mine.end = setTimeout(() => {
+          // Con la respuesta de camino, decide ella: puede estar sonando.
+          if (mine.flying) {
+            mine.over = true;
+            return;
+          }
           drop();
-          // Sin marcha, la pantalla ya dice lo que pasa.
-          if (running.current) setResult("noAnswer");
+          giveUp(mine.last);
         }, helloMs);
         hello.current = mine;
         setDue(true);

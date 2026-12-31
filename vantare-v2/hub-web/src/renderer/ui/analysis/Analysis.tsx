@@ -236,7 +236,6 @@ function RecordingTable({
   open: (row: AnalysisRow) => void;
 }) {
   const scroll = useRef<HTMLDivElement>(null);
-  const head = useRef<HTMLTableRowElement>(null);
   const long = rows.length > allRows;
   const virtual = useVirtualizer({
     count: long ? rows.length : 0,
@@ -246,16 +245,6 @@ function RecordingTable({
     initialRect: { width: 1024, height: 640 },
     overscan: 8,
   });
-  // Las columnas no pueden bailar según las filas que haya dibujadas.
-  const [widths, setWidths] = useState<number[]>();
-  useEffect(() => {
-    if (!long || widths) return;
-    const measured = Array.from(
-      head.current?.cells ?? [],
-      (cell) => cell.offsetWidth,
-    );
-    if (measured.some(Boolean)) setWidths(measured);
-  }, [long, widths]);
   const items = long ? virtual.getVirtualItems() : [];
   const before = items[0]?.start ?? 0;
   const after = long ? virtual.getTotalSize() - (items.at(-1)?.end ?? 0) : 0;
@@ -278,12 +267,13 @@ function RecordingTable({
     <section className="h-panel h-an-tablepanel">
       <div className="h-an-scroll" ref={scroll}>
         <table
-          className="h-an-table"
+          // Anchos fijos: las columnas no bailan según las filas dibujadas.
+          className={long ? "h-an-table h-an-long" : "h-an-table"}
           aria-rowcount={long ? rows.length + 1 : undefined}
         >
           <caption className="v-sr-only">{t.recordings}</caption>
           <thead>
-            <tr ref={head}>
+            <tr>
               {[
                 [t.when2],
                 [t.circuit],
@@ -294,13 +284,8 @@ function RecordingTable({
                 [t.size, "h-an-number h-an-size"],
                 [t.state],
                 [t.open, "h-an-open"],
-              ].map(([label, name], column) => (
-                <th
-                  scope="col"
-                  key={label}
-                  className={name}
-                  style={widths && { width: widths[column] }}
-                >
+              ].map(([label, name]) => (
+                <th scope="col" key={label} className={name}>
                   {name === "h-an-open" ? (
                     <span className="v-sr-only">{label}</span>
                   ) : (

@@ -728,4 +728,6 @@ it("con más de 100 grabaciones solo dibuja las que se ven (#3049)", async () =>
   const drawn = screen.getAllByRole("row").length;
   expect(drawn).toBeGreaterThan(1);
   expect(drawn).toBeLessThan(100);
+  // Anchos fijos: si no, las columnas bailan al desplazar (visto en Chromium).
+  expect(screen.getByRole("table").classList.contains("h-an-long")).toBe(true);
 });

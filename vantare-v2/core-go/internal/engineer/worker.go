@@ -85,7 +85,8 @@ type Radio struct {
 	besideAt        time.Duration // la última vez que hubo alguien al lado
 	beside          bool          // y si lo ha habido
 	marks           marks
-	racing          bool        // la última foto es de una carrera en marcha
+	race            raceWatch
+	heard           heard       // lo último oído de los lados
 	trace           func(Trace) // solo para carreras simuladas; nil = nadie mira
 	sounding        Message     // el que suena, mientras activeDelivery != 0
 }
@@ -241,6 +242,11 @@ func (r *Radio) requeue(now time.Duration) {
 // seguridad sale siempre.
 func (r *Radio) allows(m *Message, now time.Duration) bool {
 	class := intents[m.Intent].class
+	// Un coche que acaba de desaparecer cuenta como presente medio segundo, para
+	// no rearmar el aviso; pero empezar a decirlo entonces sería decir algo falso.
+	if m.Intent.spotter() && r.families.seenAt < r.latestAt {
+		return false
+	}
 	if class == classSafety {
 		return !m.onceClear || r.families.side == IntentNone && (!r.beside || now-r.besideAt >= calm)
 	}
@@ -355,7 +361,8 @@ func (r *Radio) Clear() error {
 	r.queue.clear()
 	r.families.reset()
 	r.straight.cut()
-	r.momentFloor, r.fighting, r.onBrake, r.racing = classCompany, false, false, false
+	r.momentFloor, r.fighting, r.onBrake = classCompany, false, false
+	r.heard = heard{}
 	r.presentation = nil
 	r.connection, r.telemetryPlayer = ipc.EngineerConnectionDisconnected, false
 	r.spotter = ipc.SpotterDisabled
@@ -378,6 +385,10 @@ func (r *Radio) finishAudio(outcome ipc.AudioOutcome) {
 func (r *Radio) cancelAudio(why TraceReason) error {
 	if err := r.voice.stop(); err != nil {
 		return err
+	}
+	// Cortado antes de entenderse no cuenta como oído.
+	if r.activeDelivery != 0 && r.sounding.Intent.spotter() && r.latestAt-r.soundingAt < spotterGrace {
+		r.heard = heard{}
 	}
 	if r.activeDelivery != 0 {
 		r.traceActive(TraceCut, why)
@@ -489,8 +500,7 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 			r.straight.cut()
 		}
 		r.straight.observe(snapshot, now)
-		kind, known := snapshot.State.Session.Kind.Current()
-		r.racing = known && kind.Tag == domain.SessionKindRace && snapshot.State.SourceState == domain.SourceStateLive
+		r.race.see(snapshot, now)
 		if on := braking(snapshot); on != r.onBrake {
 			r.onBrake, r.brakeSince = on, now
 		}
@@ -506,6 +516,7 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 		applied = &late
 	}
 	messages, reset := r.families.evaluate(snapshot, applied, r.locale, now)
+	r.heard.see(r.families.raw, now)
 	if r.families.side != IntentNone {
 		r.besideAt, r.beside = now, true
 	}
@@ -552,8 +563,8 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 			message.Intent != PitEntry && message.Intent != PitExit && r.queue.has(message.Intent, message.subject) {
 			continue
 		}
-		// El lado volvió a ser el que se está diciendo: no hay nada que añadir.
-		if message.Intent.spotter() && r.hearing(message.Intent) {
+		// Lo recién oído sigue siendo verdad: no se repite.
+		if message.Intent.spotter() && r.heard.still(message.Intent, now) {
 			r.families.started(&message)
 			continue
 		}
@@ -667,6 +678,9 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 			r.decks.spend(message.Intent, message.Variant)
 		}
 		r.families.started(&message) // Confirmación visual, no acústica.
+		if message.Intent.spotter() {
+			r.heard.say(message.Intent, now)
+		}
 		r.record(&message, audio)
 		r.presentation = &message
 		r.traceMessage(TraceStarted, message, "")

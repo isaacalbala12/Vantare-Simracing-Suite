@@ -117,7 +117,7 @@ func (r *Radio) Preview(intent string, now time.Duration) ipc.PreviewResult {
 		return ipc.PreviewMuted
 	case r.settings.Volume == 0:
 		return ipc.PreviewNoVolume
-	case r.activeDelivery != 0 || previewable[i] == RadioCheck && r.racing:
+	case r.activeDelivery != 0 || previewable[i] == RadioCheck && r.race.blocks(now):
 		return ipc.PreviewBusy
 	}
 	// «Oír» toca la variante que venga, sin gastarla.

@@ -336,7 +336,8 @@ func TestCheckpointRestartDeduplicatesAndNeverRetreats(t *testing.T) {
 		t.Fatal("punto de control", *worker.Cursor())
 	}
 	second := frame(t, snapshot, journal, flows.NewConsumer(ack))
-	if applied := apply(worker, second); applied.Event == nil || applied.Event.Cursor.Index != 2 || *worker.Cursor() != journal.Tail() {
+	// Lo que quedó sin consumir antes del reinicio se confirma sin decirlo.
+	if applied := apply(worker, second); applied.Event != nil || worker.Cursor().Index != 2 || *worker.Cursor() != journal.Tail() {
 		t.Fatal("segundo")
 	}
 	apply(worker, first)

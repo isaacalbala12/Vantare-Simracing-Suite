@@ -358,12 +358,21 @@ func TestAfterTheWaitItSpeaksInTheCornerButNeverBraking(t *testing.T) {
 			t.Fatal(said)
 		}
 		asked := l.at
-		for l.at < asked+straightWait+time.Second { // parado el coche en la frenada
+		// En la curva sin freno aún no cabe; al cumplirse el plazo va frenando.
+		l.to(560)
+		for l.at < asked+straightWait-2*time.Second {
+			if said := l.still(); len(said) != 0 {
+				t.Fatal("antes del plazo", said)
+			}
+		}
+		l.pedal = 1
+		for l.at < asked+straightWait+2*time.Second {
 			if said := l.still(); len(said) != 0 {
 				t.Fatal("frenando", said)
 			}
 		}
-		if said := l.to(560); !one(said, intent) || len(voice.variants) != 1 {
+		l.pedal = 0.5
+		if said := l.still(); !one(said, intent) || len(voice.variants) != 1 {
 			t.Fatal(intent, "al soltar el freno", said)
 		}
 	}
@@ -493,13 +502,13 @@ func TestMomentFloor(t *testing.T) {
 		s := photo()
 		race(s, 9, 9)
 		c.change(s)
-		if got, _ := momentFloor(s, false); got != c.want {
+		if got, _ := momentFloor(s, false, false); got != c.want {
 			t.Error(name, got)
 		}
 	}
 	s := photo()
 	s.State.Session.Kind = domain.Reliable(domain.SessionKind{Tag: domain.SessionKindQualifying})
-	floor := func(flying bool) uint8 { got, _ := momentFloor(s, flying); return got }
+	floor := func(flying bool) uint8 { got, _ := momentFloor(s, flying, false); return got }
 	if floor(false) != classCompany || floor(true) != classMedium {
 		t.Error("vuelta lanzada")
 	}

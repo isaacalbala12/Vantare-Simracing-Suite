@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"os"
 	"slices"
 	"time"
 
@@ -23,6 +24,9 @@ const (
 	// frenando. lastCall es más que la frenada más larga.
 	straightWait = 7 * time.Second
 	lastCall     = 4 * time.Second
+	// stuckBrake es más que cualquier frenada: pasado el plazo de una frase, un
+	// freno pisado tanto seguido es un pie que descansa y no la retiene.
+	stuckBrake = 5 * time.Second
 )
 
 // DefaultSettings son los ajustes sin documento: apagado.
@@ -62,9 +66,15 @@ type Radio struct {
 	session         sessionKey  // la última vista en marcha
 	decks           decks
 	straight        straight
-	momentFloor     uint8       // lo que pide la pista según la última foto
-	fighting        bool        // y si es por una pelea
-	onBrake         bool        // el piloto va frenando ahora
+	momentFloor     uint8 // lo que pide la pista según la última foto
+	clock           finalClock
+	fighting        bool // y si es por una pelea
+	onBrake         bool // el piloto va frenando ahora
+	brakeSince      time.Duration
+	soundingAt      time.Duration // cuándo empezó el que suena
+	soundingFor     time.Duration // y lo que dura
+	badClips        map[string]bool
+	badNews         string      // el clip roto recién visto, para el siguiente aviso
 	trace           func(Trace) // solo para carreras simuladas; nil = nadie mira
 	sounding        Message     // el que suena, mientras activeDelivery != 0
 }
@@ -118,14 +128,17 @@ func (r *Radio) Seed(seed uint64) { r.decks = newDecks(seed) }
 
 func (r *Radio) voiceOn() bool { return r.settings.Volume > 0 && !r.muted && r.clipsConfigured }
 
-// prepare elige la variante que toca a un aviso, sin gastarla.
+// prepare elige la variante que toca a un aviso, sin gastarla. De los de
+// seguridad no se lee ningún clip: salen al momento y su duración no se mira.
 func (r *Radio) prepare(m *Message) {
 	voiced := r.voiceOn()
 	if m.chosen && m.voiced == voiced {
 		return
 	}
 	m.chosen, m.voiced, m.Variant, m.length, m.lengths = true, voiced, 0, textTime, [Variants]time.Duration{}
-	if m.Locale == LocaleEs {
+	if m.Locale == LocaleEs && intents[m.Intent].class == classSafety {
+		m.Variant, _ = r.pick(m.Intent, false)
+	} else if m.Locale == LocaleEs {
 		var length time.Duration
 		if m.Variant, length = r.pick(m.Intent, voiced); length > 0 {
 			m.length = length
@@ -152,11 +165,55 @@ func (r *Radio) pick(intent Intent, clips bool) (uint8, time.Duration) {
 			return variant, 0
 		}
 		length, err := r.voice.clip(LocaleEs, intent, variant)
-		if errorKind(err) != "NotFound" || err == nil {
-			return variant, length // un clip roto se intenta y se cuenta como fallo
+		if err == nil {
+			return variant, length
 		}
+		r.badClip(intent, variant, err)
 		skip |= 1 << variant
 	}
+}
+
+// badClip apunta una vez un clip que está y no vale. Que falte no se apunta.
+func (r *Radio) badClip(intent Intent, variant uint8, err error) {
+	name, _ := clipName(LocaleEs, intent, variant)
+	if errorKind(err) == "NotFound" || r.badClips[name] {
+		return
+	}
+	if r.badClips == nil {
+		r.badClips = map[string]bool{}
+	}
+	r.badClips[name] = true
+	r.badNews = fmt.Sprintf("voz %s: %v", name, err)
+	fmt.Fprintln(os.Stderr, "Engineer:", r.badNews)
+}
+
+// play toca la variante del aviso; si su clip falta o está roto, prueba otra y
+// deja en el aviso la que suena. Un fallo que no es del clip no se reintenta.
+func (r *Radio) play(m *Message, now time.Duration) (bool, error) {
+	for skip := uint8(0); ; {
+		played, err := r.voice.play(m.Locale, m.Intent, m.Variant, r.settings.Volume, r.settings.RadioNoise, now)
+		if err == nil || errorKind(err) == "Other" {
+			return played, err
+		}
+		r.badClip(m.Intent, m.Variant, err)
+		skip |= 1 << m.Variant
+		variant, ok := r.decks.peek(m.Intent, skip)
+		if !ok {
+			return false, err
+		}
+		m.Variant = variant
+	}
+}
+
+// requeue devuelve a la cola lo que se ha cortado antes de entenderse, con la
+// vida que le quedaba. Un coche al lado no se repite: se vuelve a mirar.
+func (r *Radio) requeue(now time.Duration) {
+	m := r.sounding
+	if r.activeDelivery == 0 || m.Intent.spotter() || (now-r.soundingAt)*2 >= r.soundingFor || m.deadline <= now {
+		return
+	}
+	m.ExpiresAt = m.deadline
+	r.queue.submit(m)
 }
 
 // allows se pregunta al ir a hablar, no al encolar: nivel, pelea y recta. La
@@ -177,8 +234,10 @@ func (r *Radio) allows(m *Message, now time.Duration) bool {
 		}
 		return false
 	}
-	// Nunca se empieza frenando, ni escrito ni sin mapa.
-	if r.onBrake {
+	// Nunca se empieza frenando, ni escrito ni sin mapa; salvo el pie que
+	// descansa en el freno, cuando ya ha pasado su plazo.
+	due := m.ExpiresAt-now <= lastCall || m.waiting && now-m.since >= straightWait
+	if r.onBrake && !(due && now-r.brakeSince >= stuckBrake) {
 		return r.hold(m, now)
 	}
 	if !r.straight.mapped() {
@@ -186,7 +245,7 @@ func (r *Radio) allows(m *Message, now time.Duration) bool {
 	}
 	r.prepare(m)
 	switch {
-	case m.ExpiresAt-now <= lastCall || m.waiting && now-m.since >= straightWait:
+	case due:
 		// Mejor en curva que callado; de las que quedan, la más corta.
 		r.shortest(m)
 		return true
@@ -397,10 +456,12 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 			r.straight.cut()
 		}
 		r.straight.observe(snapshot, now)
-		r.onBrake = braking(snapshot)
+		if on := braking(snapshot); on != r.onBrake {
+			r.onBrake, r.brakeSince = on, now
+		}
 		r.momentFloor, r.fighting = classCompany, false
 		if snapshot.State.SourceState == domain.SourceStateLive && snapshot.State.Player != nil {
-			r.momentFloor, r.fighting = momentFloor(snapshot, r.straight.flying)
+			r.momentFloor, r.fighting = momentFloor(snapshot, r.straight.flying, r.clock.see(snapshot))
 		}
 	}
 	messages, reset := r.families.evaluate(snapshot, applied, r.locale, now)
@@ -498,16 +559,19 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		}
 		r.prepare(&message)
 		// Su vida cuenta desde que se dice, aunque haya esperado.
+		if message.deadline == 0 {
+			message.deadline = message.ExpiresAt
+		}
 		if message.ExpiresAt < math.MaxInt64 {
 			message.ExpiresAt = max(message.ExpiresAt, now+message.Intent.TTL())
 		}
 		*r.queue.active = message
 		if preempted {
+			r.requeue(now)
 			if err := r.cancelAudio(TracePreempted); err != nil {
 				return err
 			}
 		}
-		line := message.json()
 		r.voiceError = ""
 		played := false
 		var playErr error
@@ -518,7 +582,12 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		case message.Locale != LocaleEs:
 			// Sin voz grabada en ese idioma: texto, y no es un fallo.
 		default:
-			played, playErr = r.voice.play(message.Locale, message.Intent, message.Variant, r.settings.Volume, r.settings.RadioNoise, now)
+			played, playErr = r.play(&message, now)
+			*r.queue.active = message
+		}
+		line := message.json()
+		if r.badNews != "" {
+			r.voiceError, r.badNews = r.badNews, ""
 		}
 		audio := ipc.AudioOutcomeDisabled
 		switch {
@@ -550,7 +619,13 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		r.presentation = &message
 		r.traceMessage(TraceStarted, message, "")
 		if audio == ipc.AudioOutcomeStarted {
-			r.sounding = message
+			r.sounding, r.soundingAt, r.soundingFor = message, now, message.length
+			if intents[message.Intent].class == classSafety && !message.Intent.spotter() {
+				// Solo el que suena: para saber si un coche al lado lo pisa antes de entenderse.
+				if length, err := r.voice.clip(message.Locale, message.Intent, message.Variant); err == nil {
+					r.soundingFor = min(length, message.Intent.TTL())
+				}
+			}
 			r.activeDelivery, r.activeKey = r.deliveryID, sessionKey{message.subject.epoch, message.subject.session}
 			return nil
 		}

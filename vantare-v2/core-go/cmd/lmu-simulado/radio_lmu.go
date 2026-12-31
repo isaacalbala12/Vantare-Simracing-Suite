@@ -69,6 +69,7 @@ func guionLMU() *guion {
 		{en: 80, aviso: engineer.Blue, tras: []engineer.Intent{engineer.Yellow}, que: "la azul espera a la amarilla"},
 		{en: 95, aviso: engineer.Yellow, cortado: true, que: "amarilla que el spotter va a pisar", motivo: engineer.TracePreempted},
 		{en: 95.5, aviso: engineer.CarLeft, que: "coche al lado mientras suena la amarilla"},
+		{en: 95.5, aviso: engineer.Yellow, tras: []engineer.Intent{engineer.CarLeft}, puedeCortarse: true, que: "la amarilla pisada se repite entera"},
 		{en: 100, aviso: engineer.CarLeft, cortado: true, que: "coche a la izquierda"},
 		{en: 100.5, aviso: engineer.ThreeWide, que: "otro aviso urgente encima del urgente"},
 		{en: 129.5, aviso: engineer.Yellow, que: "amarilla justo antes de meta"},

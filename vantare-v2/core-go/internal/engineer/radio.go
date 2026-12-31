@@ -13,6 +13,11 @@ import (
 // MaxPending es la capacidad de la cola de avisos.
 const MaxPending = 8
 
+// maxFactAge es cuántas fotos puede haber pasado un hecho de boxes para que aún
+// se diga: unos 5 s a las 60 por segundo del núcleo. En marcha llegan con pocas
+// fotos de atraso, y 5 s cubren un tirón sin contar una parada que ya es pasado.
+const maxFactAge = 300
+
 type Locale int
 
 const (
@@ -79,6 +84,8 @@ type Message struct {
 	lengths [Variants]time.Duration
 	waiting bool // espera hueco desde since
 	since   time.Duration
+	// deadline es cuándo caducaba antes de empezar a decirse.
+	deadline time.Duration
 }
 
 // Text es el de la variante elegida.
@@ -197,7 +204,7 @@ func (q *Queue) next(now time.Duration) (message Message, preempted, ok bool) {
 		return Message{}, false, false
 	}
 	if q.active != nil {
-		if q.pending[best].Intent.Priority() != 3 || q.active.Intent.Priority() == 3 {
+		if !preempts(q.pending[best].Intent, q.active.Intent) {
 			return Message{}, false, false
 		}
 		preempted = true
@@ -207,6 +214,15 @@ func (q *Queue) next(now time.Duration) (message Message, preempted, ok bool) {
 	active := message
 	q.active = &active
 	return message, preempted, true
+}
+
+// preempts: la seguridad corta lo que no lo es. Entre ellos no se cortan, salvo
+// el coche al lado, que corta banderas y limitador.
+func preempts(next, sounding Intent) bool {
+	if next.spotter() {
+		return !sounding.spotter()
+	}
+	return intents[next].class == classSafety && intents[sounding].class != classSafety
 }
 
 func (q *Queue) stands(m Message, snapshot *domain.Snapshot, sounding bool) bool {
@@ -287,7 +303,7 @@ func (f *families) evaluate(snapshot *domain.Snapshot, applied *Applied, locale 
 	found := f.found[:0]
 	car := snapshot.State.PlayerCar()
 	if event := applied.Event; event != nil && car != nil && event.Cursor.Epoch == snapshot.Epoch &&
-		event.Sequence <= snapshot.Sequence && (subject{event.Cursor.Epoch, event.Session, event.Car}) == context &&
+		event.Sequence <= snapshot.Sequence && snapshot.Sequence-event.Sequence <= maxFactAge && (subject{event.Cursor.Epoch, event.Session, event.Car}) == context &&
 		car.InPits == domain.Reliable(event.InPits) {
 		if event.InPits {
 			found = append(found, PitEntry)

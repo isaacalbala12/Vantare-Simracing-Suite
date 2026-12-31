@@ -20,9 +20,28 @@ func levelFloor(chatter string) uint8 {
 	return classCompany
 }
 
+// finalClock recuerda que el reloj entró en los últimos segundos: con él a 0 la
+// carrera por tiempo sigue en su última vuelta, pero un 0 que nunca bajó es un
+// dato que la fuente no tiene (ACC lo da así).
+type finalClock struct {
+	session sessionKey
+	closing bool
+}
+
+func (c *finalClock) see(snapshot *domain.Snapshot) bool {
+	if key := (sessionKey{snapshot.Epoch, snapshot.State.Session.ID}); key != c.session {
+		c.session, c.closing = key, false
+	}
+	if left, ok := snapshot.State.Session.RemainingS.Current(); ok && left > 0 {
+		c.closing = left <= lastSeconds
+	}
+	return c.closing
+}
+
 // momentFloor es la clase mínima que pide lo que está pasando en pista, y si es
-// por una pelea. Lo que no se sabe no cuenta.
-func momentFloor(snapshot *domain.Snapshot, flying bool) (uint8, bool) {
+// por una pelea. Lo que no se sabe no cuenta. closing dice que el reloj de esta
+// sesión ya estuvo en sus últimos segundos.
+func momentFloor(snapshot *domain.Snapshot, flying, closing bool) (uint8, bool) {
 	session := &snapshot.State.Session
 	car := snapshot.State.PlayerCar()
 	kind, ok := session.Kind.Current()
@@ -49,7 +68,7 @@ func momentFloor(snapshot *domain.Snapshot, flying bool) (uint8, bool) {
 		if left, ok := session.LapsRemaining.Current(); ok && left <= 2 {
 			return classMedium, false
 		}
-		if left, ok := session.RemainingS.Current(); ok && left > 0 && left <= lastSeconds {
+		if left, ok := session.RemainingS.Current(); ok && (left > 0 && left <= lastSeconds || left == 0 && closing) {
 			return classMedium, false
 		}
 	}

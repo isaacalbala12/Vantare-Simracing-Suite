@@ -321,7 +321,9 @@ func TestQueue(t *testing.T) {
 		t.Fatal("coalescencia")
 	}
 	q.submit(message(t, Yellow, s))
-	nothing(t, &q, 0) // una bandera no interrumpe
+	selected(t, &q, 0, Yellow, true) // la seguridad corta lo que no lo es
+	q.submit(message(t, EngageLimiter, s))
+	nothing(t, &q, 0) // bandera y limitador no se cortan
 	q.submit(message(t, CarLeft, s))
 	selected(t, &q, 0, CarLeft, true)
 	q.submit(message(t, CarRight, s))
@@ -329,7 +331,7 @@ func TestQueue(t *testing.T) {
 	q.finish()
 	selected(t, &q, 0, CarRight, false)
 	q.finish()
-	selected(t, &q, 0, Yellow, false)
+	selected(t, &q, 0, EngageLimiter, false)
 	q.clear()
 	q.submit(message(t, PitExit, s))
 	q.submit(message(t, PitEntry, s))

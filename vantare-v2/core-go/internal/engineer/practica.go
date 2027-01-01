@@ -32,11 +32,15 @@ func safePracticeLaps(level, mean, sigma float64, count int) int {
 	}
 	for n := min(64, int(level/mean)); n >= 1; n-- {
 		fn := float64(n)
-		if (fn+practiceCushionLaps)*mean+3*sigma*math.Sqrt(fn+fn*fn/float64(count)) <= level {
+		if level >= lapResource(fn, mean, sigma, count) {
 			return n
 		}
 	}
 	return 0
+}
+
+func lapResource(laps, mean, sigma float64, count int) float64 {
+	return (laps+practiceCushionLaps)*mean + 3*sigma*math.Sqrt(laps+laps*laps/float64(count))
 }
 
 // fuelStats resume Fuel.History con la dispersión y el ajuste reciente de

@@ -25,6 +25,12 @@ type intentSpec struct {
 }
 
 var intents = [...]intentSpec{
+	MissedEntry: {"strategy.missed_entry", 3, classSafety, 5 * time.Second,
+		[Variants]string{"Te has pasado la entrada de boxes.", "Te has pasado la entrada de boxes.", "Se te ha pasado la entrada de boxes.", "Te has saltado la entrada de boxes.", "Te has pasado boxes."}, [3]string{}},
+	MissedEntryOneMoreLap: {"strategy.missed_entry_one_more_lap", 3, classSafety, 5 * time.Second,
+		[Variants]string{"Te da para una vuelta más.", "Te da para una vuelta más.", "Te da para otra vuelta.", "Llegas a la próxima vuelta.", "Entra la próxima que te da."}, [3]string{}},
+	MissedEntryNotEnough: {"strategy.missed_entry_not_enough", 3, classSafety, 5 * time.Second,
+		[Variants]string{"No llegas a otra vuelta.", "No llegas a otra vuelta.", "No te da para otra vuelta.", "No llegas a la próxima vuelta.", "Con esto no llegas a otra vuelta."}, [3]string{}},
 	PitExitNoRefuel: {"pitstops.exit_no_refuel", 1, classImportant, 10 * time.Second,
 		[Variants]string{"No has repostado.", "No has repostado.", "Has salido sin repostar.", "Has salido sin repostar.", "No te han echado combustible."}, [3]string{}},
 	FuelLaps5: {"fuel.laps_5", 1, classMedium, 30 * time.Second,
@@ -381,7 +387,8 @@ func (i Intent) spotter() bool      { return i.beside() || i.clears() || i == St
 func (i Intent) flag() bool {
 	return i == Yellow || i == Blue || i >= YellowSector1 && i <= StoppedCar
 }
-func (i Intent) stopAdvice() bool   { return i >= BoxNowOrNext && i <= NoStopNeeded }
+func (i Intent) stopAdvice() bool   { return i >= BoxNowOrNext && i <= NoStopNeeded || i.missedEntry() }
+func (i Intent) missedEntry() bool  { return i >= MissedEntry && i <= MissedEntryNotEnough }
 func (i Intent) windowAdvice() bool { return i >= PitInFive && i < WindowLast+windowClipCount }
 func (i Intent) fuelEnergy() bool   { return i >= FuelLaps5 && i <= EnergyHalf }
 func (i Intent) requiresClip() bool {

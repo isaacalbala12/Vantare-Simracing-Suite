@@ -410,6 +410,8 @@ func (r *Radio) holds(m Message, snapshot *domain.Snapshot) bool {
 	switch {
 	case m.Intent.fuelEnergy():
 		return m.same(snapshot) && r.practice.holds(m, snapshot)
+	case m.Intent == MissedEntryOneMoreLap || m.Intent == MissedEntryNotEnough:
+		return m.same(snapshot) && m.stopLap == r.stop.missed.followLap && r.stop.missedFollowup(r.latestAt) == m.Intent
 	case m.Intent.stopAdvice():
 		return m.same(snapshot) && r.stopDue(m.Intent) && (m.Intent == NoStopNeeded ||
 			m.stopLap == r.stop.targetLap(m.Intent) && m.stopLast == r.stop.last)
@@ -758,6 +760,12 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 	if fresh || reset {
 		r.stop.see(snapshot, now)
 		r.stop.useEntry(snapshot, r.pitEntry.track.length, r.pitEntry.entry)
+		if r.settings.Enabled && r.settings.Strategy && r.voiceOn() {
+			r.stop.seeMissedEntry(snapshot, now, r.pitEntry.track.length, r.pitEntry.entry)
+		} else {
+			r.stop.missed.resetCrossing()
+			r.stop.missed.followUntil = 0
+		}
 		r.practice.see(snapshot, r.can, r.fuelPracticeOn())
 		if r.settings.Enabled && r.settings.Strategy && r.voiceOn() {
 			r.refuel.see(snapshot)
@@ -906,6 +914,7 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 			r.families.started(&r.sounding)
 			r.heardNow(&r.sounding, r.soundingAt)
 		}
+		r.queueMissedEntryFollowup(now)
 		r.finishAudio(ipc.AudioOutcomeFinished)
 		r.queue.finish()
 	}
@@ -995,6 +1004,10 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 			r.decks.spend(message.Intent, message.Variant)
 		}
 		r.families.started(&message) // Confirmación visual, no acústica.
+		if message.Intent == MissedEntry {
+			r.stop.missed.followLap = message.stopLap
+			r.stop.missed.followUntil = now + 2*MissedEntry.TTL()
+		}
 		if message.Intent.windowAdvice() {
 			r.stop.window.started(message.Intent)
 		}

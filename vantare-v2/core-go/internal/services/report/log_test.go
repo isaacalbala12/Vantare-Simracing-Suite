@@ -3,8 +3,10 @@ package report
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/jsonx"
@@ -172,8 +174,26 @@ func TestATamperedStoredLogIsNotSent(t *testing.T) {
 	}
 }
 
+// fakeObserve evita abrir powershell.exe en pruebas que no comprueban la captura real.
+// Triage.observe es privado para no abrir esa puerta en el código de producto.
+func fakeObserve(t *testing.T, log *triage.Triage) {
+	t.Helper()
+	field := reflect.ValueOf(log).Elem().FieldByName("observe")
+	if !field.IsValid() {
+		t.Fatal("triage.Triage no tiene el campo observe")
+	}
+	fake := reflect.MakeFunc(field.Type(), func([]reflect.Value) []reflect.Value {
+		seen := reflect.New(field.Type().Out(0)).Elem()
+		seen.FieldByName("System").Set(reflect.ValueOf(map[string]any{}))
+		seen.FieldByName("Game").SetString("none")
+		return []reflect.Value{seen, reflect.Zero(field.Type().Out(1))}
+	})
+	reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem().Set(fake)
+}
+
 func TestTheWholeEnvelopeFitsTheRequestLimit(t *testing.T) {
 	var log triage.Triage
+	fakeObserve(t, &log)
 	for range 2000 {
 		log.Record(100, true, "request")
 	}

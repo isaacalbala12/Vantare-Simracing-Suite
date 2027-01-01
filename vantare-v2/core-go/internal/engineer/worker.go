@@ -93,6 +93,8 @@ type Radio struct {
 	stillAt      time.Duration // cuándo toca «sigue ahí»; 0, todavía no
 	startSide    Intent        // los lados al empezar el que suena
 	stop         stopWatch
+	stopSubject  subject
+	refuel       pitRefuel
 	road         road // coches lentos y parados delante
 	// voiced recuerda qué avisos de Extra tienen voz: 0 sin mirar, 1 sí, 2 no.
 	voiced   [len(intents)]uint8
@@ -313,7 +315,8 @@ func (r *Radio) allows(m *Message, now time.Duration) bool {
 		}
 		return false
 	}
-	if m.Intent.windowAdvice() && (!r.voiceOn() || r.families.side != IntentNone || r.queue.waitingFlag()) {
+	if m.Intent == PitExitNoRefuel && !r.voiceOn() ||
+		m.Intent.windowAdvice() && (!r.voiceOn() || r.families.side != IntentNone || r.queue.waitingFlag()) {
 		return false
 	}
 	// Nunca se empieza frenando, ni escrito ni sin mapa; salvo el pie que
@@ -521,13 +524,18 @@ func (r *Radio) VoiceError() string { return r.voiceError }
 
 // Clear retira cola, presentación y audio.
 func (r *Radio) Clear() error {
+	r.stop, r.stopSubject = stopWatch{}, subject{}
+	return r.clear()
+}
+
+func (r *Radio) clear() error {
+	r.refuel = pitRefuel{}
 	r.queue.clear()
 	r.families.reset()
 	r.straight.cut()
 	r.momentFloor, r.fighting, r.onBrake = classCompany, false, false
 	r.forgetSides()
 	r.road.forget()
-	r.stop = stopWatch{}
 	r.voiced = [len(intents)]uint8{}
 	r.presentation = nil
 	r.connection, r.telemetryPlayer = ipc.EngineerConnectionDisconnected, false
@@ -651,9 +659,18 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 	revision := [2]uint64{snapshot.Epoch, snapshot.Sequence}
 	fresh := r.revision == nil || *r.revision != revision
 	if fresh {
-		if now-r.latestAt > staleAfter {
-			r.stop.last, r.stop.hasMiddle = 0, false
-			r.stop.window.first, r.stop.window.last = 0, 0
+		var about subject
+		if car := snapshot.State.PlayerCar(); car != nil {
+			about = subject{snapshot.Epoch, snapshot.State.Session.ID, car.ID}
+		}
+		if about != r.stopSubject {
+			r.stop, r.stopSubject = stopWatch{}, about
+		} else if now-r.latestAt > staleAfter {
+			r.stop.interrupt()
+			r.refuel = pitRefuel{}
+			if about.session == 0 {
+				r.stop = stopWatch{}
+			}
 		}
 		r.marks.see(snapshot)
 		r.revision, r.latestAt, r.sourceStale = &revision, now, false
@@ -704,7 +721,11 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 		r.alongside.see(snapshot, r.families.moving, now)
 	}
 	if reset {
-		r.stop = stopWatch{}
+		r.stop.interrupt()
+		r.refuel = pitRefuel{}
+		if r.stopSubject.session == 0 {
+			r.stop = stopWatch{}
+		}
 		r.queue.clear()
 		// Solo lo oído: los tiempos de cada lado siguen, o el primer parpadeo
 		// contaría como medio segundo libre.
@@ -714,6 +735,11 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 	}
 	if fresh || reset {
 		r.stop.see(snapshot, now)
+		if r.settings.Enabled && r.settings.Strategy && r.voiceOn() {
+			r.refuel.see(snapshot)
+		} else {
+			r.refuel = pitRefuel{}
+		}
 	}
 	// Lo que suena se acaba, pero si ha dejado de ser verdad no vuelve a la cola.
 	if r.activeDelivery != 0 && !r.sounding.Intent.spotter() {
@@ -767,6 +793,13 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 		}
 	}
 	for _, message := range messages {
+		if message.Intent == PitExit && r.refuel.exit != 0 && applied.Event != nil &&
+			applied.Event.Sequence > r.refuel.inside && applied.Event.Sequence <= r.refuel.exit && r.voiceOn() {
+			if r.can(PitExitNoRefuel) {
+				message.Intent = PitExitNoRefuel
+			}
+			r.refuel.exit = 0
+		}
 		// Una condición que sigue esperando conserva su edad: repetirla en cada
 		// foto la volvería eterna. Cada paso por boxes sí es uno nuevo.
 		if !r.settings.Enabled || !r.enabled(message.Intent) ||
@@ -808,7 +841,11 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 			}
 		}
 		if !r.sourceStale {
-			if err := r.Clear(); err != nil {
+			r.stop.interrupt()
+			if r.stopSubject.session == 0 {
+				r.stop = stopWatch{}
+			}
+			if err := r.clear(); err != nil {
 				return err
 			}
 			r.sourceStale, r.connection = true, ipc.EngineerConnectionStale
@@ -878,11 +915,6 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 			played, playErr = r.play(&message, now)
 			*r.queue.active = message
 		}
-		if message.Intent.requiresClip() && !played {
-			r.queue.finish()
-			continue
-		}
-		line := message.json()
 		if r.badNews != "" {
 			r.voiceError, r.badNews = r.badNews, ""
 		}
@@ -894,11 +926,27 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 			if errorKind(playErr) == "NotFound" {
 				audio = ipc.AudioOutcomeMissing
 			}
-			line["voice_error"] = errorKind(playErr)
 		case played:
 			audio = ipc.AudioOutcomeStarted
 		case r.voiceOn() && message.Locale != LocaleEs:
 			audio = ipc.AudioOutcomeUnavailable
+		}
+		if message.Intent.requiresClip() && !played {
+			if playErr != nil {
+				if message.Intent != PitExitNoRefuel {
+					r.stop.audioFailed(message.Intent, now)
+				}
+				fmt.Fprintln(os.Stderr, "Engineer:", r.voiceError)
+			}
+			r.queue.finish()
+			continue
+		}
+		if played {
+			delete(r.stop.audioFailures, message.Intent)
+		}
+		line := message.json()
+		if playErr != nil {
+			line["voice_error"] = errorKind(playErr)
 		}
 		line["voice"] = audio
 		data, err := jsonx.Marshal(line)

@@ -217,6 +217,9 @@ func TestFuelUsesReliableLevelsAndRearms(t *testing.T) {
 		{domain.Quality[float64]{}, reliableL(40), IntentNone},
 	} {
 		f.reset()
+		// El medio depósito hay que verlo bajar desde más de la mitad.
+		s.State.Player.Fuel = domain.Fuel{LevelL: reliableL(30), CapacityL: reliableL(40)}
+		say(&f, s, 0)
 		s.State.Player.Fuel = domain.Fuel{LevelL: c.level, CapacityL: c.capacity, LapsLeft: reliableL(0.1)}
 		var want []Intent
 		if c.want != IntentNone {

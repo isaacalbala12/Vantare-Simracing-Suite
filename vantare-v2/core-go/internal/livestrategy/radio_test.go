@@ -335,8 +335,8 @@ func TestR13VentanaYCuentaPorRadio(t *testing.T) {
 				base := medidaVoz{avisos: make(map[string]int)}
 				full := medidaVoz{avisos: make(map[string]int), ventana: true}
 				dryBase, dryFull, extraBase, extraFull, diferencias := 0, 0, 0, 0, 0
-				for range carreras {
-					seed := rand.Uint64()
+				for i := range uint64(carreras) {
+					seed := 400001 + i // las mismas siempre: un fallo se puede repetir
 					g := rand.New(rand.NewPCG(seed, 0))
 					laps := 29 + g.IntN(25)
 					r := orderRace(seed, laps, timed, 0, .01+.02*g.Float64(), g.Float64()*.12)

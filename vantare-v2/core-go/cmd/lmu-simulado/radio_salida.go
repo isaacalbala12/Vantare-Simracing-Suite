@@ -47,9 +47,14 @@ func nombreClip(i engineer.Intent, variante uint8) string {
 
 // cargarClips lee la voz grabada, le pone la radio del producto y la lleva a la
 // frecuencia de la mezcla. Las variantes que no estén quedan mudas.
-func cargarClips(dir string) (map[claveClip]clip, error) {
+// Devuelve también cuántos clips pertenecen a Intents+Extra para no alterar el
+// registro de los guiones anteriores.
+func cargarClips(dir string) (map[claveClip]clip, int, error) {
 	clips := map[claveClip]clip{}
-	for _, intent := range slices.Concat(engineer.Intents, engineer.Extra) {
+	base := slices.Concat(engineer.Intents, engineer.Extra)
+	todos := append(slices.Clone(base), clipsFase2()...)
+	grabadasBase := 0
+	for idx, intent := range todos {
 		for variante := uint8(1); variante <= engineer.Variants; variante++ {
 			ruta := filepath.Join(dir, filepath.FromSlash(nombreClip(intent, variante)))
 			b, err := os.ReadFile(ruta)
@@ -57,13 +62,13 @@ func cargarClips(dir string) (map[claveClip]clip, error) {
 				continue
 			}
 			if err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 			// RadioWAV exige lo mismo que el producto: lo que aquí no entra,
 			// tampoco sonaría en el juego.
 			wav, dura, err := engineer.RadioWAV(b, radioRuido)
 			if err != nil {
-				return nil, fmt.Errorf("%s: %w", ruta, err)
+				return nil, 0, fmt.Errorf("%s: %w", ruta, err)
 			}
 			le := binary.LittleEndian
 			canales, hz := int(le.Uint16(wav[22:])), int(le.Uint32(wav[24:]))
@@ -72,9 +77,22 @@ func cargarClips(dir string) (map[claveClip]clip, error) {
 				muestras[i] = int16(le.Uint16(wav[44+2*canales*i:]))
 			}
 			clips[claveClip{intent, variante}] = clip{remuestrear(muestras, hz, radioHz), dura}
+			if idx < len(base) {
+				grabadasBase++
+			}
 		}
 	}
-	return clips, nil
+	return clips, grabadasBase, nil
+}
+
+func clipsFase2() []engineer.Intent {
+	var out []engineer.Intent
+	for i := engineer.BoxNowOrNext; i <= engineer.MissedEntryNotEnough; i++ {
+		if i.Key() != "" {
+			out = append(out, i)
+		}
+	}
+	return out
 }
 
 // remuestrear basta en lineal: la radio ya ha quitado los agudos.
@@ -203,7 +221,7 @@ func radioSimulada(args []string, salida io.Writer) error {
 	if *clipsDir == "" || *destino == "" {
 		return errors.New("hacen falta -clips y -salida")
 	}
-	clips, err := cargarClips(*clipsDir)
+	clips, grabadasBase, err := cargarClips(*clipsDir)
 	if err != nil {
 		return err
 	}
@@ -222,7 +240,14 @@ func radioSimulada(args []string, salida io.Writer) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", g.nombre, err)
 		}
-		r := registro(g, b, *semilla, len(clips))
+		grabadas := grabadasBase
+		if g.estrategia {
+			grabadas = len(clips)
+		}
+		r := registro(g, b, *semilla, grabadas)
+		if g.estrategia {
+			r.Voces = (len(engineer.Intents) + len(engineer.Extra) + len(clipsFase2())) * engineer.Variants
+		}
 		muestras := mezclar(g.dura, b.dichos, clips)
 		pcm := make([]byte, 2*len(muestras))
 		for i, v := range muestras {
@@ -263,7 +288,9 @@ func radioSimulada(args []string, salida io.Writer) error {
 	if err := os.WriteFile(pagina, []byte(strings.Replace(radioPagina, "/*DATOS*/null", string(datos), 1)), 0o600); err != nil {
 		return err
 	}
-	fmt.Fprintf(salida, "voces grabadas: %d de %d\npágina: %s\n", len(clips), (len(engineer.Intents)+len(engineer.Extra))*engineer.Variants, pagina)
+	fmt.Fprintf(salida, "voces grabadas: %d de %d (fase 1 y extra: %d de %d)\npágina: %s\n",
+		len(clips), (len(engineer.Intents)+len(engineer.Extra)+len(clipsFase2()))*engineer.Variants,
+		grabadasBase, (len(engineer.Intents)+len(engineer.Extra))*engineer.Variants, pagina)
 	// Con la voz grabada las duraciones cambian; quien comprueba es la prueba.
 	if mal > 0 {
 		fmt.Fprintf(salida, "%d líneas difieren del guion\n", mal)

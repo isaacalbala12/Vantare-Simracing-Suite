@@ -191,40 +191,25 @@ func TestOrdenDePararEnEsperaConVuelta(t *testing.T) {
 	}
 }
 
-// Una foto sin vuelta al entrar en el último sector no puede comerse la
-// segunda orden si la primera ya se dijo.
-func TestOrdenDePararHuecoAntesDeLaSegunda(t *testing.T) {
-	r, voice, s := prepararOrden(t)
-	fotosOrden(t, r, s, 0, 45)
-	s.State.Cars[0].CurrentSector.Value = 2
-	s.State.Player.Strategy.Value.Held, s.State.Player.Strategy.Value.LastStopLap = true, 0
-	fotosOrden(t, r, s, 45, 46)
-	s.State.Player.Strategy.Value.LastStopLap = 5
-	fotosOrden(t, r, s, 46, 47)
-	if !slices.Equal(voice.intents, []Intent{BoxThisLap, BoxBox}) {
-		t.Fatal("un hueco de una foto retrasa la segunda orden", voice.intents)
-	}
-}
-
-// Ese hueco no da por buena una orden aplazada o retirada.
+// En espera y sin vuelta, el motor ha retirado la orden mientras confirma que
+// llegas. Volver a darla exige otra vez los 2 s.
 func TestOrdenDePararUnaFotoNoDevuelveLaOrden(t *testing.T) {
 	stop := func(first, last uint32) domain.Strategy {
 		return domain.Strategy{Verdict: domain.VerdictStop, FirstStopLap: first, LastStopLap: last}
 	}
 	for name, between := range map[string]domain.Strategy{
-		"aplazada":      stop(5, 6),
-		"retirada":      {Verdict: domain.VerdictFinish},
-		"confirmando":   {Verdict: domain.VerdictFinish, Held: true},
-		"hueco largo":   {Verdict: domain.VerdictStop, Held: true},
-		"hueco y aviso": stop(6, 6),
+		"aplazada":     stop(5, 6),
+		"retirada":     {Verdict: domain.VerdictFinish},
+		"llega":        {Verdict: domain.VerdictFinish, Held: true},
+		"confirmando":  {Verdict: domain.VerdictStop, Held: true, Reason: domain.StrategyConfirming},
+		"otra ventana": stop(6, 6),
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, voice, s := prepararOrden(t)
-			fotosOrden(t, r, s, 0, 45)
+			fotosOrden(t, r, s, 0, 84)
 			s.State.Player.Strategy.Value = between
-			fotosOrden(t, r, s, 45, 80)
 			s.State.Cars[0].CurrentSector.Value = 2
-			fotosOrden(t, r, s, 80, 85)
+			fotosOrden(t, r, s, 84, 85) // un solo instante basta para retirarla
 			s.State.Player.Strategy.Value = stop(5, 5)
 			fotosOrden(t, r, s, 85, 86)
 			s.State.Player.Strategy.Value = between

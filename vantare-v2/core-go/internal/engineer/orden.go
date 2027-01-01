@@ -152,7 +152,7 @@ func (w *stopWatch) heard(m *Message) {
 	}
 	switch m.Intent {
 	case NoStopNeeded:
-		w.told, w.warned = false, false
+		w.told, w.warned, w.first, w.second = false, false, false, false
 	case BoxNowOrNext, BoxNextLap:
 		w.warned, w.told = true, true
 	case BoxThisLap, BoxBox:

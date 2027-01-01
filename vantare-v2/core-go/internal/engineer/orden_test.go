@@ -77,6 +77,7 @@ func TestOrdenDePararGuardas(t *testing.T) {
 			s.State.Flags = domain.Reliable([]domain.Flag{{Kind: domain.FlagKind{Tag: domain.FlagKindCheckered}, Scope: session}})
 		}},
 		{"boxes", func(s *domain.Snapshot) { s.State.Cars[0].InPits.Value = true }},
+		{"boxes caducado", func(s *domain.Snapshot) { s.State.Cars[0].InPits = domain.Reliable(true).StaleIf(true) }},
 		{"llega sin aviso previo", func(s *domain.Snapshot) { s.State.Player.Strategy.Value.Verdict = domain.VerdictFinish }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -230,6 +231,32 @@ func TestOrdenDePararConBoxesCaducado(t *testing.T) {
 	fotosOrden(t, r, s, 45, 70)
 	if !slices.Equal(voice.intents, []Intent{BoxThisLap, BoxBox}) {
 		t.Fatal("calla mientras la pantalla mantiene la orden", voice.intents)
+	}
+}
+
+// Tras «ya no hace falta parar», si la parada vuelve en la misma vuelta hay que
+// decirla otra vez: callar deja seco al piloto.
+func TestOrdenDePararVuelveTrasRetirarla(t *testing.T) {
+	r, voice, s := prepararOrden(t)
+	stop := s.State.Player.Strategy.Value
+	fotosOrden(t, r, s, 0, 45)
+	s.State.Player.Strategy.Value = domain.Strategy{Verdict: domain.VerdictFinish, LastStopLap: 5, Held: true}
+	fotosOrden(t, r, s, 45, 80)
+	if !slices.Equal(voice.intents, []Intent{BoxThisLap}) {
+		t.Fatal("dice que llega antes de confirmarlo", voice.intents)
+	}
+	s.State.Player.Strategy.Value.Held = false
+	fotosOrden(t, r, s, 80, 100)
+	s.State.Player.Strategy.Value = stop
+	fotosOrden(t, r, s, 100, 119)
+	if !slices.Equal(voice.intents, []Intent{BoxThisLap, NoStopNeeded}) {
+		t.Fatal("la parada vuelve sin confirmar", voice.intents)
+	}
+	fotosOrden(t, r, s, 119, 140)
+	s.State.Cars[0].CurrentSector.Value = 2
+	fotosOrden(t, r, s, 140, 150)
+	if !slices.Equal(voice.intents, []Intent{BoxThisLap, NoStopNeeded, BoxThisLap, BoxBox}) {
+		t.Fatal("calla la parada que vuelve", voice.intents)
 	}
 }
 

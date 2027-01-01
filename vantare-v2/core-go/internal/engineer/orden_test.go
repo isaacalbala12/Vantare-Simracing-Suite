@@ -430,3 +430,23 @@ func TestOrdenConCorteDeDatos(t *testing.T) {
 		})
 	}
 }
+
+func TestOrdenOlvidadaAlRetrocederLaVuelta(t *testing.T) {
+	for _, baseline := range []bool{false, true} {
+		r, voice, s := prepararOrden(t)
+		s.State.Session.ID = 1
+		fotosOrden(t, r, s, 0, 40)
+		car := s.State.PlayerCar()
+		car.Laps.Value = 7
+		s.State.Player.Strategy.Value = domain.Strategy{Verdict: domain.VerdictFinish, Held: true}
+		fotosOrden(t, r, s, 40, 45)
+		car.Laps.Value = 5 // retrocede desde la 8, aunque la última orden fue en la 5
+		s.State.Player.Strategy.Value.Held = false
+		s.Sequence++
+		var out bytes.Buffer
+		ingest(t, r, s, Applied{Baseline: baseline}, 4500*time.Millisecond, &out)
+		if !slices.Equal(voice.intents, []Intent{BoxThisLap}) {
+			t.Errorf("avisos tras retroceder (baseline=%t): %v", baseline, voice.intents)
+		}
+	}
+}

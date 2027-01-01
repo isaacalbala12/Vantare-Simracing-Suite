@@ -37,7 +37,21 @@ func TestOrdenConFalloDeAudio(t *testing.T) {
 			t.Errorf("intentos: %v", speaker.attempts)
 		}
 		if len(voice.intents) != 2-failures {
-			t.Errorf("avisos o?dos: %v tras %d fallos", voice.intents, failures)
+			t.Errorf("avisos oídos: %v tras %d fallos", voice.intents, failures)
 		}
+	}
+}
+
+func TestOrdenConFalloDeAudioEnLaVueltaAnterior(t *testing.T) {
+	r, voice, s := prepararOrden(t)
+	speaker := &vozConFallo{brief: brief{voice}, failures: 2}
+	r.voice = speaker
+	fotosOrden(t, r, s, 0, 40)
+	s.State.PlayerCar().Laps.Value++
+	s.State.Player.Strategy.Value.LastStopLap++
+	fotosOrden(t, r, s, 40, 85)
+	if !slices.Equal(speaker.attempts, []time.Duration{2 * time.Second, 3 * time.Second, 6 * time.Second}) ||
+		!slices.Equal(voice.intents, []Intent{BoxThisLap}) {
+		t.Errorf("intentos %v, avisos %v", speaker.attempts, voice.intents)
 	}
 }

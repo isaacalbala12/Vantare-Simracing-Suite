@@ -105,6 +105,14 @@ func (w *stopWatch) see(s *domain.Snapshot, now time.Duration) {
 			return
 		}
 	}
+	lap := completed + 1 // el motor y el widget numeran la vuelta en curso desde 1
+	if lap < w.lap {
+		*w = stopWatch{}
+	}
+	if w.lap != lap {
+		w.lap, w.first, w.second = lap, false, false
+		w.audioFailures = nil
+	}
 	// En espera, la pantalla mantiene su orden solo si sigue publicando la vuelta:
 	// con lluvia o amarilla, callarla deja seco a quien solo oye la voz.
 	if !ok || a.Held && a.LastStopLap == 0 {
@@ -112,7 +120,6 @@ func (w *stopWatch) see(s *domain.Snapshot, now time.Duration) {
 		return
 	}
 	w.finish = a.Verdict == domain.VerdictFinish && !a.Held
-	lap := completed + 1 // el motor y el widget numeran la vuelta en curso desde 1
 	last := a.LastStopLap
 	if last == 0 && (a.Alert == domain.StrategyAlertNow ||
 		a.Reason == domain.StrategyNoWindow && float64(a.RaceLaps)+a.MarginLaps < noWindowLaps) {
@@ -123,9 +130,6 @@ func (w *stopWatch) see(s *domain.Snapshot, now time.Duration) {
 	if a.Verdict != domain.VerdictStop || last < lap {
 		w.last = 0
 		return
-	}
-	if w.lap != lap {
-		w.lap, w.first, w.second = lap, false, false
 	}
 	if w.last != last {
 		w.last, w.since = last, now

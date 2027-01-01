@@ -8,9 +8,10 @@ import (
 )
 
 const (
-	stopConfirm = 2 * time.Second
-	firstOrderS = 10
-	lastSector  = 2 // los sectores de LMU y ACC se cuentan desde cero
+	stopConfirm  = 2 * time.Second
+	firstOrderS  = 10
+	lastSector   = 2    // los sectores de LMU y ACC se cuentan desde cero
+	noWindowLaps = 2.06 // dos vueltas y el tramo entre la entrada a boxes y meta
 )
 
 type stopWatch struct {
@@ -82,15 +83,22 @@ func (w *stopWatch) see(s *domain.Snapshot, now time.Duration) {
 	}
 	w.finish = a.Verdict == domain.VerdictFinish
 	lap := completed + 1 // el motor y el widget numeran la vuelta en curso desde 1
-	if a.Verdict != domain.VerdictStop || a.LastStopLap < lap {
+	last := a.LastStopLap
+	if last == 0 && (a.Alert == domain.StrategyAlertNow ||
+		a.Reason == domain.StrategyNoWindow && float64(a.RaceLaps)+a.MarginLaps < noWindowLaps) {
+		// El mismo plazo conserva la confirmación y los avisos ya dichos
+		// si el cálculo vuelve a publicar una ventana que termina aquí.
+		last = lap
+	}
+	if a.Verdict != domain.VerdictStop || last < lap {
 		w.last = 0
 		return
 	}
 	if w.lap != lap {
 		w.lap, w.first, w.second = lap, false, false
 	}
-	if w.last != a.LastStopLap {
-		w.last, w.since = a.LastStopLap, now
+	if w.last != last {
+		w.last, w.since = last, now
 	}
 	w.sector, known = car.CurrentSector.Current()
 	if !known {

@@ -55,6 +55,11 @@ func TestOrdenDePararGuardas(t *testing.T) {
 		{"espera", func(s *domain.Snapshot) { s.State.Player.Strategy.Value.Held = true }},
 		{"pasada", func(s *domain.Snapshot) { s.State.Player.Strategy.Value.LastStopLap-- }},
 		{"sin ventana", func(s *domain.Snapshot) { s.State.Player.Strategy.Value.LastStopLap = 0 }},
+		{"sin ventana con margen", func(s *domain.Snapshot) {
+			s.State.Player.Strategy.Value = domain.Strategy{
+				Verdict: domain.VerdictStop, Reason: domain.StrategyNoWindow, RaceLaps: 5, MarginLaps: -2,
+			}
+		}},
 		{"sin foto actual", func(s *domain.Snapshot) { s.State.Player.Strategy.Level = domain.QualityStale }},
 		{"clasificación", func(s *domain.Snapshot) { s.State.Session.Kind.Value.Tag = domain.SessionKindQualifying }},
 		{"formación", func(s *domain.Snapshot) {
@@ -79,6 +84,38 @@ func TestOrdenDePararGuardas(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestOrdenDePararSinVentana(t *testing.T) {
+	for _, strategy := range []domain.Strategy{
+		{Verdict: domain.VerdictStop, Reason: domain.StrategyNoWindow, RaceLaps: 3, MarginLaps: -1.2},
+		{Verdict: domain.VerdictStop, Reason: domain.StrategyFuelOnly, Alert: domain.StrategyAlertNow, RaceLaps: 4, MarginLaps: -.2},
+		{Verdict: domain.VerdictStop, Reason: domain.StrategyNoWindow, RaceLaps: 1, MarginLaps: -.2},
+	} {
+		r, voice, s := prepararOrden(t)
+		s.State.Player.Strategy.Value = strategy
+		s.State.Player.Strategy.Value.Held = true
+		fotosOrden(t, r, s, 0, 25)
+		s.State.Player.Strategy.Value.Held = false
+		fotosOrden(t, r, s, 25, 35)
+		if len(voice.intents) != 0 {
+			t.Fatal("orden en espera o antes de confirmarse", voice.intents)
+		}
+		s.State.Player.Strategy.Value.LastStopLap = 5
+		fotosOrden(t, r, s, 35, 46)
+		if !slices.Equal(voice.intents, []Intent{BoxThisLap}) {
+			t.Fatal("la misma orden debe conservar el comienzo de la confirmación", voice.intents)
+		}
+		s.State.Player.Strategy.Value = strategy
+		fotosOrden(t, r, s, 46, 70)
+		s.State.Cars[0].CurrentSector.Value = 2
+		fotosOrden(t, r, s, 70, 80)
+		s.State.Player.Strategy.Value.LastStopLap = 5
+		fotosOrden(t, r, s, 80, 110)
+		if !slices.Equal(voice.intents, []Intent{BoxThisLap, BoxBox}) {
+			t.Fatal("las órdenes deben salir una vez aunque cambie la ventana", voice.intents)
+		}
 	}
 }
 

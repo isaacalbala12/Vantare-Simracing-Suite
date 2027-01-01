@@ -3,6 +3,7 @@ package livestrategy
 import (
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"testing"
 	"time"
 
@@ -87,10 +88,16 @@ func (m *medidaVoz) carrera(t *testing.T, r r13Race) r13Score {
 					m.falsa++
 				}
 			case engineer.BoxThisLap, engineer.BoxBox:
-				if s.Verdict != domain.VerdictStop || uint64(s.LastStopLap) != lap {
+				withoutWindow := s.LastStopLap == 0 && (s.Alert == domain.StrategyAlertNow ||
+					s.Reason == domain.StrategyNoWindow && float64(s.RaceLaps)+s.MarginLaps < 2.06)
+				if s.Verdict != domain.VerdictStop || !withoutWindow && uint64(s.LastStopLap) != lap {
 					m.falsa++
 				}
 				start = order{stop: true, last: lap, fuel: s.FuelAddL, energy: s.EnergyAdd, stops: int(s.Stops)}
+				if withoutWindow {
+					// Sin carga indicada, el piloto llena el depósito como en r13Run.
+					start.fuel = photo.State.Player.Fuel.CapacityL.Value
+				}
 				if i == engineer.BoxThisLap {
 					m.primera++
 					if progress >= .5 {
@@ -198,5 +205,33 @@ func TestR13PilotoDeRadio(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+func TestR13PilotoDeRadioCuandoLlegaLaLluvia(t *testing.T) {
+	var m medidaVoz
+	for _, seed := range []uint64{200001, 200002, 200003, 200004, 200005, 200007, 300052} {
+		g := rand.New(rand.NewPCG(seed, 99))
+		laps := 6 + g.IntN(30)
+		r := orderRace(seed, laps, g.IntN(2) == 0, 0, .01+.02*g.Float64(), 0)
+		r.stint = 5 + g.Float64()*float64(laps)
+		r.step, r.order = .5, publishedOrder
+		r.acc = g.IntN(3) == 0
+		if r.acc {
+			r.game = 1
+		}
+		r.rivals[0].pace = 97 + 6*g.Float64()
+		start := float64(laps) * 100 * g.Float64() * .9
+		r.rains = [][2]float64{{start, start + 100 + 600*g.Float64()}}
+
+		screen, voice := r13Run(r), m.carrera(t, r)
+		ds := screen.dry + screen.dryBlind - screen.dryClosed
+		dv := voice.dry + voice.dryBlind - voice.dryClosed
+		if dv > ds || max(0, voice.extra) > max(0, screen.extra) {
+			t.Errorf("semilla %d: secos pantalla/voz %d/%d, extra %d/%d", seed, ds, dv, screen.extra, voice.extra)
+		}
+	}
+	if m.espera != 0 || m.falsa != 0 {
+		t.Errorf("órdenes en espera %d, contradicciones %d", m.espera, m.falsa)
 	}
 }

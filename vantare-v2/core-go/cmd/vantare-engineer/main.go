@@ -415,7 +415,7 @@ func (c *consumer) pipe(stdout io.Writer, stop <-chan struct{}) (err error) {
 		wantStrategy := granted.Engineer() && c.radio.WantsStrategy()
 		if wantStrategy && strategy == nil {
 			var demand ipc.Demand
-			demand.Request(ipc.LiveStrategy, 0)
+			demand.Request(ipc.LiveStrategy, 5000)
 			strategy, err = ipc.ConnectRequested(c.options.pipe, demand, func(peer *ipc.Peer) bool {
 				return peer.IsImage(c.options.coreImage)
 			})

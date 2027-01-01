@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	"vantare/core/internal/core"
 	"vantare/core/internal/domain"
+	"vantare/core/internal/flows"
 	"vantare/core/internal/ipc"
 )
 
@@ -18,7 +20,7 @@ func (wants) Revision() uint64 { return 1 }
 
 var wantsStrategy = wants(func() uint64 {
 	var d ipc.Demand
-	d.Request(ipc.LiveStrategy, 0)
+	d.Request(ipc.LiveStrategy, 5000)
 	return d.Mask()
 }())
 
@@ -100,6 +102,21 @@ func TestStrategyOnlyWhenWantedAndFiveTimesASecond(t *testing.T) {
 		if next := r.step(1); next.Level != domain.QualityEstimated {
 			t.Fatalf("%+v", next)
 		}
+		var wire bytes.Buffer
+		f := flows.Frame{Snapshot: &r.photo.Snapshot, Tail: flows.Cursor{Epoch: r.photo.Epoch}}
+		if err := flows.WriteFrame(&wire, &f); err != nil {
+			t.Fatal(err)
+		}
+		frame, err := flows.ReadFrame(&wire)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := frame.Snapshot.State.Player.Strategy; got != r.photo.State.Player.Strategy {
+			t.Fatalf("consejo por el canal de hechos: %+v", got)
+		}
+	}
+	if r.calls != 5*60*9+2 {
+		t.Fatalf("%d cálculos tras ocho fotos más", r.calls)
 	}
 }
 

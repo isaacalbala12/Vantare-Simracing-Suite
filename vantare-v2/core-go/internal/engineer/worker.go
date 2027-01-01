@@ -92,7 +92,8 @@ type Radio struct {
 	alongside    alongside     // de qué lados se puede decir «libre»
 	stillAt      time.Duration // cuándo toca «sigue ahí»; 0, todavía no
 	startSide    Intent        // los lados al empezar el que suena
-	road         road          // coches lentos y parados delante
+	stop         stopWatch
+	road         road // coches lentos y parados delante
 	// voiced recuerda qué avisos de Extra tienen voz: 0 sin mirar, 1 sí, 2 no.
 	voiced   [len(intents)]uint8
 	trace    func(Trace) // solo para carreras simuladas; nil = nadie mira
@@ -159,7 +160,7 @@ func (r *Radio) can(intent Intent) bool {
 	}
 	// Solo sin voz pedida sale todo escrito; silenciada, no.
 	if r.settings.Volume == 0 || !r.clipsConfigured {
-		return true
+		return !intent.stopAdvice()
 	}
 	if r.voiced[intent] == 0 {
 		r.voiced[intent] = 2
@@ -182,7 +183,7 @@ func (r *Radio) prepare(m *Message) {
 	}
 	m.chosen, m.voiced, m.Variant, m.length, m.lengths = true, voiced, 0, textTime, [Variants]time.Duration{}
 	if m.Locale == LocaleEs && intents[m.Intent].class == classSafety {
-		m.Variant, _ = r.pick(m.Intent, false)
+		m.Variant, _ = r.pick(m.Intent, voiced && m.Intent.stopAdvice())
 	} else if m.Locale == LocaleEs {
 		var length time.Duration
 		if m.Variant, length = r.pick(m.Intent, voiced); length > 0 {
@@ -256,7 +257,7 @@ func (r *Radio) play(m *Message, now time.Duration) (bool, error) {
 // coche al lado no se repite: se vuelve a mirar.
 func (r *Radio) requeue(now time.Duration) {
 	m := r.sounding
-	if r.activeDelivery == 0 || m.Intent.spotter() || m.repeated || !r.soundingTrue || (now-r.soundingAt)*2 >= r.soundingFor {
+	if r.activeDelivery == 0 || m.Intent.spotter() || m.Intent.stopAdvice() || m.repeated || !r.soundingTrue || (now-r.soundingAt)*2 >= r.soundingFor {
 		return
 	}
 	m.repeated = true
@@ -294,6 +295,9 @@ func (r *Radio) allows(m *Message, now time.Duration) bool {
 	// «Libre» se vuelve a mirar en la última foto justo antes de sonar.
 	if m.Intent.clears() && r.clearDue(r.latestAt) != m.Intent {
 		return false
+	}
+	if m.Intent.stopAdvice() {
+		return r.voiceOn() && r.families.side == IntentNone
 	}
 	if class == classSafety {
 		return !m.onceClear || r.families.side == IntentNone && (!r.beside || now-r.besideAt >= calm)
@@ -385,6 +389,9 @@ func (r *Radio) current(m Message, snapshot *domain.Snapshot, sounding bool) boo
 // holds es isCurrent para lo que además depende de lo que la radio recuerda.
 func (r *Radio) holds(m Message, snapshot *domain.Snapshot) bool {
 	switch {
+	case m.Intent.stopAdvice():
+		return m.same(snapshot) && r.stopDue(m.Intent) && (m.Intent == NoStopNeeded ||
+			m.stopLap == r.stop.lap && m.stopLast == r.stop.last)
 	case m.Intent.hazard():
 		return m.same(snapshot) && r.road.still(snapshot, m.target)
 	case m.Intent == Yellow || m.Intent == YellowSector1 || m.Intent == YellowSector2 || m.Intent == YellowSector3:
@@ -428,6 +435,8 @@ func (r *Radio) heardNow(m *Message, since time.Duration) {
 		r.alongside.told(m.Intent)
 	case m.Intent.clears():
 		r.alongside.closed(m.Intent)
+	case m.Intent.stopAdvice():
+		r.stop.heard(m)
 	default:
 		r.families.flags.heard(m.Intent)
 	}
@@ -503,6 +512,7 @@ func (r *Radio) Clear() error {
 	r.momentFloor, r.fighting, r.onBrake = classCompany, false, false
 	r.forgetSides()
 	r.road.forget()
+	r.stop = stopWatch{}
 	r.voiced = [len(intents)]uint8{}
 	r.presentation = nil
 	r.connection, r.telemetryPlayer = ipc.EngineerConnectionDisconnected, false
@@ -603,14 +613,15 @@ func clearOutput(output io.Writer) error {
 
 func (r *Radio) spotterOn() bool { return r.settings.Enabled && r.settings.Spotter }
 
-// enabled dice si el piloto quiere ese aviso. «Estrategia» se guarda, pero aún
-// no tiene ninguna frase que filtrar.
+// enabled dice si el piloto quiere ese aviso.
 func (r *Radio) enabled(intent Intent) bool {
 	switch intent {
 	case CarLeft, CarRight, ThreeWide, StillThere, ClearLeft, ClearRight, ClearAll:
 		return r.settings.Spotter
 	case FuelOne, FuelTwo, FuelHalf:
 		return r.settings.Families.Fuel
+	case BoxNowOrNext, BoxNextLap, BoxThisLap, BoxBox, NoStopNeeded:
+		return r.settings.Strategy
 	case Yellow, Blue, YellowSector1, YellowSector2, YellowSector3, Green, BlueRepeat, Red, Black, SlowCar, StoppedCar:
 		return r.settings.Families.Flags
 	case PitEntry, PitExit, EngageLimiter, DisengageLimiter:
@@ -624,6 +635,9 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 	revision := [2]uint64{snapshot.Epoch, snapshot.Sequence}
 	fresh := r.revision == nil || *r.revision != revision
 	if fresh {
+		if now-r.latestAt > staleAfter {
+			r.stop.last, r.stop.hasMiddle = 0, false
+		}
 		r.marks.see(snapshot)
 		r.revision, r.latestAt, r.sourceStale = &revision, now, false
 		// Una sesión nueva empieza hablando.
@@ -673,12 +687,16 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 		r.alongside.see(snapshot, r.families.moving, now)
 	}
 	if reset {
+		r.stop = stopWatch{}
 		r.queue.clear()
 		// Solo lo oído: los tiempos de cada lado siguen, o el primer parpadeo
 		// contaría como medio segundo libre.
 		r.heard.forget()
 		r.alongside.forget()
 		r.stillAt = 0
+	}
+	if fresh || reset {
+		r.stop.see(snapshot, now)
 	}
 	// Lo que suena se acaba, pero si ha dejado de ser verdad no vuelve a la cola.
 	if r.activeDelivery != 0 && !r.sounding.Intent.spotter() {
@@ -723,6 +741,11 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 	if target, intent := r.road.ahead(snapshot, now); intent != IntentNone && r.can(intent) {
 		if message, ok := newMessage(intent, r.locale, snapshot, now); ok {
 			message.target = target
+			messages = append(messages, message)
+		}
+	}
+	if r.settings.Enabled && r.settings.Strategy && r.voiceOn() {
+		if message, ok := r.stopMessage(snapshot, now); ok {
 			messages = append(messages, message)
 		}
 	}
@@ -790,7 +813,7 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		r.traceActive(TraceEnded, "")
 		switch {
 		case r.activeDelivery == 0:
-		case r.sounding.Intent.spotter():
+		case r.sounding.Intent.spotter(), r.sounding.Intent.stopAdvice():
 			r.heardNow(&r.sounding, r.soundingAt)
 		case r.soundingTrue:
 			// Oído entero: lo que volvió a ser verdad mientras sonaba ya está dicho.
@@ -837,6 +860,10 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		default:
 			played, playErr = r.play(&message, now)
 			*r.queue.active = message
+		}
+		if message.Intent.stopAdvice() && !played {
+			r.queue.finish()
+			continue
 		}
 		line := message.json()
 		if r.badNews != "" {

@@ -58,6 +58,7 @@ type r13Race struct {
 	late       float64 // consumo en la segunda mitad; 0, igual
 	levelNoise float64 // ± de la lectura del nivel, en vueltas
 	see        func(at float64, laps int, done, level float64, a Advice)
+	radio      func(now time.Duration, photo *domain.Snapshot, progress float64)
 }
 
 type order struct {
@@ -371,7 +372,11 @@ func r13Run(r r13Race) (s r13Score) {
 			next = at + dt
 			nucleus.Tick(time.Duration((at + dt) * float64(time.Second)))
 			nucleus.Latest(&photo)
-			advice = engine.Update(&photo.Snapshot, time.Duration((at+dt)*float64(time.Second)))
+			now := time.Duration((at + dt) * float64(time.Second))
+			advice = engine.Update(&photo.Snapshot, now)
+			if r.radio != nil {
+				r.radio(now, nil, me.done)
+			}
 			continue
 		}
 		now := time.Duration((at + dt) * float64(time.Second))
@@ -439,6 +444,20 @@ func r13Run(r r13Race) (s r13Score) {
 		}
 		nucleus.Latest(&photo)
 		advice = engine.Update(&photo.Snapshot, now)
+		if r.radio != nil {
+			view := photo.Snapshot
+			player := *view.State.Player
+			view.State.Player = &player
+			view.State.Cars = append([]domain.Car(nil), view.State.Cars...)
+			player.Strategy = domain.Estimated(advice.Published())
+			car := view.State.PlayerCar()
+			car.LapElapsedS = domain.Reliable(max(0, at+dt-me.crossed))
+			car.CurrentSector = domain.Reliable(uint8(min(2, int(me.done*3))))
+			if me.last > 0 {
+				car.LastSectorsS = []domain.Quality[float64]{domain.Reliable(me.last / 3), domain.Reliable(me.last / 3)}
+			}
+			r.radio(now, &view, me.done)
+		}
 		if r.see != nil {
 			r.see(at, me.laps, me.done, level, advice)
 		}

@@ -397,12 +397,37 @@ func (c *consumer) pipe(stdout io.Writer, stop <-chan struct{}) (err error) {
 	// El cursor no debe consumir los primeros hechos antes de conocer la
 	// política; sin respuesta a tiempo se mantiene la denegación.
 	granted.WaitInitial(time.Second)
+	// Solo se pide el cálculo si hay voz de estrategia. La misma foto que
+	// enseña el widget llega a la radio por el canal de hechos.
+	var strategy *ipc.Subscriber
+	defer func() {
+		if strategy != nil {
+			err = errors.Join(err, strategy.Close())
+		}
+	}()
 	lastPhoto, sourceLost := time.Now(), true
 	var revision [2]uint64
 	seen := false
 	for !isClosed(stop) {
 		if err := c.pollLocal(stdout); err != nil {
 			return err
+		}
+		wantStrategy := granted.Engineer() && c.radio.WantsStrategy()
+		if wantStrategy && strategy == nil {
+			var demand ipc.Demand
+			demand.Request(ipc.LiveStrategy, 5000)
+			strategy, err = ipc.ConnectRequested(c.options.pipe, demand, func(peer *ipc.Peer) bool {
+				return peer.IsImage(c.options.coreImage)
+			})
+			if err != nil {
+				return err
+			}
+		} else if !wantStrategy && strategy != nil {
+			err = strategy.Close()
+			strategy = nil
+			if err != nil {
+				return err
+			}
 		}
 		frame, ok, err := client.Next(poll)
 		if err != nil {

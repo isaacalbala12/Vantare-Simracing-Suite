@@ -93,11 +93,21 @@ var intents = [...]intentSpec{
 		[Variants]string{"Coche lento delante", "Coche lento delante", "Hay un coche lento delante", "Hay un coche lento delante", "Tienes un coche lento delante"}, [3]string{}},
 	StoppedCar: {"flags.stopped_car", 2, classSafety, 4 * time.Second,
 		[Variants]string{"Coche parado delante", "Coche parado delante", "Hay un coche parado en pista", "Hay un coche parado en pista", "Ojo que hay un coche parado"}, [3]string{}},
+	BoxNowOrNext: {"strategy.box_now_or_next", 3, classSafety, 5 * time.Second,
+		[Variants]string{"Puedes entrar en esta o en la siguiente.", "Puedes entrar en esta o en la siguiente.", "Puedes parar ya o como muy tarde la siguiente.", "Si quieres paramos ya y si no la siguiente.", "Paramos en esta o en la próxima."}, [3]string{}},
+	BoxNextLap: {"strategy.box_next_lap", 3, classSafety, 5 * time.Second,
+		[Variants]string{"Paramos en la próxima vuelta.", "Paramos en la próxima vuelta.", "La próxima entras en boxes.", "En la próxima entramos.", "La que viene paramos."}, [3]string{}},
+	BoxThisLap: {"strategy.box_this_lap", 3, classSafety, 5 * time.Second,
+		[Variants]string{"Entra esta vuelta.", "Entra esta vuelta.", "Esta vuelta paramos.", "Entra en boxes esta vuelta.", "Esta vuelta entras en boxes."}, [3]string{}},
+	BoxBox: {"strategy.box_box", 3, classSafety, 5 * time.Second, five("Box box."), [3]string{}},
+	NoStopNeeded: {"strategy.no_stop_needed", 2, classSafety, 5 * time.Second,
+		[Variants]string{"Ya llegas sin parar.", "Ya llegas sin parar.", "Ya no hace falta parar.", "Te da para acabar sin parar.", "Llegas al final sin parar."}, [3]string{}},
 }
 
 func five(text string) [Variants]string { return [Variants]string{text, text, text, text, text} }
 
-// Extra son los avisos que una voz puede no traer: sin ellos sigue completa.
+// Extra son los avisos opcionales de banderas, pista y coches al lado.
+// Las órdenes de estrategia también son opcionales; PackVoice las toma del catálogo.
 var Extra = []Intent{StillThere, ClearLeft, ClearRight, ClearAll, YellowSector1, YellowSector2, YellowSector3,
 	Green, BlueRepeat, Red, Black, SlowCar, StoppedCar}
 
@@ -115,8 +125,9 @@ func (i Intent) spotter() bool      { return i.beside() || i.clears() || i == St
 func (i Intent) flag() bool {
 	return i == Yellow || i == Blue || i >= YellowSector1 && i <= StoppedCar
 }
-func (i Intent) hazard() bool { return i == SlowCar || i == StoppedCar }
-func (i Intent) fuel() bool   { return i == FuelOne || i == FuelTwo || i == FuelHalf }
+func (i Intent) stopAdvice() bool { return i >= BoxNowOrNext && i <= NoStopNeeded }
+func (i Intent) hazard() bool     { return i == SlowCar || i == StoppedCar }
+func (i Intent) fuel() bool       { return i == FuelOne || i == FuelTwo || i == FuelHalf }
 
 // Text es el texto sin variante elegida: en español, el de la primera.
 func (i Intent) Text(l Locale) string { return i.variantText(l, 1) }

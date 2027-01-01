@@ -201,7 +201,7 @@ func (w *flagWatch) evaluate(snapshot *domain.Snapshot, now time.Duration, can f
 		w.yellowAny = now
 	}
 	switch {
-	case !known || heavier:
+	case !known || heavier && target == IntentNone:
 		// Sin saber las banderas, o con una de más peso, no hay verde que valga.
 		w.told = IntentNone
 	case target == IntentNone:

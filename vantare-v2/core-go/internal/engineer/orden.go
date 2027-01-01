@@ -16,23 +16,27 @@ const (
 )
 
 type stopWatch struct {
-	lap, last     uint32
-	middle        uint32 // vueltas completadas cuando el coche estaba lejos de meta
-	hasMiddle     bool
-	since         time.Duration
-	sector        uint8
-	elapsed       float64
-	midLap        bool
-	urgent        bool
-	finish        bool
-	warned        bool // una vez por parada, aunque cambie la ventana
-	told          bool // el piloto ha oído que tiene que parar
-	first         bool
-	second        bool
-	ready         bool
-	open          bool
-	window        pitWindow
-	audioFailures map[Intent]audioFailure
+	lap, last             uint32
+	middle                uint32 // vueltas completadas cuando el coche estaba lejos de meta
+	hasMiddle             bool
+	since                 time.Duration
+	sector                uint8
+	elapsed               float64
+	midLap                bool
+	urgent                bool
+	entryPassed           bool
+	passedEntryLap        uint32
+	boxBoxDue             bool
+	boxLap, earlyBoxHeard uint32
+	finish                bool
+	warned                bool // una vez por parada, aunque cambie la ventana
+	told                  bool // el piloto ha oído que tiene que parar
+	first                 bool
+	second                bool
+	ready                 bool
+	open                  bool
+	window                pitWindow
+	audioFailures         map[Intent]audioFailure
 }
 
 type audioFailure struct {
@@ -110,7 +114,7 @@ func (w *stopWatch) see(s *domain.Snapshot, now time.Duration) {
 		*w = stopWatch{}
 	}
 	if w.lap != lap {
-		w.lap, w.first, w.second = lap, false, false
+		w.lap, w.first, w.second = lap, false, w.earlyBoxHeard == lap
 		w.audioFailures = nil
 	}
 	// En espera, la pantalla mantiene su orden solo si sigue publicando la vuelta:
@@ -139,7 +143,9 @@ func (w *stopWatch) see(s *domain.Snapshot, now time.Duration) {
 		w.sector = 255
 	}
 	w.elapsed, _ = car.LapElapsedS.Current()
-	w.urgent = w.sector == lastSector || secondsToLastSector(car, w.elapsed) < 20
+	w.boxLap = lap
+	w.boxBoxDue = w.sector == lastSector
+	w.urgent = w.boxBoxDue || secondsToLastSector(car, w.elapsed) < 20
 	w.open = a.FirstStopLap != 0 && a.FirstStopLap <= lap
 	w.ready = now-w.since >= stopConfirm
 	if !a.Held && a.Confidence >= domain.ConfidenceProbable && a.FirstStopLap != 0 && a.FirstStopLap <= a.LastStopLap {
@@ -147,16 +153,69 @@ func (w *stopWatch) see(s *domain.Snapshot, now time.Duration) {
 	}
 }
 
+func (w *stopWatch) useEntry(s *domain.Snapshot, length float64, entry entryRange) {
+	w.entryPassed = false
+	if w.lap == 0 || entry.to == 0 {
+		return
+	}
+	car := s.State.PlayerCar()
+	if car == nil {
+		return
+	}
+	distance, located := pitDistance(car, length)
+	if located && distance >= entry.from {
+		w.passedEntryLap = w.lap
+	}
+	w.entryPassed = !located || w.passedEntryLap == w.lap
+	if !located || !w.ready {
+		return
+	}
+	if w.entryPassed {
+		// Cerca de meta puede tocar anunciar la entrada de la próxima
+		// vuelta antes de cruzar la línea.
+		if w.last-w.lap == 1 && secondsToEntry(s, car, length, entry.from) < 20 &&
+			secondsToEntry(s, car, length, length-distance+entry.from) <= 20 {
+			w.boxLap, w.boxBoxDue = w.last, true
+		}
+		return
+	}
+	eta := secondsToEntry(s, car, length, entry.from-distance)
+	// Adelanta si el último sector dejaría menos de 15 s. En la primera
+	// vuelta, sin parciales, manda la distancia antes de arriesgar la entrada.
+	w.urgent = w.urgent || eta <= 20
+	toSector := remainingToLastSector(car, w.elapsed)
+	if eta <= 20 && (math.IsInf(toSector, 1) || eta-toSector < 15) {
+		w.boxBoxDue = true
+	}
+}
+
+func secondsToEntry(s *domain.Snapshot, car *domain.Car, length, remaining float64) float64 {
+	eta := math.Inf(1)
+	for _, pace := range [...]domain.Quality[float64]{car.BestLapS, car.LastLapS, car.EstimatedLapS} {
+		if lap, ok := pace.Current(); ok && finite(lap) && lap > 0 {
+			eta = min(eta, .9*lap*remaining/length)
+		}
+	}
+	if speed, ok := s.State.Player.Telemetry.SpeedMps.Current(); ok && finite(speed) && speed > 0 {
+		eta = min(eta, remaining/(1.1*speed))
+	}
+	return eta
+}
+
 // La hora del último sector viene de los parciales previos. Sin parciales,
 // solo se sabe que hay prisa cuando el coche ya está en ese sector.
 func secondsToLastSector(car *domain.Car, elapsed float64) float64 {
+	return min(20, remainingToLastSector(car, elapsed))
+}
+
+func remainingToLastSector(car *domain.Car, elapsed float64) float64 {
 	if len(car.LastSectorsS) < lastSector {
-		return 20
+		return math.Inf(1)
 	}
 	s1, ok1 := car.LastSectorsS[0].Current()
 	s2, ok2 := car.LastSectorsS[1].Current()
 	if !ok1 || !ok2 || s1 <= 0 || s2 <= 0 || elapsed >= s1+s2 {
-		return 20
+		return math.Inf(1)
 	}
 	return s1 + s2 - elapsed
 }
@@ -170,12 +229,14 @@ func (w *stopWatch) due(intent Intent) bool {
 	}
 	switch intent {
 	case BoxNowOrNext, BoxNextLap:
-		return w.last-w.lap == 1 && !w.warned && !w.midLap && w.sector != lastSector &&
+		return (intent != BoxNowOrNext || !w.entryPassed) && w.last-w.lap == 1 && !w.warned && !w.midLap && w.sector != lastSector &&
 			(intent == BoxNowOrNext) == w.open
 	case BoxThisLap:
-		return w.last == w.lap && !w.first && !w.second && (w.elapsed >= firstOrderS || w.midLap || w.urgent)
+		return !w.entryPassed && w.last == w.lap && !w.first && !w.second && (w.elapsed >= firstOrderS || w.midLap || w.urgent)
 	case BoxBox:
-		return w.last == w.lap && !w.second && w.sector == lastSector
+		return w.last == w.boxLap && w.boxBoxDue &&
+			(w.boxLap == w.lap && !w.entryPassed && !w.second ||
+				w.boxLap > w.lap && w.earlyBoxHeard != w.boxLap)
 	}
 	return false
 }
@@ -191,10 +252,14 @@ func (w *stopWatch) heard(m *Message) {
 		w.window.openHeard = true
 	case m.Intent == NoStopNeeded:
 		w.told, w.warned, w.first, w.second = false, false, false, false
+		w.earlyBoxHeard = 0
 	case m.Intent == BoxNowOrNext || m.Intent == BoxNextLap:
 		w.warned, w.told = true, true
 	case m.Intent == BoxThisLap || m.Intent == BoxBox:
 		w.told = true
+		if m.Intent == BoxBox && m.stopLap > w.lap {
+			w.earlyBoxHeard = m.stopLap
+		}
 		if m.stopLap == w.lap {
 			w.first = w.first || m.Intent == BoxThisLap
 			w.second = w.second || m.Intent == BoxBox
@@ -216,15 +281,22 @@ func (r *Radio) WantsStrategy() bool {
 }
 
 func (r *Radio) stopDue(intent Intent) bool {
-	// Si la primera no llegó a salir, en el último sector manda «box box».
-	return r.stop.due(intent) && !(intent == BoxThisLap && r.stop.sector == lastSector && r.can(BoxBox))
+	// Si la primera no llegó a salir, al llegar la segunda manda «box box».
+	return r.stop.due(intent) && !(intent == BoxThisLap && r.stop.boxBoxDue && r.can(BoxBox))
+}
+
+func (w *stopWatch) targetLap(intent Intent) uint32 {
+	if intent == BoxBox {
+		return w.boxLap
+	}
+	return w.lap
 }
 
 func (r *Radio) stopMessage(s *domain.Snapshot, now time.Duration) (Message, bool) {
 	for _, intent := range [...]Intent{BoxBox, BoxThisLap, BoxNowOrNext, BoxNextLap, NoStopNeeded} {
 		if r.stopDue(intent) && r.stop.canRetry(intent, now) && r.can(intent) && !r.hearing(intent) && !(intent == BoxBox && r.hearing(BoxThisLap)) {
 			m, ok := newMessage(intent, r.locale, s, now)
-			m.stopLap, m.stopLast = r.stop.lap, r.stop.last
+			m.stopLap, m.stopLast = r.stop.targetLap(intent), r.stop.last
 			return m, ok
 		}
 	}

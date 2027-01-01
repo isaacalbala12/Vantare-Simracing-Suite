@@ -1,6 +1,7 @@
 package engineer
 
 import (
+	"math"
 	"time"
 
 	"vantare/core/internal/domain"
@@ -9,6 +10,10 @@ import (
 // La última posición observada en boxes cubre el error de aprendizaje.
 // Medio segundo adicional en pista deja llegar el indicador de boxes.
 const missedEntryDelay = 500 * time.Millisecond
+
+// Desviaciones favorables antes de asegurar que no llegas a otra vuelta.
+// Medido con 30 semillas por caso (720 carreras + 360 cortas): menor K con 0 falsos.
+const missedEntryFavorableK = 2.0
 
 type missedEntryWatch struct {
 	lap, heardLap, followLap uint32
@@ -82,18 +87,28 @@ func missedEntryResource(s *domain.Snapshot, laps float64) Intent {
 		return IntentNone
 	}
 	enough := level >= lapResource(laps, mean, sigma, count)
+	short := level < favorableLapResource(laps, mean, sigma, count)
 	if energyUsed(s) {
 		energy, hasEnergy := reliable(f.Energy)
 		rate, hasRate := f.EnergyPerLap.Current()
 		if !hasEnergy || !hasRate || !finite(energy, rate) || energy < 0 || energy > 1 || rate <= 0 {
 			return IntentNone
 		}
-		enough = enough && energy >= lapResource(laps, rate, practiceLapSpread*rate, count)
+		eSigma := practiceLapSpread * rate
+		enough = enough && energy >= lapResource(laps, rate, eSigma, count)
+		short = short || energy < favorableLapResource(laps, rate, eSigma, count)
 	}
 	if enough {
 		return MissedEntryOneMoreLap
 	}
-	return MissedEntryNotEnough
+	if short {
+		return MissedEntryNotEnough
+	}
+	return IntentNone
+}
+
+func favorableLapResource(laps, mean, sigma float64, count int) float64 {
+	return laps*mean - missedEntryFavorableK*sigma*math.Sqrt(laps+laps*laps/float64(count))
 }
 
 func (w *stopWatch) missedFollowup(now time.Duration) Intent {

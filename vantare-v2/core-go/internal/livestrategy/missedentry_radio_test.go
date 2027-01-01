@@ -3,6 +3,7 @@ package livestrategy
 import (
 	"fmt"
 	"io"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,6 +29,31 @@ func (v *vozEntradaPasada) Play(l engineer.Locale, i engineer.Intent, n, volume,
 }
 
 func TestRadioEntradaPasada(t *testing.T) {
+	var seenOneMore, seenNotEnough, seenSilent atomic.Int64
+	t.Cleanup(func() {
+		if seenOneMore.Load() == 0 || seenNotEnough.Load() == 0 || seenSilent.Load() == 0 {
+			t.Errorf("faltan respuestas: te_da=%d no_llegas=%d callados=%d",
+				seenOneMore.Load(), seenNotEnough.Load(), seenSilent.Load())
+		}
+	})
+	checkSkip := func(t *testing.T, race r13Race, sim, class string, skipAt int) {
+		t.Helper()
+		got := carreraEntradaPasadaN(t, race, sim, class, true, 0, skipAt)
+		switch got.diagnosis {
+		case engineer.MissedEntryOneMoreLap:
+			seenOneMore.Add(1)
+		case engineer.MissedEntryNotEnough:
+			seenNotEnough.Add(1)
+		case engineer.IntentNone:
+			seenSilent.Add(1)
+		}
+		if got.warnings != 1 || !got.checked ||
+			got.diagnosis != engineer.IntentNone && got.diagnosis != engineer.MissedEntryOneMoreLap && got.diagnosis != engineer.MissedEntryNotEnough ||
+			got.diagnosis == engineer.MissedEntryOneMoreLap && !got.arrived ||
+			got.diagnosis == engineer.MissedEntryNotEnough && got.arrived {
+			t.Fatalf("semilla %d: %+v", race.seed, got)
+		}
+	}
 	for _, car := range []struct {
 		sim, class string
 		ve         float64
@@ -38,24 +64,43 @@ func TestRadioEntradaPasada(t *testing.T) {
 			for _, timed := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%s/%g/tiempo=%v", car.sim, car.class, entry, timed), func(t *testing.T) {
 					t.Parallel()
-					for _, seed := range []uint64{1, 2, 3} {
+					for seed := uint64(1); seed <= 10; seed++ {
 						race := orderRace(seed, 24, timed, 0, .03, 0)
 						race.acc, race.pitAt, race.step, race.stint, race.ve = car.sim == "acc", entry, .25, 11, car.ve
 						if race.acc {
 							race.game = 1
 						}
-						for _, delay := range []time.Duration{0, 500 * time.Millisecond} {
-							got := carreraEntradaPasada(t, race, car.sim, car.class, false, delay)
-							if got.warnings != 0 || !got.ordered {
-								t.Fatalf("piloto que entra, retraso %v: %+v", delay, got)
+						if seed <= 3 {
+							for _, delay := range []time.Duration{0, 500 * time.Millisecond} {
+								got := carreraEntradaPasadaN(t, race, car.sim, car.class, false, delay, 1)
+								if got.warnings != 0 || !got.ordered {
+									t.Fatalf("piloto que entra, retraso %v: %+v", delay, got)
+								}
 							}
 						}
-						got := carreraEntradaPasada(t, race, car.sim, car.class, true, 0)
-						t.Logf("semilla %d, avisos %d, diagnóstico %s, llegó %v", seed, got.warnings, got.diagnosis.Key(), got.arrived)
-						if got.warnings != 1 || !got.checked || got.diagnosis != engineer.MissedEntryOneMoreLap && got.diagnosis != engineer.MissedEntryNotEnough ||
-							got.diagnosis == engineer.MissedEntryOneMoreLap && !got.arrived {
-							t.Fatalf("semilla %d: %+v", seed, got)
+						checkSkip(t, race, car.sim, car.class, 1)
+					}
+				})
+			}
+		}
+	}
+	// Combustible claramente insuficiente (< 1 vuelta tras saltarse dos entradas).
+	for _, car := range []struct{ sim, class string }{{"lmu", "LMP2"}, {"acc", "GT3"}} {
+		for _, entry := range []float64{.30, .50} {
+			for _, timed := range []bool{false, true} {
+				t.Run(fmt.Sprintf("corto/%s/%s/%g/tiempo=%v", car.sim, car.class, entry, timed), func(t *testing.T) {
+					t.Parallel()
+					for seed := uint64(1); seed <= 3; seed++ {
+						race := orderRace(seed, 24, timed, 0, .03, 0)
+						race.acc, race.pitAt, race.step, race.stint = car.sim == "acc", entry, .25, 11
+						if race.acc {
+							race.game = 1
 						}
+						got := carreraEntradaPasadaN(t, race, car.sim, car.class, true, 0, 2)
+						if got.warnings != 1 || !got.checked || got.diagnosis != engineer.MissedEntryNotEnough || got.arrived {
+							t.Fatalf("corto semilla %d: %+v", seed, got)
+						}
+						seenNotEnough.Add(1)
 					}
 				})
 			}
@@ -69,7 +114,7 @@ type missedRaceResult struct {
 	ordered, checked, arrived bool
 }
 
-func carreraEntradaPasada(t *testing.T, race r13Race, sim, class string, skip bool, delay time.Duration) (result missedRaceResult) {
+func carreraEntradaPasadaN(t *testing.T, race r13Race, sim, class string, skip bool, delay time.Duration, skipAt int) (result missedRaceResult) {
 	t.Helper()
 	radio, err := engineer.NewRadio(engineer.LocaleEs, "")
 	if err != nil {
@@ -87,6 +132,7 @@ func carreraEntradaPasada(t *testing.T, race r13Race, sim, class string, skip bo
 	var priorFuel, priorEnergy float64
 	var recovered, warningOnSkippedLap bool
 	var pitsSince time.Duration
+	skipCount := 0
 	radio.Simulate(&vozEntradaPasada{}, func(trace engineer.Trace) {
 		switch trace.Kind {
 		case engineer.TraceStarted:
@@ -167,7 +213,10 @@ func carreraEntradaPasada(t *testing.T, race r13Race, sim, class string, skip bo
 		car := photo.State.PlayerCar()
 		lap := uint64(car.Laps.Value) + 1
 		if skip && !skipped.stop && heard.stop && heard.last == lap {
-			skipped = heard
+			skipCount++
+			if skipCount == skipAt {
+				skipped = heard
+			}
 			return order{}
 		}
 		if skipped.stop && lap == skipped.last+1 {

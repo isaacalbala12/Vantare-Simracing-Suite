@@ -132,8 +132,12 @@ func TestEntradaPasadaRecursos(t *testing.T) {
 		want               Intent
 	}{
 		{"ambos", domain.Reliable(3.0), domain.Reliable(.2), domain.Estimated(.1), MissedEntryOneMoreLap},
-		{"combustible con margen insuficiente", domain.Reliable(2.15), domain.Reliable(.2), domain.Estimated(.1), MissedEntryNotEnough},
-		{"energía con margen insuficiente", domain.Reliable(3.0), domain.Reliable(.1075), domain.Estimated(.1), MissedEntryNotEnough},
+		{"combustible insuficiente", domain.Reliable(1.83), domain.Reliable(.2), domain.Estimated(.1), MissedEntryNotEnough},
+		{"energía insuficiente", domain.Reliable(3.0), domain.Reliable(.091), domain.Estimated(.1), MissedEntryNotEnough},
+		{"combustible en zona intermedia", domain.Reliable(2.15), domain.Reliable(.2), domain.Estimated(.1), IntentNone},
+		{"combustible sobre umbral favorable", domain.Reliable(1.85), domain.Reliable(.2), domain.Estimated(.1), IntentNone},
+		{"energía en zona intermedia", domain.Reliable(3.0), domain.Reliable(.1075), domain.Estimated(.1), IntentNone},
+		{"energía sobre umbral favorable", domain.Reliable(3.0), domain.Reliable(.093), domain.Estimated(.1), IntentNone},
 		{"consumo de energía desconocido", domain.Reliable(1.0), domain.Reliable(.2), domain.Stale(.1), IntentNone},
 		{"energía desconocida", domain.Reliable(3.0), domain.Stale(.2), domain.Estimated(.1), IntentNone},
 		{"combustible desconocido", domain.Stale(3.0), domain.Reliable(.2), domain.Estimated(.1), IntentNone},

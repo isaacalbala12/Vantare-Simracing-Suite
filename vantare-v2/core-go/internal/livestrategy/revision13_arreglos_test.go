@@ -130,3 +130,20 @@ func TestEnergiaQuieta(t *testing.T) {
 		}
 	}
 }
+
+// Si el líder cruza meta en el mismo paso de 0,5 s que el piloto y antes que
+// él, la carrera termina en esa meta sin regalarle una vuelta extra.
+func TestR13BanderaEnElMismoPaso(t *testing.T) {
+	r := r13Race{
+		seed: 1, laps: 4, dur: 400, pace: 100, stint: 4.2, wet: 1,
+		rivals: []r13Rival{{pace: 100, ahead: .001}},
+		mute:   true, alone: true,
+	}
+	s := r13Run(r)
+	if s.dry+s.dryBlind > 0 {
+		t.Fatalf("vuelta extra tras la bandera: dry=%d dryBlind=%d left=%.2f", s.dry, s.dryBlind, s.left)
+	}
+	if math.Abs(s.left-.2) > .01 {
+		t.Fatalf("esperaba 0.2 vueltas al cruzar meta, queda %.3f", s.left)
+	}
+}

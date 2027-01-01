@@ -20,6 +20,7 @@ type stopWatch struct {
 	middle    uint32 // vueltas completadas cuando el coche estaba lejos de meta
 	hasMiddle bool
 	since     time.Duration
+	seen      time.Duration // última foto que mantenía la orden
 	sector    uint8
 	elapsed   float64
 	midLap    bool
@@ -43,12 +44,12 @@ func (w *stopWatch) see(s *domain.Snapshot, now time.Duration) {
 		w.last = 0
 		return
 	}
-	pits, knownPits := car.InPits.Current()
-	if knownPits && pits {
+	// Con el dato caducado manda el último: la pantalla también sigue.
+	if pits, known := car.InPits.LastKnown(); known && pits {
 		*w = stopWatch{}
 		return
 	}
-	if !knownPits || s.State.DrivingSituation.OffTrack() || !race || kind.Tag != domain.SessionKindRace ||
+	if s.State.DrivingSituation.OffTrack() || !race || kind.Tag != domain.SessionKindRace ||
 		phased && phase != domain.StartPhaseRacing || running && state != domain.SessionStateRunning ||
 		car.Done || hasFlag(s, domain.FlagKindRed) || hasFlag(s, domain.FlagKindCheckered) {
 		w.last = 0
@@ -81,7 +82,10 @@ func (w *stopWatch) see(s *domain.Snapshot, now time.Duration) {
 	// En espera, la pantalla mantiene su orden solo si sigue publicando la vuelta:
 	// con lluvia o amarilla, callarla deja seco a quien solo oye la voz.
 	if !ok || a.Held && a.LastStopLap == 0 {
-		w.last = 0
+		// Un hueco corto no anula una orden que ya estaba confirmada.
+		if ok && a.Verdict != domain.VerdictStop || w.seen-w.since < stopConfirm || now-w.seen >= stopConfirm {
+			w.last = 0
+		}
 		return
 	}
 	w.finish = a.Verdict == domain.VerdictFinish && !a.Held
@@ -110,8 +114,8 @@ func (w *stopWatch) see(s *domain.Snapshot, now time.Duration) {
 	w.elapsed, _ = car.LapElapsedS.Current()
 	w.urgent = w.sector == lastSector || secondsToLastSector(car, w.elapsed) < 20
 	w.open = a.FirstStopLap != 0 && a.FirstStopLap <= lap
-	// La orden ya dicha en esta vuelta y no retirada no se confirma otra vez.
-	w.ready = now-w.since >= stopConfirm || w.first && w.told && last == lap
+	w.seen = now
+	w.ready = now-w.since >= stopConfirm
 }
 
 // La hora del último sector viene de los parciales previos. Sin parciales,

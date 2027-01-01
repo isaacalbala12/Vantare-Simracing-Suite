@@ -206,6 +206,48 @@ func TestOrdenDePararHuecoAntesDeLaSegunda(t *testing.T) {
 	}
 }
 
+// Ese hueco no da por buena una orden aplazada o retirada.
+func TestOrdenDePararUnaFotoNoDevuelveLaOrden(t *testing.T) {
+	stop := func(first, last uint32) domain.Strategy {
+		return domain.Strategy{Verdict: domain.VerdictStop, FirstStopLap: first, LastStopLap: last}
+	}
+	for name, between := range map[string]domain.Strategy{
+		"aplazada":      stop(5, 6),
+		"retirada":      {Verdict: domain.VerdictFinish},
+		"confirmando":   {Verdict: domain.VerdictFinish, Held: true},
+		"hueco largo":   {Verdict: domain.VerdictStop, Held: true},
+		"hueco y aviso": stop(6, 6),
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, voice, s := prepararOrden(t)
+			fotosOrden(t, r, s, 0, 45)
+			s.State.Player.Strategy.Value = between
+			fotosOrden(t, r, s, 45, 80)
+			s.State.Cars[0].CurrentSector.Value = 2
+			fotosOrden(t, r, s, 80, 85)
+			s.State.Player.Strategy.Value = stop(5, 5)
+			fotosOrden(t, r, s, 85, 86)
+			s.State.Player.Strategy.Value = between
+			fotosOrden(t, r, s, 86, 120)
+			if slices.Contains(voice.intents, BoxBox) {
+				t.Fatal("una foto suelta devuelve la orden", voice.intents)
+			}
+		})
+	}
+}
+
+func TestOrdenDePararConBoxesCaducado(t *testing.T) {
+	r, voice, s := prepararOrden(t)
+	s.State.Cars[0].InPits = domain.Reliable(false).StaleIf(true)
+	s.State.Player.Strategy.Value.Held = true
+	fotosOrden(t, r, s, 0, 45)
+	s.State.Cars[0].CurrentSector.Value = 2
+	fotosOrden(t, r, s, 45, 70)
+	if !slices.Equal(voice.intents, []Intent{BoxThisLap, BoxBox}) {
+		t.Fatal("calla mientras la pantalla mantiene la orden", voice.intents)
+	}
+}
+
 func TestOrdenDePararUrgenteYRearmada(t *testing.T) {
 	r, voice, s := prepararOrden(t)
 	s.State.Cars[0].LapElapsedS.Value = 41

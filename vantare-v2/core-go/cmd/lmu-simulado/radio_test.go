@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -106,7 +107,7 @@ func TestRadioPeleaRectaYNiveles(t *testing.T) {
 // arregla un defecto, esto falla: hay que quitarlo del guion.
 func TestRadioGuiones(t *testing.T) {
 	dichos := map[engineer.Intent]bool{}
-	for _, g := range []*guion{guionLMU(), guionACC()} {
+	for _, g := range []*guion{guionLMU(), guionACC(), guionBanderasLMU(), guionBanderasACC()} {
 		b := correrGuion(t, g, 1, vozFija(clipDePrueba))
 		for _, f := range g.comparar(b) {
 			if !f.Bien {
@@ -132,7 +133,7 @@ func TestRadioGuiones(t *testing.T) {
 			}
 		}
 	}
-	for _, i := range engineer.Intents {
+	for _, i := range slices.Concat(engineer.Intents, engineer.Extra) {
 		if !dichos[i] {
 			t.Error("ningún guion provoca", i.Key())
 		}
@@ -168,6 +169,7 @@ func TestRadioCaducaEnCola(t *testing.T) {
 		{en: 10, aviso: engineer.PitEntry},
 		{en: 40, aviso: engineer.Yellow},
 		{en: 40, aviso: engineer.Blue, tras: []engineer.Intent{engineer.Yellow}},
+		{en: 57.95, aviso: engineer.Green},
 	}
 	b := correrGuion(t, g, 1, vozFija(6*time.Second))
 	for _, f := range g.comparar(b) {

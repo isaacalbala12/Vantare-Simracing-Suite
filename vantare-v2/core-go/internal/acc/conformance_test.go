@@ -117,6 +117,7 @@ func isModel(name string) bool {
 // TestAdapterMatchesRust compara foto a foto. Con ACC_ORACULO=<fichero con un
 // SHA-256 por observación de Rust> dice además cuáles difieren y las escribe.
 func TestAdapterMatchesRust(t *testing.T) {
+	AsRust(t)
 	want := oracleLines(t, "ACC_ORACULO")
 	replay := openCorpus(t)
 	total := sha256.New()

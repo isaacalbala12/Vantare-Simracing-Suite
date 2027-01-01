@@ -19,7 +19,7 @@ func TestAWaitingSideCallNeverStartsAlreadyFalse(t *testing.T) {
 	k.run(500*ms, true, false)
 	k.run(750*ms, true, true)
 	k.run(3*time.Second, true, false)
-	if !slices.Equal(k.voice.intents, []Intent{CarLeft}) {
+	if !slices.Equal(noStill(k.voice.intents), []Intent{CarLeft}) {
 		t.Fatal(k.voice.intents, k.starts)
 	}
 }
@@ -30,7 +30,7 @@ func TestACarThatLeavesWhileItsCallWaitsIsNotCalled(t *testing.T) {
 	k.run(500*ms, true, false)
 	k.run(750*ms, false, true) // cambia de lado mientras suena «izquierda»
 	k.run(3*time.Second, false, false)
-	if !slices.Equal(k.voice.intents, []Intent{CarLeft}) {
+	if !slices.Equal(noStill(k.voice.intents), []Intent{CarLeft}) {
 		t.Fatal(k.voice.intents, k.starts)
 	}
 }
@@ -42,12 +42,12 @@ func TestWhatWasJustHeardIsNotRepeated(t *testing.T) {
 	k.run(500*ms, true, false)
 	k.run(600*ms, true, true) // el segundo se va antes de poder decirlo
 	k.run(3*time.Second, true, false)
-	if !slices.Equal(k.voice.intents, []Intent{CarLeft}) {
+	if !slices.Equal(noStill(k.voice.intents), []Intent{CarLeft}) {
 		t.Fatal("repite", k.voice.intents, k.starts)
 	}
 	k.run(time.Second, false, false)
 	k.run(time.Second, true, false)
-	if !slices.Equal(k.voice.intents, []Intent{CarLeft, CarLeft}) {
+	if !slices.Equal(noStill(k.voice.intents), []Intent{CarLeft, CarLeft}) {
 		t.Fatal("un coche nuevo", k.voice.intents, k.starts)
 	}
 }

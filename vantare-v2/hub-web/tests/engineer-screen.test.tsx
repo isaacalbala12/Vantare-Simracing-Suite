@@ -800,9 +800,7 @@ it("announces the same fuel warnings with ACC installed", async () => {
   } as ReturnType<typeof accState.useAcc>);
   mount("encendido");
   await ready(text.on);
-  expect(
-    screen.getByText("Medio depósito, 2 litros y 1 litro"),
-  ).toBeTruthy();
+  expect(screen.getByText("Medio depósito, 2 litros y 1 litro")).toBeTruthy();
 });
 
 it("saves the radio noise from its own row, under the volume", async () => {

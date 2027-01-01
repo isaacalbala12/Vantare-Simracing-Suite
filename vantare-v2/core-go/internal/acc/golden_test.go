@@ -95,6 +95,7 @@ func v9(t *testing.T, line string) string {
 }
 
 func TestCoreMatchesRustGolden(t *testing.T) {
+	acc.AsRust(t)
 	want := golden(t)
 	replay, err := acc.OpenReplay("../../../testdata/acc/acc-sesion-udp-20260929.tar.gz")
 	if err != nil {

@@ -222,7 +222,7 @@ func (g *guion) comparar(b *banco) []radioFila {
 }
 
 func radioGuiones() []*guion {
-	todos := []*guion{guionCarrera(), guionLMU(), guionACC()}
+	todos := []*guion{guionCarrera(), guionLMU(), guionACC(), guionBanderasLMU(), guionBanderasACC()}
 	for _, charla := range []string{"low", "", "high"} {
 		todos = append(todos, guionPelea(charla))
 	}

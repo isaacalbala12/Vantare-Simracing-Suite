@@ -257,6 +257,7 @@ type coche struct {
 	detras, delante               float64 // segundos
 	vueltasDetras, vueltasDelante int
 	azul                          bool
+	negra                         bool // bandera negra; solo la radio simulada
 	salida                        int  // posición de salida
 	meta                          bool // ya vio la bandera a cuadros
 	acabo                         int  // vueltas dadas al verla
@@ -857,6 +858,9 @@ func (r *carrera) documentos() {
 		bandera := "GREEN"
 		if c.azul {
 			bandera = "BLUE"
+		}
+		if c.negra {
+			bandera = "BLACK"
 		}
 		filas[i] = fila{c.numero, bandera, int(c.s / r.p.pista.largo), c.paradas, i == r.jugador, c.posicion, c.ranura, c.combustible / c.capacidad, c.vehiculo}
 	}

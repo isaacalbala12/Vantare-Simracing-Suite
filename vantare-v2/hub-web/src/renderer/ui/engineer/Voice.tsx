@@ -239,11 +239,7 @@ export function Voice({
             const [title, detail] = text.families[family];
             const phrase = view.phrases.find((item) => item.family === family);
             return (
-              <Fila
-                key={family}
-                title={title}
-                detail={detail}
-              >
+              <Fila key={family} title={title} detail={detail}>
                 {!missing && (
                   <Button
                     variant="ghost"

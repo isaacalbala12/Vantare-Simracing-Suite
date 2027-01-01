@@ -375,6 +375,33 @@ fn con_veredicto_solo_los_avisos_ocupan_el_sitio_de_la_tira() {
     }
 }
 
+#[test]
+fn mientras_confirma_que_llegas_no_dice_que_no_llegas() {
+    // Como lo publica el núcleo: en espera, sin vuelta ni carga.
+    let espera = consejo(|s| {
+        s.held = true;
+        s.age_s = 25.0;
+        s.reason = Reason::Confirming;
+        s.first_stop_lap = 0;
+        s.last_stop_lap = 0;
+        s.stops = 0;
+        s.fuel_add_l = 0.0;
+        s.energy_add = 0.0;
+    });
+    let sin_veredicto = consejo(|s| {
+        s.verdict = Verdict::None;
+        s.reason = Reason::Confirming;
+    });
+    for idioma in [Language::Es, Language::En] {
+        assert_eq!(ver(&espera, idioma), ver(&sin_veredicto, idioma));
+        assert_eq!(gratis(&espera, idioma).0, gratis(&sin_veredicto, idioma).0);
+    }
+    let m = es(&espera);
+    assert_eq!(frase(&m), "Parece que llegas: confirmando");
+    assert_eq!(dice(&m), par("", ""), "ni «No llegas» ni «por N vueltas»");
+    assert_eq!(frase(&gratis(&espera, Language::Es).0), "Calculando");
+}
+
 // ---- Tablas 1, 5 y 6 --------------------------------------------------------
 
 #[test]

@@ -878,11 +878,6 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 			played, playErr = r.play(&message, now)
 			*r.queue.active = message
 		}
-		if message.Intent.requiresClip() && !played {
-			r.queue.finish()
-			continue
-		}
-		line := message.json()
 		if r.badNews != "" {
 			r.voiceError, r.badNews = r.badNews, ""
 		}
@@ -894,11 +889,25 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 			if errorKind(playErr) == "NotFound" {
 				audio = ipc.AudioOutcomeMissing
 			}
-			line["voice_error"] = errorKind(playErr)
 		case played:
 			audio = ipc.AudioOutcomeStarted
 		case r.voiceOn() && message.Locale != LocaleEs:
 			audio = ipc.AudioOutcomeUnavailable
+		}
+		if message.Intent.requiresClip() && !played {
+			if playErr != nil {
+				r.stop.audioFailed(message.Intent, now)
+				fmt.Fprintln(os.Stderr, "Engineer:", r.voiceError)
+			}
+			r.queue.finish()
+			continue
+		}
+		if played {
+			delete(r.stop.audioFailures, message.Intent)
+		}
+		line := message.json()
+		if playErr != nil {
+			line["voice_error"] = errorKind(playErr)
 		}
 		line["voice"] = audio
 		data, err := jsonx.Marshal(line)

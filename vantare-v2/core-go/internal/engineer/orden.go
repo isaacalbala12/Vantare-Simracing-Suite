@@ -16,22 +16,41 @@ const (
 )
 
 type stopWatch struct {
-	lap, last uint32
-	middle    uint32 // vueltas completadas cuando el coche estaba lejos de meta
-	hasMiddle bool
-	since     time.Duration
-	sector    uint8
-	elapsed   float64
-	midLap    bool
-	urgent    bool
-	finish    bool
-	warned    bool // una vez por parada, aunque cambie la ventana
-	told      bool // el piloto ha oído que tiene que parar
-	first     bool
-	second    bool
-	ready     bool
-	open      bool
-	window    pitWindow
+	lap, last     uint32
+	middle        uint32 // vueltas completadas cuando el coche estaba lejos de meta
+	hasMiddle     bool
+	since         time.Duration
+	sector        uint8
+	elapsed       float64
+	midLap        bool
+	urgent        bool
+	finish        bool
+	warned        bool // una vez por parada, aunque cambie la ventana
+	told          bool // el piloto ha oído que tiene que parar
+	first         bool
+	second        bool
+	ready         bool
+	open          bool
+	window        pitWindow
+	audioFailures map[Intent]audioFailure
+}
+
+type audioFailure struct {
+	attempts uint8
+	at       time.Duration
+}
+
+func (w *stopWatch) canRetry(intent Intent, now time.Duration) bool {
+	failure := w.audioFailures[intent]
+	return failure.attempts == 0 || intent.stopAdvice() && intent != NoStopNeeded &&
+		failure.attempts == 1 && now-failure.at >= time.Second
+}
+
+func (w *stopWatch) audioFailed(intent Intent, now time.Duration) {
+	if w.audioFailures == nil {
+		w.audioFailures = make(map[Intent]audioFailure)
+	}
+	w.audioFailures[intent] = audioFailure{w.audioFailures[intent].attempts + 1, now}
 }
 
 func (w *stopWatch) see(s *domain.Snapshot, now time.Duration) {
@@ -194,13 +213,13 @@ func (r *Radio) stopDue(intent Intent) bool {
 
 func (r *Radio) stopMessage(s *domain.Snapshot, now time.Duration) (Message, bool) {
 	for _, intent := range [...]Intent{BoxBox, BoxThisLap, BoxNowOrNext, BoxNextLap, NoStopNeeded} {
-		if r.stopDue(intent) && r.can(intent) && !r.hearing(intent) && !(intent == BoxBox && r.hearing(BoxThisLap)) {
+		if r.stopDue(intent) && r.stop.canRetry(intent, now) && r.can(intent) && !r.hearing(intent) && !(intent == BoxBox && r.hearing(BoxThisLap)) {
 			m, ok := newMessage(intent, r.locale, s, now)
 			m.stopLap, m.stopLast = r.stop.lap, r.stop.last
 			return m, ok
 		}
 	}
-	if intent := r.stop.windowDue(now); intent != IntentNone && r.can(intent) && !r.hearing(intent) {
+	if intent := r.stop.windowDue(now); intent != IntentNone && r.stop.canRetry(intent, now) && r.can(intent) && !r.hearing(intent) {
 		m, ok := newMessage(intent, r.locale, s, now)
 		m.stopLap, m.stopLast = r.stop.lap, r.stop.window.last
 		return m, ok

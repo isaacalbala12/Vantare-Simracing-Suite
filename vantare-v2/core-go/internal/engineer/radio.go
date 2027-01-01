@@ -67,6 +67,11 @@ const (
 	Black
 	SlowCar
 	StoppedCar
+	BoxNowOrNext
+	BoxNextLap
+	BoxThisLap
+	BoxBox
+	NoStopNeeded
 )
 
 type subject struct {
@@ -96,8 +101,9 @@ type Message struct {
 	waiting bool // espera hueco desde since
 	since   time.Duration
 	// deadline es cuándo caducaba antes de empezar a decirse.
-	deadline time.Duration
-	target   domain.CarID // el coche lento o parado del que habla
+	deadline          time.Duration
+	stopLap, stopLast uint32       // vuelta en curso y última segura al encolar
+	target            domain.CarID // el coche lento o parado del que habla
 	// repeated: ya es la segunda vez; no hay tercera. onceClear: espera a que no
 	// haya nadie al lado, sin caducar mientras siga siendo verdad.
 	repeated, onceClear bool
@@ -248,6 +254,12 @@ func (q *Queue) next(now time.Duration) (message Message, preempted, ok bool) {
 func preempts(next, sounding Intent) bool {
 	if next.spotter() {
 		return next.beside() && !sounding.spotter()
+	}
+	if sounding.stopAdvice() {
+		return false
+	}
+	if next.stopAdvice() {
+		return next != NoStopNeeded && intents[sounding].class != classSafety
 	}
 	return next != Green && next != BlueRepeat && intents[next].class == classSafety && intents[sounding].class != classSafety
 }

@@ -1,0 +1,251 @@
+package engineer
+
+import (
+	"bytes"
+	"slices"
+	"testing"
+	"time"
+
+	"vantare/core/internal/domain"
+)
+
+func TestOrdenDeParar(t *testing.T) {
+	r, voice := voiced(t, LocaleEs)
+	r.voice = brief{voice}
+	s := moving()
+	s.State.Cars = s.State.Cars[:1]
+	s.State.Session.Kind = domain.Reliable(domain.SessionKind{Tag: domain.SessionKindRace})
+	s.State.Session.State = domain.Reliable(domain.SessionStateRunning)
+	car := &s.State.Cars[0]
+	car.LastSectorsS = []domain.Quality[float64]{domain.Reliable(30.0), domain.Reliable(30.0)}
+	var out bytes.Buffer
+	run := func(lap uint32, from, to int, sector uint8, advice domain.Strategy) {
+		t.Helper()
+		car.Laps = domain.Reliable(lap - 1)
+		car.CurrentSector = domain.Reliable(sector)
+		s.State.Player.Strategy = domain.Estimated(advice)
+		for tenth := from; tenth < to; tenth++ {
+			s.Sequence++
+			car.LapElapsedS = domain.Reliable(float64(tenth%900) / 10)
+			ingest(t, r, s, Applied{}, time.Duration(tenth)*100*time.Millisecond, &out)
+		}
+	}
+	stop := domain.Strategy{Verdict: domain.VerdictStop, FirstStopLap: 4, LastStopLap: 5}
+	run(3, 0, 900, 0, stop)
+	run(4, 900, 1800, 0, stop)
+	run(5, 1800, 2400, 0, stop)
+	run(5, 2400, 2450, 2, stop)
+	run(5, 2450, 2500, 2, domain.Strategy{Verdict: domain.VerdictFinish, Held: true})
+	run(5, 2500, 2550, 2, domain.Strategy{Verdict: domain.VerdictFinish})
+	var keys []string
+	for _, intent := range voice.intents {
+		keys = append(keys, intent.Key())
+	}
+	want := []string{"strategy.box_now_or_next", "strategy.box_this_lap", "strategy.box_box", "strategy.no_stop_needed"}
+	if !slices.Equal(keys, want) {
+		t.Errorf("avisos %v, quería %v", keys, want)
+	}
+}
+
+func TestOrdenDePararGuardas(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		spoil func(*domain.Snapshot)
+	}{
+		{"espera", func(s *domain.Snapshot) { s.State.Player.Strategy.Value.Held = true }},
+		{"pasada", func(s *domain.Snapshot) { s.State.Player.Strategy.Value.LastStopLap-- }},
+		{"sin ventana", func(s *domain.Snapshot) { s.State.Player.Strategy.Value.LastStopLap = 0 }},
+		{"sin foto actual", func(s *domain.Snapshot) { s.State.Player.Strategy.Level = domain.QualityStale }},
+		{"clasificación", func(s *domain.Snapshot) { s.State.Session.Kind.Value.Tag = domain.SessionKindQualifying }},
+		{"formación", func(s *domain.Snapshot) {
+			s.State.Session.Timing.StartPhase = domain.Reliable(domain.StartPhaseFormation)
+		}},
+		{"roja", func(s *domain.Snapshot) {
+			s.State.Flags = domain.Reliable([]domain.Flag{{Kind: domain.FlagKind{Tag: domain.FlagKindRed}, Scope: session}})
+		}},
+		{"cuadros", func(s *domain.Snapshot) {
+			s.State.Flags = domain.Reliable([]domain.Flag{{Kind: domain.FlagKind{Tag: domain.FlagKindCheckered}, Scope: session}})
+		}},
+		{"boxes", func(s *domain.Snapshot) { s.State.Cars[0].InPits.Value = true }},
+		{"llega sin aviso previo", func(s *domain.Snapshot) { s.State.Player.Strategy.Value.Verdict = domain.VerdictFinish }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r, voice, s := prepararOrden(t)
+			test.spoil(s)
+			fotosOrden(t, r, s, 0, 25)
+			for _, intent := range voice.intents {
+				if intent.stopAdvice() {
+					t.Errorf("aviso indebido: %s", intent.Key())
+				}
+			}
+		})
+	}
+}
+
+func prepararOrden(t *testing.T) (*Radio, *takes, *domain.Snapshot) {
+	t.Helper()
+	r, voice := voiced(t, LocaleEs)
+	r.voice = brief{voice}
+	s := moving()
+	s.State.Cars = s.State.Cars[:1]
+	s.State.Session.Kind = domain.Reliable(domain.SessionKind{Tag: domain.SessionKindRace})
+	s.State.Session.State = domain.Reliable(domain.SessionStateRunning)
+	s.State.Cars[0].Laps = domain.Reliable(uint32(4))
+	s.State.Cars[0].CurrentSector = domain.Reliable(uint8(1))
+	s.State.Cars[0].LapElapsedS = domain.Reliable(35.0)
+	s.State.Cars[0].LastSectorsS = []domain.Quality[float64]{domain.Reliable(30.0), domain.Reliable(30.0)}
+	s.State.Player.Strategy = domain.Estimated(domain.Strategy{Verdict: domain.VerdictStop, FirstStopLap: 5, LastStopLap: 5})
+	return r, voice, s
+}
+
+func fotosOrden(t *testing.T, r *Radio, s *domain.Snapshot, from, to int) {
+	t.Helper()
+	var out bytes.Buffer
+	for tenth := from; tenth < to; tenth++ {
+		s.Sequence++
+		ingest(t, r, s, Applied{}, time.Duration(tenth)*100*time.Millisecond, &out)
+	}
+}
+
+func TestOrdenDePararEstabilidadYPelea(t *testing.T) {
+	r, voice, s := prepararOrden(t)
+	race(s, .5, .5)
+	s.State.Cars[0].Laps.Value = 4
+	s.State.Player.Telemetry.Brake = domain.Reliable(1.0)
+	fotosOrden(t, r, s, 0, 19)
+	if len(voice.intents) != 0 {
+		t.Fatal("habla antes de 2 s", voice.intents)
+	}
+	s.State.Player.Strategy.Value.Held = true
+	fotosOrden(t, r, s, 19, 20)
+	s.State.Player.Strategy.Value.Held = false
+	fotosOrden(t, r, s, 20, 40)
+	if len(voice.intents) != 0 {
+		t.Fatal("no reinicia la confirmación", voice.intents)
+	}
+	fotosOrden(t, r, s, 40, 45)
+	if !slices.Equal(voice.intents, []Intent{BoxThisLap}) {
+		t.Fatal("falta la orden tras el cambio súbito en plena pelea", voice.intents)
+	}
+	fotosOrden(t, r, s, 45, 60)
+	s.State.Cars[0].CurrentSector.Value = 2
+	fotosOrden(t, r, s, 60, 61)
+	if !slices.Equal(voice.intents, []Intent{BoxThisLap, BoxBox}) {
+		t.Fatal("falta la segunda orden al entrar al sector frenando", voice.intents)
+	}
+}
+
+func TestOrdenDePararUrgenteYRearmada(t *testing.T) {
+	r, voice, s := prepararOrden(t)
+	s.State.Cars[0].LapElapsedS.Value = 41
+	fotosOrden(t, r, s, 0, 1)
+	if !slices.Equal(voice.intents, []Intent{BoxThisLap}) {
+		t.Fatal("espera con 19 s para el sector", voice.intents)
+	}
+	fotosOrden(t, r, s, 1, 10)
+	s.State.Cars[0].InPits.Value = true
+	fotosOrden(t, r, s, 10, 20)
+	s.State.Cars[0].InPits.Value = false
+	s.State.Cars[0].Laps.Value++
+	s.State.Cars[0].LapElapsedS.Value = 0
+	s.State.Cars[0].CurrentSector.Value = 0
+	s.State.Player.Strategy.Value.Verdict = domain.VerdictFinish
+	fotosOrden(t, r, s, 20, 30)
+	s.State.Player.Strategy.Value = domain.Strategy{Verdict: domain.VerdictStop, FirstStopLap: 7, LastStopLap: 7}
+	fotosOrden(t, r, s, 30, 55)
+	if !slices.Equal(voice.intents, []Intent{BoxThisLap, BoxNextLap}) {
+		t.Fatal("tras la parada debe armar la siguiente y distinguir la ventana cerrada", voice.intents)
+	}
+}
+
+func TestOrdenDePararCortadaPorUnCoche(t *testing.T) {
+	r, voice, s := prepararOrden(t)
+	r.voice = sized{voice, 2 * time.Second}
+	s.State.Cars[0].CurrentSector.Value = 2
+	fotosOrden(t, r, s, 0, 12) // más de media frase
+	rival := moving().State.Cars[1]
+	s.State.Cars = append(s.State.Cars, rival)
+	fotosOrden(t, r, s, 12, 35)
+	s.State.Cars[1].Pose.Value.XM = -30
+	fotosOrden(t, r, s, 35, 90)
+	var orders int
+	for _, intent := range voice.intents {
+		if intent == BoxBox {
+			orders++
+		}
+	}
+	if !slices.ContainsFunc(voice.intents, Intent.beside) || orders != 2 {
+		t.Fatal("la orden cortada debe repetirse al despejarse", voice.intents)
+	}
+}
+
+func TestOrdenDePararSinGrabaciones(t *testing.T) {
+	for _, clips := range []bool{false, true} {
+		r, voice, s := prepararOrden(t)
+		r.clipsConfigured = clips
+		r.voice = noExtra{sized{voice, time.Second}}
+		s.State.Cars[0].CurrentSector.Value = 2
+		if r.WantsStrategy() {
+			t.Error("pide cálculo sin grabaciones")
+		}
+		s.State.Flags = domain.Reliable([]domain.Flag{blue(session)})
+		fotosOrden(t, r, s, 0, 25)
+		if len(r.history) != 1 || r.history[0].Message.Intent != Blue.Key() {
+			t.Fatal("la orden sin clip afecta a lo que se publica", r.history)
+		}
+	}
+}
+
+func TestOrdenDePararContadorAdelantado(t *testing.T) {
+	r, voice, s := prepararOrden(t)
+	car := &s.State.Cars[0]
+	s.State.Session.TrackLengthM = domain.Reliable(4000.0)
+	car.Laps.Value = 3
+	car.LapDistanceM = domain.Reliable(3200.0)
+	car.CurrentSector.Value = 2
+	fotosOrden(t, r, s, 0, 21)
+	car.LapDistanceM.Value = 3900
+	car.Laps.Value++ // la vuelta 5 aún no ha empezado
+	fotosOrden(t, r, s, 21, 45)
+	if len(voice.intents) != 0 {
+		t.Fatal("la orden se adelanta a la meta", voice.intents)
+	}
+	car.LapDistanceM.Value, car.LapElapsedS.Value, car.CurrentSector.Value = 10, 0, 0
+	fotosOrden(t, r, s, 45, 70)
+	if len(voice.intents) != 0 {
+		t.Fatal("la primera orden sale antes de 10 s", voice.intents)
+	}
+	car.LapDistanceM.Value, car.LapElapsedS.Value = 400, 10
+	fotosOrden(t, r, s, 70, 71)
+	if !slices.Equal(voice.intents, []Intent{BoxThisLap}) {
+		t.Fatal("falta la primera orden al entrar en la vuelta 5", voice.intents)
+	}
+}
+
+func TestOrdenDePararRetiradaMientrasEspera(t *testing.T) {
+	r, voice, s := prepararOrden(t)
+	s.State.Player.Strategy.Value.LastStopLap = 6
+	fotosOrden(t, r, s, 0, 40)
+	if !slices.Equal(voice.intents, []Intent{BoxNowOrNext}) {
+		t.Fatal("falta el aviso previo", voice.intents)
+	}
+	s.State.Cars[0].Laps.Value++
+	s.State.Cars[0].CurrentSector.Value = 2
+	s.State.Cars = append(s.State.Cars, moving().State.Cars[1])
+	fotosOrden(t, r, s, 40, 60)
+	s.State.Player.Strategy.Value.Held = true
+	s.State.Cars[1].Pose.Value.XM = -30
+	fotosOrden(t, r, s, 60, 110)
+	s.State.Player.Strategy.Value.Verdict = domain.VerdictFinish
+	fotosOrden(t, r, s, 110, 125)
+	for _, i := range voice.intents {
+		if i.stopAdvice() && i != BoxNowOrNext {
+			t.Fatal("la orden retirada sigue en cola o se dijo que llega sin confirmación", voice.intents)
+		}
+	}
+	s.State.Player.Strategy.Value.Held = false
+	fotosOrden(t, r, s, 125, 150)
+	if voice.intents[len(voice.intents)-1] != NoStopNeeded {
+		t.Fatal("falta «ya llegas» confirmado", voice.intents)
+	}
+}

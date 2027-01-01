@@ -93,6 +93,8 @@ type Radio struct {
 	stillAt      time.Duration // cuándo toca «sigue ahí»; 0, todavía no
 	startSide    Intent        // los lados al empezar el que suena
 	stop         stopWatch
+	pitEntry     pitEntryWatch
+	pitDisk      *pitEntryDisk
 	stopSubject  subject
 	refuel       pitRefuel
 	road         road // coches lentos y parados delante
@@ -406,7 +408,7 @@ func (r *Radio) holds(m Message, snapshot *domain.Snapshot) bool {
 	switch {
 	case m.Intent.stopAdvice():
 		return m.same(snapshot) && r.stopDue(m.Intent) && (m.Intent == NoStopNeeded ||
-			m.stopLap == r.stop.lap && m.stopLast == r.stop.last)
+			m.stopLap == r.stop.targetLap(m.Intent) && m.stopLast == r.stop.last)
 	case m.Intent.windowAdvice():
 		return m.same(snapshot) && r.stop.windowDue(r.latestAt) == m.Intent &&
 			m.stopLap == r.stop.lap && m.stopLast == r.stop.window.last
@@ -695,6 +697,11 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 		if applied.Baseline {
 			r.straight.cut()
 		}
+		track := r.pitEntry.track
+		r.updatePitEntry(snapshot, now, applied.Baseline)
+		if track != r.pitEntry.track {
+			r.stop.passedEntryLap = 0
+		}
 		r.straight.observe(snapshot, now)
 		r.road.observe(snapshot, now)
 		r.race.see(snapshot, now)
@@ -735,6 +742,7 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 	}
 	if fresh || reset {
 		r.stop.see(snapshot, now)
+		r.stop.useEntry(snapshot, r.pitEntry.track.length, r.pitEntry.entry)
 		if r.settings.Enabled && r.settings.Strategy && r.voiceOn() {
 			r.refuel.see(snapshot)
 		} else {

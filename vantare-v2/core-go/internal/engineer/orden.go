@@ -8,6 +8,7 @@ import (
 )
 
 const (
+	// Ni con prisa se salta: un nivel a cero un instante parece «entra ya».
 	stopConfirm  = 2 * time.Second
 	firstOrderS  = 10
 	lastSector   = 2    // los sectores de LMU y ACC se cuentan desde cero
@@ -77,11 +78,13 @@ func (w *stopWatch) see(s *domain.Snapshot, now time.Duration) {
 			return
 		}
 	}
-	if !ok || a.Held {
+	// En espera, la pantalla mantiene su orden solo si sigue publicando la vuelta:
+	// con lluvia o amarilla, callarla deja seco a quien solo oye la voz.
+	if !ok || a.Held && a.LastStopLap == 0 {
 		w.last = 0
 		return
 	}
-	w.finish = a.Verdict == domain.VerdictFinish
+	w.finish = a.Verdict == domain.VerdictFinish && !a.Held
 	lap := completed + 1 // el motor y el widget numeran la vuelta en curso desde 1
 	last := a.LastStopLap
 	if last == 0 && (a.Alert == domain.StrategyAlertNow ||
@@ -107,7 +110,7 @@ func (w *stopWatch) see(s *domain.Snapshot, now time.Duration) {
 	w.elapsed, _ = car.LapElapsedS.Current()
 	w.urgent = w.sector == lastSector || secondsToLastSector(car, w.elapsed) < 20
 	w.open = a.FirstStopLap != 0 && a.FirstStopLap <= lap
-	w.ready = now-w.since >= stopConfirm || w.urgent
+	w.ready = now-w.since >= stopConfirm
 }
 
 // La hora del último sector viene de los parciales previos. Sin parciales,

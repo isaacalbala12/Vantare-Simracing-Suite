@@ -77,7 +77,7 @@ func (m *medidaVoz) carrera(t *testing.T, r r13Race) r13Score {
 			car := photo.State.PlayerCar()
 			lap := uint64(car.Laps.Value) + 1
 			s := photo.State.Player.Strategy.Value
-			if s.Held {
+			if s.Held && s.LastStopLap == 0 {
 				m.espera++
 			}
 			start = order{}
@@ -210,7 +210,11 @@ func TestR13PilotoDeRadio(t *testing.T) {
 
 func TestR13PilotoDeRadioCuandoLlegaLaLluvia(t *testing.T) {
 	var m medidaVoz
-	for _, seed := range []uint64{200001, 200002, 200003, 200004, 200005, 200007, 300052} {
+	seeds := []uint64{300052} // la voz callaba en espera y dejaba seco al piloto
+	for i := range uint64(22) {
+		seeds = append(seeds, 200001+i, 300001+i)
+	}
+	for _, seed := range seeds {
 		g := rand.New(rand.NewPCG(seed, 99))
 		laps := 6 + g.IntN(30)
 		r := orderRace(seed, laps, g.IntN(2) == 0, 0, .01+.02*g.Float64(), 0)
@@ -232,6 +236,6 @@ func TestR13PilotoDeRadioCuandoLlegaLaLluvia(t *testing.T) {
 		}
 	}
 	if m.espera != 0 || m.falsa != 0 {
-		t.Errorf("órdenes en espera %d, contradicciones %d", m.espera, m.falsa)
+		t.Errorf("órdenes en espera sin vuelta %d, contradicciones %d", m.espera, m.falsa)
 	}
 }

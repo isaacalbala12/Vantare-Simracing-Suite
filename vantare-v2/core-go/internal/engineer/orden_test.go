@@ -52,7 +52,12 @@ func TestOrdenDePararGuardas(t *testing.T) {
 		name  string
 		spoil func(*domain.Snapshot)
 	}{
-		{"espera", func(s *domain.Snapshot) { s.State.Player.Strategy.Value.Held = true }},
+		{"espera sin vuelta", func(s *domain.Snapshot) {
+			s.State.Player.Strategy.Value = domain.Strategy{Verdict: domain.VerdictStop, Alert: domain.StrategyAlertNow, Held: true}
+		}},
+		{"llega en espera", func(s *domain.Snapshot) {
+			s.State.Player.Strategy.Value = domain.Strategy{Verdict: domain.VerdictFinish, LastStopLap: 5, Held: true}
+		}},
 		{"pasada", func(s *domain.Snapshot) { s.State.Player.Strategy.Value.LastStopLap-- }},
 		{"sin ventana", func(s *domain.Snapshot) { s.State.Player.Strategy.Value.LastStopLap = 0 }},
 		{"sin ventana con margen", func(s *domain.Snapshot) {
@@ -153,9 +158,9 @@ func TestOrdenDePararEstabilidadYPelea(t *testing.T) {
 	if len(voice.intents) != 0 {
 		t.Fatal("habla antes de 2 s", voice.intents)
 	}
-	s.State.Player.Strategy.Value.Held = true
+	s.State.Player.Strategy.Value.LastStopLap = 0
 	fotosOrden(t, r, s, 19, 20)
-	s.State.Player.Strategy.Value.Held = false
+	s.State.Player.Strategy.Value.LastStopLap = 5
 	fotosOrden(t, r, s, 20, 40)
 	if len(voice.intents) != 0 {
 		t.Fatal("no reinicia la confirmación", voice.intents)
@@ -172,24 +177,41 @@ func TestOrdenDePararEstabilidadYPelea(t *testing.T) {
 	}
 }
 
+// Con lluvia el motor queda en espera y la pantalla mantiene la vuelta: quien
+// solo oye la voz tiene que recibir la misma orden.
+func TestOrdenDePararEnEsperaConVuelta(t *testing.T) {
+	r, voice, s := prepararOrden(t)
+	fotosOrden(t, r, s, 0, 10)
+	s.State.Player.Strategy.Value.Held = true
+	fotosOrden(t, r, s, 10, 25)
+	s.State.Cars[0].CurrentSector.Value = 2
+	fotosOrden(t, r, s, 25, 50)
+	if !slices.Equal(voice.intents, []Intent{BoxThisLap, BoxBox}) {
+		t.Fatal("calla una orden que la pantalla mantiene", voice.intents)
+	}
+}
+
 func TestOrdenDePararUrgenteYRearmada(t *testing.T) {
 	r, voice, s := prepararOrden(t)
 	s.State.Cars[0].LapElapsedS.Value = 41
-	fotosOrden(t, r, s, 0, 1)
-	if !slices.Equal(voice.intents, []Intent{BoxThisLap}) {
-		t.Fatal("espera con 19 s para el sector", voice.intents)
+	fotosOrden(t, r, s, 0, 19)
+	if len(voice.intents) != 0 {
+		t.Fatal("la prisa no salta la confirmación", voice.intents)
 	}
-	fotosOrden(t, r, s, 1, 10)
+	fotosOrden(t, r, s, 19, 35)
+	if !slices.Equal(voice.intents, []Intent{BoxThisLap}) {
+		t.Fatal("falta la orden con 19 s para el sector", voice.intents)
+	}
 	s.State.Cars[0].InPits.Value = true
-	fotosOrden(t, r, s, 10, 20)
+	fotosOrden(t, r, s, 35, 45)
 	s.State.Cars[0].InPits.Value = false
 	s.State.Cars[0].Laps.Value++
 	s.State.Cars[0].LapElapsedS.Value = 0
 	s.State.Cars[0].CurrentSector.Value = 0
 	s.State.Player.Strategy.Value.Verdict = domain.VerdictFinish
-	fotosOrden(t, r, s, 20, 30)
+	fotosOrden(t, r, s, 45, 55)
 	s.State.Player.Strategy.Value = domain.Strategy{Verdict: domain.VerdictStop, FirstStopLap: 7, LastStopLap: 7}
-	fotosOrden(t, r, s, 30, 55)
+	fotosOrden(t, r, s, 55, 80)
 	if !slices.Equal(voice.intents, []Intent{BoxThisLap, BoxNextLap}) {
 		t.Fatal("tras la parada debe armar la siguiente y distinguir la ventana cerrada", voice.intents)
 	}
@@ -199,12 +221,12 @@ func TestOrdenDePararCortadaPorUnCoche(t *testing.T) {
 	r, voice, s := prepararOrden(t)
 	r.voice = sized{voice, 2 * time.Second}
 	s.State.Cars[0].CurrentSector.Value = 2
-	fotosOrden(t, r, s, 0, 12) // más de media frase
+	fotosOrden(t, r, s, 0, 32) // confirmación y más de media frase
 	rival := moving().State.Cars[1]
 	s.State.Cars = append(s.State.Cars, rival)
-	fotosOrden(t, r, s, 12, 35)
+	fotosOrden(t, r, s, 32, 55)
 	s.State.Cars[1].Pose.Value.XM = -30
-	fotosOrden(t, r, s, 35, 90)
+	fotosOrden(t, r, s, 55, 110)
 	var orders int
 	for _, intent := range voice.intents {
 		if intent == BoxBox {
@@ -270,7 +292,7 @@ func TestOrdenDePararRetiradaMientrasEspera(t *testing.T) {
 	s.State.Cars[0].CurrentSector.Value = 2
 	s.State.Cars = append(s.State.Cars, moving().State.Cars[1])
 	fotosOrden(t, r, s, 40, 60)
-	s.State.Player.Strategy.Value.Held = true
+	s.State.Player.Strategy.Value.Held, s.State.Player.Strategy.Value.LastStopLap = true, 0
 	s.State.Cars[1].Pose.Value.XM = -30
 	fotosOrden(t, r, s, 60, 110)
 	s.State.Player.Strategy.Value.Verdict = domain.VerdictFinish

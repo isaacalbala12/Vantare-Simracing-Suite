@@ -31,6 +31,8 @@ func (k pitTrack) hash() string {
 	return fmt.Sprintf("%x", sum[:16])
 }
 
+const pitEntrySlackM = 10
+
 type entryRange struct {
 	from float64 // más temprana de las últimas posiciones en pista
 	to   float64 // primera posición en boxes (extremo superior de la incertidumbre)
@@ -158,9 +160,8 @@ func (p pitSample) step(next pitSample, dt, length float64) (float64, bool) {
 func (w *pitEntryWatch) observe(sample entryRange) {
 	// Los intervalos expresan el error de muestreo. 10 m de tolerancia
 	// permiten distintas trazadas y el desfase entre canales del simulador.
-	const slack = 10
 	matches := func(a, b entryRange) bool {
-		return a.to > 0 && max(a.from, b.from) <= min(a.to, b.to)+slack
+		return a.to > 0 && max(a.from, b.from) <= min(a.to, b.to)+pitEntrySlackM
 	}
 	if matches(w.entry, sample) {
 		w.candidate = entryRange{}

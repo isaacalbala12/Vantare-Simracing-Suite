@@ -88,6 +88,12 @@ const (
 	EnergyHalf      = EnergyLaps1 + 1
 )
 
+const (
+	MissedEntry           = EnergyHalf + 1
+	MissedEntryOneMoreLap = MissedEntry + 1
+	MissedEntryNotEnough  = MissedEntryOneMoreLap + 1
+)
+
 type subject struct {
 	epoch   uint64
 	session domain.SessionID

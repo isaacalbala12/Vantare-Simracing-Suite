@@ -14,17 +14,19 @@ type deck struct {
 
 // decks reparte las variantes: se agotan antes de repetir.
 type decks struct {
-	random         *rand.Rand
-	windowRandom   *rand.Rand
-	refuelRandom   *rand.Rand
-	practiceRandom *rand.Rand
-	of             [len(intents)]deck
+	random            *rand.Rand
+	windowRandom      *rand.Rand
+	refuelRandom      *rand.Rand
+	practiceRandom    *rand.Rand
+	missedEntryRandom *rand.Rand
+	of                [len(intents)]deck
 }
 
 func newDecks(seed uint64) decks {
 	return decks{
 		random: rand.New(rand.NewPCG(seed, 0)), windowRandom: rand.New(rand.NewPCG(seed, 1)),
 		refuelRandom: rand.New(rand.NewPCG(seed, 2)), practiceRandom: rand.New(rand.NewPCG(seed, 3)),
+		missedEntryRandom: rand.New(rand.NewPCG(seed, 4)),
 	}
 }
 
@@ -80,6 +82,8 @@ func (s *decks) peek(intent Intent, skip uint8) (uint8, bool) {
 		random = s.windowRandom
 	case intent == PitExitNoRefuel:
 		random = s.refuelRandom
+	case intent.missedEntry():
+		random = s.missedEntryRandom
 	case intent.fuelEnergy():
 		random = s.practiceRandom
 	}

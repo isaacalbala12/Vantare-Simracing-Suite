@@ -36,6 +36,7 @@ type stopWatch struct {
 	ready                 bool
 	open                  bool
 	window                pitWindow
+	missed                missedEntryWatch
 	audioFailures         map[Intent]audioFailure
 }
 
@@ -47,6 +48,8 @@ type audioFailure struct {
 func (w *stopWatch) interrupt() {
 	w.last, w.hasMiddle, w.ready, w.finish = 0, false, false, false
 	w.window.first, w.window.last = 0, 0
+	w.missed.resetCrossing()
+	w.missed.followUntil = 0
 }
 
 func (w *stopWatch) canRetry(intent Intent, now time.Duration) bool {
@@ -221,6 +224,9 @@ func remainingToLastSector(car *domain.Car, elapsed float64) float64 {
 }
 
 func (w *stopWatch) due(intent Intent) bool {
+	if intent == MissedEntry {
+		return w.missed.ready && w.missed.heardLap != w.lap
+	}
 	if intent == NoStopNeeded {
 		return w.finish && w.told
 	}
@@ -246,6 +252,10 @@ func (w *stopWatch) heard(m *Message) {
 		return
 	}
 	switch {
+	case m.Intent == MissedEntry:
+		w.missed.heardLap = m.stopLap
+	case m.Intent == MissedEntryOneMoreLap || m.Intent == MissedEntryNotEnough:
+		w.missed.followUntil = 0
 	case m.Intent == PitInFive || m.Intent == PitInThree:
 		w.told = true
 	case m.Intent >= WindowOpens && m.Intent < WindowLast:
@@ -277,7 +287,7 @@ func (r *Radio) WantsStrategy() bool {
 			return true
 		}
 	}
-	return r.can(PitExitNoRefuel)
+	return r.can(PitExitNoRefuel) || r.can(MissedEntry)
 }
 
 func (r *Radio) stopDue(intent Intent) bool {
@@ -293,7 +303,13 @@ func (w *stopWatch) targetLap(intent Intent) uint32 {
 }
 
 func (r *Radio) stopMessage(s *domain.Snapshot, now time.Duration) (Message, bool) {
-	for _, intent := range [...]Intent{BoxBox, BoxThisLap, BoxNowOrNext, BoxNextLap, NoStopNeeded} {
+	if intent := r.stop.missedFollowup(now); intent != IntentNone && r.can(intent) &&
+		r.stop.canRetry(intent, now) && !r.hearing(intent) {
+		m, ok := newMessage(intent, r.locale, s, now)
+		m.stopLap = r.stop.missed.followLap
+		return m, ok
+	}
+	for _, intent := range [...]Intent{MissedEntry, BoxBox, BoxThisLap, BoxNowOrNext, BoxNextLap, NoStopNeeded} {
 		if r.stopDue(intent) && r.stop.canRetry(intent, now) && r.can(intent) && !r.hearing(intent) && !(intent == BoxBox && r.hearing(BoxThisLap)) {
 			m, ok := newMessage(intent, r.locale, s, now)
 			m.stopLap, m.stopLast = r.stop.targetLap(intent), r.stop.last

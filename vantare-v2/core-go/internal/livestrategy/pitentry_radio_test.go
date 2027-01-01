@@ -106,47 +106,8 @@ func radioEntrada(t *testing.T, race r13Race, sim string, learned bool) (r13Scor
 			heard = start
 		}
 	})
-	const name = "Circuito de prueba"
 	if learned {
-		const length = 5000.0
-		const speed = 50.0
-		practice := domain.Snapshot{Epoch: 5, Origin: domain.Origin{Source: domain.Source{Simulator: sim}}}
-		practice.State = domain.State{SourceState: domain.SourceStateLive, Session: domain.Session{
-			ID: 1, TrackName: domain.Reliable(name), TrackLengthM: domain.Reliable(length),
-			Kind:  domain.Reliable(domain.SessionKind{Tag: domain.SessionKindPractice}),
-			State: domain.Reliable(domain.SessionStateRunning),
-		}, Cars: []domain.Car{{ID: 2, VelocityMps: domain.Reliable([2]float64{speed, 0})}}}
-		if sim == "lmu" {
-			// LMU real no publica Session.State, sino GamePhase.
-			practice.State.Session.State = domain.Quality[domain.SessionState]{}
-			practice.State.Session.GamePhase = domain.PhaseGreen
-		}
-		dt := 100 * time.Millisecond
-		if sim == "lmu" {
-			dt = 200 * time.Millisecond
-		}
-		stepM := speed * dt.Seconds()
-		send := func(distance float64, pits bool) {
-			elapsed += dt
-			practice.Sequence++
-			car := &practice.State.Cars[0]
-			car.LapDistanceM = domain.Estimated(distance)
-			car.InPits = domain.Reliable(pits)
-			if err := radio.Ingest(&practice, &engineer.Applied{}, elapsed, io.Discard); err != nil {
-				t.Fatal(err)
-			}
-		}
-		for pass := range 2 {
-			before := length*race.pitAt + dt.Seconds()*speed*(-.75+.25*float64(pass))
-			after := length*race.pitAt + dt.Seconds()*speed*(.25+.25*float64(pass))
-			run := .5 * length
-			start := math.Mod(before-run+length, length)
-			for driven := 0.0; driven < run; driven += stepM {
-				send(math.Mod(start+driven, length), false)
-			}
-			send(before, false)
-			send(after, true)
-		}
+		elapsed = learnRadioEntry(t, radio, sim, race.pitAt)
 	}
 	race.radio = func(at time.Duration, s *domain.Snapshot, progress float64) {
 		now = elapsed + at
@@ -158,7 +119,7 @@ func radioEntrada(t *testing.T, race r13Race, sim string, learned bool) (r13Scor
 		}
 		photo = s
 		s.Origin.Source.Simulator = sim
-		s.State.Session.TrackName = domain.Reliable(name)
+		s.State.Session.TrackName = domain.Reliable(radioPitTrack)
 		s.State.Session.State = domain.Reliable(domain.SessionStateRunning)
 		car := s.State.PlayerCar()
 		// El sector final empieza al 82 % en este trazado simulado.
@@ -184,4 +145,50 @@ func radioEntrada(t *testing.T, race r13Race, sim string, learned bool) (r13Scor
 	race.order = func(Advice) order { return heard }
 	score := r13Run(race)
 	return score, leadTimes, late
+}
+
+const radioPitTrack = "Circuito de prueba"
+
+func learnRadioEntry(t *testing.T, radio *engineer.Radio, sim string, entry float64) (elapsed time.Duration) {
+	t.Helper()
+	const length = 5000.0
+	const speed = 50.0
+	practice := domain.Snapshot{Epoch: 5, Origin: domain.Origin{Source: domain.Source{Simulator: sim}}}
+	practice.State = domain.State{SourceState: domain.SourceStateLive, Session: domain.Session{
+		ID: 1, TrackName: domain.Reliable(radioPitTrack), TrackLengthM: domain.Reliable(length),
+		Kind:  domain.Reliable(domain.SessionKind{Tag: domain.SessionKindPractice}),
+		State: domain.Reliable(domain.SessionStateRunning),
+	}, Cars: []domain.Car{{ID: 2, VelocityMps: domain.Reliable([2]float64{speed, 0})}}}
+	if sim == "lmu" {
+		// LMU real no publica Session.State, sino GamePhase.
+		practice.State.Session.State = domain.Quality[domain.SessionState]{}
+		practice.State.Session.GamePhase = domain.PhaseGreen
+	}
+	dt := 100 * time.Millisecond
+	if sim == "lmu" {
+		dt = 200 * time.Millisecond
+	}
+	stepM := speed * dt.Seconds()
+	send := func(distance float64, pits bool) {
+		elapsed += dt
+		practice.Sequence++
+		car := &practice.State.Cars[0]
+		car.LapDistanceM = domain.Estimated(distance)
+		car.InPits = domain.Reliable(pits)
+		if err := radio.Ingest(&practice, &engineer.Applied{}, elapsed, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for pass := range 2 {
+		before := length*entry + dt.Seconds()*speed*(-.75+.25*float64(pass))
+		after := length*entry + dt.Seconds()*speed*(.25+.25*float64(pass))
+		run := .5 * length
+		start := math.Mod(before-run+length, length)
+		for driven := 0.0; driven < run; driven += stepM {
+			send(math.Mod(start+driven, length), false)
+		}
+		send(before, false)
+		send(after, true)
+	}
+	return elapsed
 }

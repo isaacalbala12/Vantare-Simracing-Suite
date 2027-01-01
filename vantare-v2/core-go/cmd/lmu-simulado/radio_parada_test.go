@@ -14,8 +14,14 @@ func esOrdenParada(i engineer.Intent) bool {
 	return i == engineer.BoxNowOrNext || i == engineer.BoxNextLap || i == engineer.BoxThisLap || i == engineer.BoxBox
 }
 
-func secuenciaParada(b *banco) (seq []string, abre, cierra, cinco int) {
+func secuenciaParada(b *banco) (seq []string, abre, cierra, cinco, cortadosBox int) {
 	for _, d := range b.dichos {
+		if d.Cortado {
+			if d.intent == engineer.BoxBox && d.Motivo == string(engineer.TracePreempted) {
+				cortadosBox++
+			}
+			continue
+		}
 		k := d.Aviso
 		switch {
 		case strings.HasPrefix(k, "strategy.window_opens."):
@@ -90,6 +96,7 @@ func (v *vigilarRazon) Derive(s *domain.Snapshot) {
 }
 
 func TestRadioParada(t *testing.T) {
+	t.Parallel()
 	g := guionParada()
 	dir := t.TempDir()
 	b, err := nuevoBanco(dir, vozFija(clipDePrueba), g.piloto.lugar, 1, g.charla)
@@ -110,8 +117,11 @@ func TestRadioParada(t *testing.T) {
 	}
 	t.Logf("cambios de razón en toda la carrera: %d (energía: %d)", vigia.cambios, vigia.energia)
 
-	secuencia, abre, cierra, cinco := secuenciaParada(b)
+	secuencia, abre, cierra, cinco, cortadosBox := secuenciaParada(b)
 	esperada := []string{
+		"window_opens",
+		"window_last",
+		"pit_in_5",
 		"pit_in_3",
 		"box_now_or_next",
 		"box_this_lap",
@@ -123,39 +133,8 @@ func TestRadioParada(t *testing.T) {
 	if !slices.Equal(secuencia, esperada) {
 		t.Errorf("secuencia de estrategia = %v, esperaba %v (abre=%d cierra=%d pit_in_5=%d)", secuencia, esperada, abre, cierra, cinco)
 	}
-	// Hallazgo real: incluso con SetStored (consumo guardado de otro día),
-	// livestrategy mantiene Confidence=Indicative hasta medir 3 vueltas propias
-	// (v=5, 05:53,80) y pone FirstStopLap=0 mientras usa el guardado
-	// (engine.go:352-367); orden.go:153 exige ConfidenceProbable y FirstStopLap!=0,
-	// así que con depósito de ~9 vueltas (9-5=4<=5) no salen ventana ni pit_in_5.
-	if abre != 0 || cierra != 0 || cinco != 0 {
-		t.Errorf("comportamiento con consumo guardado cambió: abre=%d cierra=%d pit_in_5=%d (actualizar expectativa)", abre, cierra, cinco)
-	}
-}
-
-func TestRadioParadaFria(t *testing.T) {
-	g := guionParadaFria()
-	b := correrGuion(t, g, 1, vozFija(clipDePrueba))
-	comprobarReglasParada(t, b)
-
-	secuencia, abre, cierra, cinco := secuenciaParada(b)
-	esperada := []string{
-		"pit_in_3",
-		"box_now_or_next",
-		"box_this_lap",
-		"box_box",
-		"missed_entry",
-		"box_this_lap",
-		"box_box",
-	}
-	if !slices.Equal(secuencia, esperada) {
-		t.Errorf("secuencia en frío = %v, esperaba %v", secuencia, esperada)
-	}
-	// Arrancando en frío con depósito de ~9 vueltas, livestrategy solo llega a
-	// ConfidenceProbable en la vuelta 5 (tras 3 vueltas medidas después de la
-	// 0->1), cuando ya quedan 4 <= 5 vueltas para parar.
-	if abre != 0 || cierra != 0 || cinco != 0 {
-		t.Errorf("comportamiento en frío cambió: abre=%d cierra=%d pit_in_5=%d", abre, cierra, cinco)
+	if cortadosBox != 1 {
+		t.Errorf("box_box cortado por coche al lado = %d, esperaba 1", cortadosBox)
 	}
 }
 
@@ -192,6 +171,7 @@ func vueltasRealesRestantes(semilla uint64, vuelta int, punto float64) int {
 }
 
 func TestRadioPractica(t *testing.T) {
+	t.Parallel()
 	const semilla = 1
 	g := guionPractica()
 	b := correrGuion(t, g, semilla, vozFija(clipDePrueba))

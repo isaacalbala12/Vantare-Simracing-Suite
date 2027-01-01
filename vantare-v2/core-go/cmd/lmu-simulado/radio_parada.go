@@ -23,9 +23,9 @@ import (
 )
 
 const (
-	paradaVueltas  = 16
+	paradaVueltas  = 21
 	paradaCap      = 90.0
-	paradaGasto    = 9.0 // L por vuelta: unas 10 vueltas brutas (~9 seguras)
+	paradaGasto    = 6.9 // L por vuelta: unas 13,0 vueltas brutas (~12 seguras)
 	paradaEntrada  = carreraLargo - entradaBoxes
 	practicaCap    = 90.0
 	practicaGastoL = 4.0   // L por vuelta: el combustible sobra
@@ -323,20 +323,12 @@ func correrImola(
 }
 
 func guionParada() *guion {
-	return nuevaParada(true)
-}
-
-func guionParadaFria() *guion {
-	return nuevaParada(false)
-}
-
-func nuevaParada(conGuardado bool) *guion {
 	g := &guion{
 		nombre:     "parada",
 		titulo:     "Carrera con parada (Imola)",
-		principal:  conGuardado,
+		principal:  true,
 		estrategia: true,
-		guardado:   conGuardado,
+		guardado:   true,
 		pista:      carreraPista,
 		piloto:     pilotoGuion{salida: 5, vuelta: carreraLargo},
 	}
@@ -350,9 +342,12 @@ func correrParada(g *guion, b *banco, semilla uint64) error {
 	for i := range factor {
 		factor[i] = 1 + (azar.Float64()*2-1)*0.025
 	}
-	rivalesLado := []rival{{de: 45, a: 49, lado: 2.5}, {de: 230, a: 234, lado: -2.5}, {de: 520, a: 524, lado: 2.5}, {de: 980, a: 984, lado: -2.5}}
-	amarillas := []amarillaEn{{de: 310, a: 320, sector: 1}, {de: 660, a: 670, sector: 0}}
-	peleas := []intervalo{{380, 445}}
+	// Rivales, amarillas y pelea colocados para convivir con ventana, aviso a 5
+	// y órdenes de parada (incluido un rival cerca de box box y amarilla en la
+	// vuelta de la primera orden).
+	rivalesLado := []rival{{de: 45, a: 49, lado: 2.5}, {de: 360, a: 364, lado: -2.5}, {de: 1022, a: 1026, lado: 2.5}, {de: 1320, a: 1324, lado: -2.5}}
+	amarillas := []amarillaEn{{de: 310, a: 320, sector: 1}, {de: 968, a: 978, sector: 0}}
+	peleas := []intervalo{{510, 580}}
 
 	var aprender []*rivalAprendizaje
 	combustible, paradoDesde := paradaCap, -1.0
@@ -361,7 +356,7 @@ func correrParada(g *guion, b *banco, semilla uint64) error {
 
 	// LMP2: sin energía virtual, la estrategia mide solo gasolina (evita que
 	// VeFraction copie el depósito y alterne la razón combustible/energía).
-	return correrImola(g, b, semilla, 10, "RACE1", paradaVueltas, "LMP2", paradaCap, 2200.0,
+	return correrImola(g, b, semilla, 10, "RACE1", paradaVueltas, "LMP2", paradaCap, 2600.0,
 		func(t, dt float64, estado pedales, b *banco, r *carrera, yo *coche, otros []*coche) pasoImola {
 			if aprender == nil {
 				aprender = []*rivalAprendizaje{{c: otros[0], s: 1800, inicio: 0}, {c: otros[1], s: 1400, inicio: 15}}

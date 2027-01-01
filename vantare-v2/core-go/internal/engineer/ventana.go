@@ -17,7 +17,7 @@ func (n windowNumber) due(lap uint32) bool {
 	return n.lap == 0 || !n.repeated && max(n.lap, lap)-min(n.lap, lap) >= 2
 }
 
-func (n *windowNumber) heard(lap uint32) {
+func (n *windowNumber) started(lap uint32) {
 	n.lap, n.repeated = lap, n.lap != 0
 }
 
@@ -26,6 +26,7 @@ type pitWindow struct {
 	since       time.Duration
 	opens, ends windowNumber
 	five, three bool
+	openHeard   bool
 }
 
 func (w *pitWindow) see(first, last uint32, now time.Duration) {
@@ -54,11 +55,31 @@ func (w *stopWatch) windowDue(now time.Duration) Intent {
 	case left <= 5:
 		return IntentNone
 	}
-	if p.first > w.lap && p.opens.due(p.first) {
-		return windowIntent(WindowOpens, p.first)
+	if p.first > w.lap {
+		if p.opens.due(p.first) {
+			return windowIntent(WindowOpens, p.first)
+		}
+		if !p.openHeard {
+			return IntentNone
+		}
 	}
 	if p.ends.due(p.last) {
 		return windowIntent(WindowLast, p.last)
 	}
 	return IntentNone
+}
+
+// Si un aviso urgente pisa una frase de ventana o cuenta, pierde su turno.
+func (w *pitWindow) started(intent Intent) {
+	switch {
+	case intent == PitInFive:
+		w.five = true
+	case intent == PitInThree:
+		w.three = true
+	case intent >= WindowOpens && intent < WindowLast:
+		w.opens.started(uint32(intent-WindowOpens) + firstWindowClip)
+		w.openHeard = false
+	case intent >= WindowLast && intent < WindowLast+windowClipCount:
+		w.ends.started(uint32(intent-WindowLast) + firstWindowClip)
+	}
 }

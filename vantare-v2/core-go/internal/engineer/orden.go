@@ -157,14 +157,10 @@ func (w *stopWatch) heard(m *Message) {
 		return
 	}
 	switch {
-	case m.Intent == PitInFive:
-		w.window.five, w.told = true, true
-	case m.Intent == PitInThree:
-		w.window.three, w.told = true, true
+	case m.Intent == PitInFive || m.Intent == PitInThree:
+		w.told = true
 	case m.Intent >= WindowOpens && m.Intent < WindowLast:
-		w.window.opens.heard(uint32(m.Intent-WindowOpens) + firstWindowClip)
-	case m.Intent >= WindowLast && m.Intent < WindowLast+windowClipCount:
-		w.window.ends.heard(uint32(m.Intent-WindowLast) + firstWindowClip)
+		w.window.openHeard = true
 	case m.Intent == NoStopNeeded:
 		w.told, w.warned, w.first, w.second = false, false, false, false
 	case m.Intent == BoxNowOrNext || m.Intent == BoxNextLap:

@@ -912,6 +912,9 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 			r.decks.spend(message.Intent, message.Variant)
 		}
 		r.families.started(&message) // Confirmación visual, no acústica.
+		if message.Intent.windowAdvice() {
+			r.stop.window.started(message.Intent)
+		}
 		// Sin voz, salir escrito es todo lo que se va a oír.
 		if audio != ipc.AudioOutcomeStarted {
 			r.heardNow(&message, now)

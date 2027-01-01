@@ -98,6 +98,17 @@ func TestVentanaAbiertaNoCuentaComoOrden(t *testing.T) {
 	}
 }
 
+func TestVentanaFuturaNoCuentaComoOrden(t *testing.T) {
+	r, voice, s := prepararVentana(t)
+	fotosOrden(t, r, s, 1, 60)
+	s.State.Player.Strategy.Value.Verdict = domain.VerdictFinish
+	fotosOrden(t, r, s, 60, 90)
+	want := []string{"strategy.window_opens.8", "strategy.window_last.14"}
+	if got := avisosVentana(voice); !slices.Equal(got, want) {
+		t.Fatalf("avisos %v, quería %v", got, want)
+	}
+}
+
 func TestVentanaGuardas(t *testing.T) {
 	for name, spoil := range map[string]func(*domain.Snapshot){
 		"espera":        func(s *domain.Snapshot) { s.State.Player.Strategy.Value.Held = true },
@@ -202,5 +213,24 @@ func TestVentanaSinClipNoEntraEnCola(t *testing.T) {
 	}
 	if out.Len() != 0 || len(voice.intents) != 0 || len(r.queue.pending) != 0 {
 		t.Fatalf("sin clip: salida %q, voz %v, cola %v", out.String(), voice.intents, r.queue.pending)
+	}
+}
+
+func TestVentanaInterrumpidaNoSeRepite(t *testing.T) {
+	r, voice, s := prepararVentana(t)
+	fotosOrden(t, r, s, 1, 21)
+	s.State.Flags = domain.Reliable([]domain.Flag{blue(session)})
+	fotosOrden(t, r, s, 21, 22)
+	s.State.Flags.Value = nil
+	fotosOrden(t, r, s, 22, 65)
+	want := []string{"strategy.window_opens.8"}
+	if got := avisosVentana(voice); !slices.Equal(got, want) {
+		t.Fatalf("avisos %v, quería %v", got, want)
+	}
+	s.State.Cars[0].Laps.Value = 7
+	fotosOrden(t, r, s, 65, 110)
+	want = append(want, "strategy.window_last.14")
+	if got := avisosVentana(voice); !slices.Equal(got, want) {
+		t.Fatalf("avisos %v, quería %v", got, want)
 	}
 }

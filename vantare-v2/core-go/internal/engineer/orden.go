@@ -110,7 +110,8 @@ func (w *stopWatch) see(s *domain.Snapshot, now time.Duration) {
 	w.elapsed, _ = car.LapElapsedS.Current()
 	w.urgent = w.sector == lastSector || secondsToLastSector(car, w.elapsed) < 20
 	w.open = a.FirstStopLap != 0 && a.FirstStopLap <= lap
-	w.ready = now-w.since >= stopConfirm
+	// La orden ya dicha en esta vuelta y no retirada no se confirma otra vez.
+	w.ready = now-w.since >= stopConfirm || w.first && w.told && last == lap
 }
 
 // La hora del último sector viene de los parciales previos. Sin parciales,

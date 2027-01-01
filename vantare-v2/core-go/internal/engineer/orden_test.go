@@ -191,6 +191,21 @@ func TestOrdenDePararEnEsperaConVuelta(t *testing.T) {
 	}
 }
 
+// Una foto sin vuelta al entrar en el último sector no puede comerse la
+// segunda orden si la primera ya se dijo.
+func TestOrdenDePararHuecoAntesDeLaSegunda(t *testing.T) {
+	r, voice, s := prepararOrden(t)
+	fotosOrden(t, r, s, 0, 45)
+	s.State.Cars[0].CurrentSector.Value = 2
+	s.State.Player.Strategy.Value.Held, s.State.Player.Strategy.Value.LastStopLap = true, 0
+	fotosOrden(t, r, s, 45, 46)
+	s.State.Player.Strategy.Value.LastStopLap = 5
+	fotosOrden(t, r, s, 46, 47)
+	if !slices.Equal(voice.intents, []Intent{BoxThisLap, BoxBox}) {
+		t.Fatal("un hueco de una foto retrasa la segunda orden", voice.intents)
+	}
+}
+
 func TestOrdenDePararUrgenteYRearmada(t *testing.T) {
 	r, voice, s := prepararOrden(t)
 	s.State.Cars[0].LapElapsedS.Value = 41

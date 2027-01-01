@@ -2,8 +2,8 @@ package main
 
 // Dos guiones con el motor de estrategia real (internal/livestrategy) conectado
 // al núcleo como en internal/app/strategy.go:
-//   - parada: carrera LMU de 16 vueltas en Imola (LMP2, sin energía virtual)
-//     con depósito para unas 9, consumo guardado de otro día (un 2 % distinto)
+//   - parada: carrera LMU de 21 vueltas en Imola (LMP2, sin energía virtual)
+//     con depósito para unas 13, consumo guardado de otro día (un 2 % distinto)
 //     y consumo variable con semilla fija, entrada aprendida de dos rivales, un
 //     salto deliberado de la primera orden y parada en la vuelta siguiente.
 //   - practica: tanda de práctica en Imola con un Hypercar y energía virtual

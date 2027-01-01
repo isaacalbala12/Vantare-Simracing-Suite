@@ -52,6 +52,7 @@ type r13Race struct {
 	openLaps               float64 // Vantare no se abre hasta que queden estas vueltas
 	alone                  bool    // abierto Vantare, el piloto solo entra si se lo dicen
 	step                   float64 // s entre fotos
+	pitAt                  float64 // entrada para las pruebas de radio, 0 deja el 94 % habitual
 	// order, si está, es lo que lee un piloto que solo entra con la orden: en la
 	// última vuelta segura, o sin ventana cuando ya no le da para otras dos.
 	order      func(Advice) order
@@ -126,6 +127,10 @@ func r13Run(r r13Race) (s r13Score) {
 	jitter := func(v float64) float64 { return 1 - v + 2*v*rng.Float64() }
 	if r.step == 0 {
 		r.step = 2
+	}
+	entry := r.pitAt
+	if entry == 0 {
+		entry = .94
 	}
 	base := capacity / r.stint
 	cars := make([]r13Car, 1+len(r.rivals))
@@ -278,7 +283,7 @@ func r13Run(r r13Race) (s r13Score) {
 			eventUntil = at + 3*r.pace
 		}
 		// El piloto decide en la entrada a boxes con lo que lee.
-		if !in && me.done > .94 && decided != me.laps {
+		if !in && me.done > entry && decided != me.laps {
 			decided = me.laps
 			want := false
 			target, addTo, through = 0, 0, false

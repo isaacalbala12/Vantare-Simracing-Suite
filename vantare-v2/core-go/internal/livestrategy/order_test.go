@@ -53,16 +53,37 @@ func TestSinOrdenMientrasConfirma(t *testing.T) {
 	}
 }
 
-// Lo publicado con el veredicto en espera no lleva ventana, carga ni «para ya».
+// Lo publicado con el veredicto en espera no lleva ventana, carga ni «para ya»,
+// y sale como Confirming aunque el motivo interno sea reasonFewFinish.
 func TestPublicadoMientrasConfirma(t *testing.T) {
 	for _, reason := range []string{reasonConfirming, reasonFewFinish} {
 		a := Advice{Action: Waiting, Held: Stop, Reason: reason, Alert: AlertNow, MarginLaps: -1, RaceLaps: 5,
 			FirstStopLap: 3, LastStopLap: 4, MinimumStops: 1, SavingPerLap: .03, Fuel: Resource{Add: 20}, Energy: Resource{Add: .3}}
 		got := a.Published()
-		want := domain.Strategy{Verdict: domain.VerdictStop, Held: true, Reason: published(reason),
+		want := domain.Strategy{Verdict: domain.VerdictStop, Held: true, Reason: domain.StrategyConfirming,
 			Alert: domain.StrategyAlertShort, MarginLaps: -1, RaceLaps: 5}
 		if got != want {
 			t.Errorf("%s: %+v", reason, got)
+		}
+	}
+	// Sin veredicto, llegando o faltando vueltas de consumo, sigue como FewLaps.
+	cases := []struct {
+		name string
+		a    Advice
+		want domain.Strategy
+	}{
+		{"reasonFewFinish sin veredicto", Advice{Action: Waiting, Reason: reasonFewFinish},
+			domain.Strategy{Reason: domain.StrategyFewLaps}},
+		{"reasonFewFinish llegando", Advice{Action: Waiting, Held: Finish, Reason: reasonFewFinish, MarginLaps: 1, RaceLaps: 3},
+			domain.Strategy{Verdict: domain.VerdictFinish, Held: true, Reason: domain.StrategyFewLaps, MarginLaps: 1, RaceLaps: 3}},
+		{"reasonFewLaps sin veredicto", Advice{Action: Waiting, Reason: reasonFewLaps},
+			domain.Strategy{Reason: domain.StrategyFewLaps}},
+		{"reasonFewLaps no llegas", Advice{Action: Waiting, Held: Stop, Reason: reasonFewLaps, Alert: AlertNow, LastStopLap: 4, MinimumStops: 1},
+			domain.Strategy{Verdict: domain.VerdictStop, Held: true, Reason: domain.StrategyFewLaps, Alert: domain.StrategyAlertNow, LastStopLap: 4, Stops: 1}},
+	}
+	for _, tc := range cases {
+		if got := tc.a.Published(); got != tc.want {
+			t.Errorf("%s: %+v (quería %+v)", tc.name, got, tc.want)
 		}
 	}
 	// Con cualquier otra espera, la orden sigue.

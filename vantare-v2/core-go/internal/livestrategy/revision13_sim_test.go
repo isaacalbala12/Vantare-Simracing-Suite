@@ -178,6 +178,8 @@ func r13Run(r r13Race) (s r13Score) {
 				lead = i
 			}
 		}
+		wasFlag := flag
+		playerCrossed, playerCross, flagAt := false, 0.0, math.Inf(1)
 		for i := range cars {
 			c := &cars[i]
 			if c.gone {
@@ -240,14 +242,20 @@ func r13Run(r r13Race) (s r13Score) {
 				c.lapS = pace * jitter(r.paceNoise)
 				if i == lead && (r.laps == 0 && cross >= r.dur || r.laps > 0 && c.laps >= r.laps) {
 					flag = true
+					if !wasFlag {
+						flagAt = cross
+					}
 				}
 				if i == 0 {
 					lapUsed = append(lapUsed, used)
 					factor = jitter(r.noise)
-					end = flag
+					playerCrossed, playerCross = true, cross
 				}
 			}
 			c.total = float64(c.laps) + c.done
+		}
+		if playerCrossed && flag && (wasFlag || flagAt <= playerCross) {
+			end = true
 		}
 		me := &cars[0]
 		if end {

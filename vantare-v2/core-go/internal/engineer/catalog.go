@@ -27,6 +27,24 @@ type intentSpec struct {
 var intents = [...]intentSpec{
 	PitExitNoRefuel: {"pitstops.exit_no_refuel", 1, classImportant, 10 * time.Second,
 		[Variants]string{"No has repostado.", "No has repostado.", "Has salido sin repostar.", "Has salido sin repostar.", "No te han echado combustible."}, [3]string{}},
+	FuelLaps5: {"fuel.laps_5", 1, classMedium, 30 * time.Second,
+		[Variants]string{"Te queda combustible para cinco vueltas.", "Te queda combustible para cinco vueltas.", "Tienes combustible para cinco vueltas.", "Queda combustible para cinco vueltas.", "Combustible para cinco vueltas."}, [3]string{}},
+	FuelLaps3: {"fuel.laps_3", 1, classMedium, 30 * time.Second,
+		[Variants]string{"Te queda combustible para tres vueltas.", "Te queda combustible para tres vueltas.", "Tienes combustible para tres vueltas.", "Queda combustible para tres vueltas.", "Combustible para tres vueltas."}, [3]string{}},
+	FuelLaps2: {"fuel.laps_2", 1, classMedium, 30 * time.Second,
+		[Variants]string{"Te queda combustible para dos vueltas.", "Te queda combustible para dos vueltas.", "Tienes combustible para dos vueltas.", "Queda combustible para dos vueltas.", "Combustible para dos vueltas."}, [3]string{}},
+	FuelLaps1: {"fuel.laps_1", 1, classMedium, 30 * time.Second,
+		[Variants]string{"Te queda combustible para una vuelta.", "Te queda combustible para una vuelta.", "Tienes combustible para una vuelta.", "Queda combustible para una vuelta.", "Solo te queda combustible para una vuelta."}, [3]string{}},
+	EnergyLaps5: {"energy.laps_5", 1, classMedium, 30 * time.Second,
+		[Variants]string{"Te queda energía para cinco vueltas.", "Te queda energía para cinco vueltas.", "Tienes energía para cinco vueltas.", "Queda energía para cinco vueltas.", "Energía para cinco vueltas."}, [3]string{}},
+	EnergyLaps3: {"energy.laps_3", 1, classMedium, 30 * time.Second,
+		[Variants]string{"Te queda energía para tres vueltas.", "Te queda energía para tres vueltas.", "Tienes energía para tres vueltas.", "Queda energía para tres vueltas.", "Energía para tres vueltas."}, [3]string{}},
+	EnergyLaps2: {"energy.laps_2", 1, classMedium, 30 * time.Second,
+		[Variants]string{"Te queda energía para dos vueltas.", "Te queda energía para dos vueltas.", "Tienes energía para dos vueltas.", "Queda energía para dos vueltas.", "Energía para dos vueltas."}, [3]string{}},
+	EnergyLaps1: {"energy.laps_1", 1, classMedium, 30 * time.Second,
+		[Variants]string{"Te queda energía para una vuelta.", "Te queda energía para una vuelta.", "Tienes energía para una vuelta.", "Queda energía para una vuelta.", "Solo te queda energía para una vuelta."}, [3]string{}},
+	EnergyHalf: {"energy.half", 1, classMedium, 30 * time.Second,
+		[Variants]string{"Te queda la mitad de la energía.", "Te queda la mitad de la energía.", "Vas por la mitad de la energía.", "Queda media energía.", "Ya has gastado la mitad de la energía."}, [3]string{}},
 	PitEntry: {"pitstops.entry", 0, classCompany, 10 * time.Second,
 		[Variants]string{"Entrando en boxes", "Entrando en boxes", "Te vemos entrar", "Te vemos entrar", "Ya estás en boxes"},
 		[3]string{"Entering the pits", "Ingresso ai box", "Entrando nos boxes"}},
@@ -365,8 +383,9 @@ func (i Intent) flag() bool {
 }
 func (i Intent) stopAdvice() bool   { return i >= BoxNowOrNext && i <= NoStopNeeded }
 func (i Intent) windowAdvice() bool { return i >= PitInFive && i < WindowLast+windowClipCount }
+func (i Intent) fuelEnergy() bool   { return i >= FuelLaps5 && i <= EnergyHalf }
 func (i Intent) requiresClip() bool {
-	return i.stopAdvice() || i.windowAdvice() || i == PitExitNoRefuel
+	return i.stopAdvice() || i.windowAdvice() || i == PitExitNoRefuel || i.fuelEnergy()
 }
 
 func (i Intent) takes() uint8 {

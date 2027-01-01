@@ -97,6 +97,7 @@ type Radio struct {
 	pitDisk      *pitEntryDisk
 	stopSubject  subject
 	refuel       pitRefuel
+	practice     practiceFuel
 	road         road // coches lentos y parados delante
 	// voiced recuerda qué avisos de Extra tienen voz: 0 sin mirar, 1 sí, 2 no.
 	voiced   [len(intents)]uint8
@@ -317,7 +318,7 @@ func (r *Radio) allows(m *Message, now time.Duration) bool {
 		}
 		return false
 	}
-	if m.Intent == PitExitNoRefuel && !r.voiceOn() ||
+	if (m.Intent == PitExitNoRefuel || m.Intent.fuelEnergy()) && !r.voiceOn() ||
 		m.Intent.windowAdvice() && (!r.voiceOn() || r.families.side != IntentNone || r.queue.waitingFlag()) {
 		return false
 	}
@@ -398,7 +399,8 @@ func (r *Radio) current(m Message, snapshot *domain.Snapshot, sounding bool) boo
 	case m.Intent.beside():
 		return m.same(snapshot) && r.families.side == m.Intent
 	case m.Intent.fuel():
-		return m.same(snapshot) && r.families.fuelNow == m.Intent
+		return m.same(snapshot) && r.families.fuelNow == m.Intent && !r.practice.silenceLitre(m.Intent) &&
+			!(m.Intent == FuelHalf && r.practice.silenceHalf(snapshot, r.can, r.fuelPracticeOn()))
 	}
 	return r.holds(m, snapshot)
 }
@@ -406,6 +408,8 @@ func (r *Radio) current(m Message, snapshot *domain.Snapshot, sounding bool) boo
 // holds es isCurrent para lo que además depende de lo que la radio recuerda.
 func (r *Radio) holds(m Message, snapshot *domain.Snapshot) bool {
 	switch {
+	case m.Intent.fuelEnergy():
+		return m.same(snapshot) && r.practice.holds(m, snapshot)
 	case m.Intent.stopAdvice():
 		return m.same(snapshot) && r.stopDue(m.Intent) && (m.Intent == NoStopNeeded ||
 			m.stopLap == r.stop.targetLap(m.Intent) && m.stopLast == r.stop.last)
@@ -455,6 +459,8 @@ func (r *Radio) heardNow(m *Message, since time.Duration) {
 		r.alongside.told(m.Intent)
 	case m.Intent.clears():
 		r.alongside.closed(m.Intent)
+	case m.Intent.fuelEnergy():
+		// Ya marcado en started; evita caer en stop.heard.
 	case m.Intent.requiresClip():
 		r.stop.heard(m)
 	default:
@@ -526,7 +532,7 @@ func (r *Radio) VoiceError() string { return r.voiceError }
 
 // Clear retira cola, presentación y audio.
 func (r *Radio) Clear() error {
-	r.stop, r.stopSubject = stopWatch{}, subject{}
+	r.stop, r.stopSubject, r.practice = stopWatch{}, subject{}, practiceFuel{}
 	return r.clear()
 }
 
@@ -638,8 +644,15 @@ func clearOutput(output io.Writer) error {
 
 func (r *Radio) spotterOn() bool { return r.settings.Enabled && r.settings.Spotter }
 
+func (r *Radio) fuelPracticeOn() bool {
+	return r.settings.Enabled && r.settings.Families.Fuel && r.voiceOn()
+}
+
 // enabled dice si el piloto quiere ese aviso.
 func (r *Radio) enabled(intent Intent) bool {
+	if intent.fuelEnergy() {
+		return r.settings.Families.Fuel
+	}
 	if intent.requiresClip() {
 		return r.settings.Strategy
 	}
@@ -669,6 +682,7 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 			r.stop, r.stopSubject = stopWatch{}, about
 		} else if now-r.latestAt > staleAfter {
 			r.stop.interrupt()
+			r.practice.interrupt()
 			r.refuel = pitRefuel{}
 			if about.session == 0 {
 				r.stop = stopWatch{}
@@ -729,6 +743,7 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 	}
 	if reset {
 		r.stop.interrupt()
+		r.practice.interrupt()
 		r.refuel = pitRefuel{}
 		if r.stopSubject.session == 0 {
 			r.stop = stopWatch{}
@@ -743,6 +758,7 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 	if fresh || reset {
 		r.stop.see(snapshot, now)
 		r.stop.useEntry(snapshot, r.pitEntry.track.length, r.pitEntry.entry)
+		r.practice.see(snapshot, r.can, r.fuelPracticeOn())
 		if r.settings.Enabled && r.settings.Strategy && r.voiceOn() {
 			r.refuel.see(snapshot)
 		} else {
@@ -800,7 +816,14 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 			messages = append(messages, message)
 		}
 	}
+	if r.fuelPracticeOn() {
+		messages = append(messages, r.practice.messages(snapshot, now, r.locale, r.can)...)
+	}
 	for _, message := range messages {
+		if r.practice.silenceLitre(message.Intent) ||
+			message.Intent == FuelHalf && r.practice.silenceHalf(snapshot, r.can, r.fuelPracticeOn()) {
+			continue
+		}
 		if message.Intent == PitExit && r.refuel.exit != 0 && applied.Event != nil &&
 			applied.Event.Sequence > r.refuel.inside && applied.Event.Sequence <= r.refuel.exit && r.voiceOn() {
 			if r.can(PitExitNoRefuel) {
@@ -850,6 +873,7 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		}
 		if !r.sourceStale {
 			r.stop.interrupt()
+			r.practice.interrupt()
 			if r.stopSubject.session == 0 {
 				r.stop = stopWatch{}
 			}
@@ -941,7 +965,10 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		}
 		if message.Intent.requiresClip() && !played {
 			if playErr != nil {
-				if message.Intent != PitExitNoRefuel {
+				switch {
+				case message.Intent.fuelEnergy():
+					r.practice.markAudioFailed(message.Intent)
+				case message.Intent != PitExitNoRefuel:
 					r.stop.audioFailed(message.Intent, now)
 				}
 				fmt.Fprintln(os.Stderr, "Engineer:", r.voiceError)
@@ -970,6 +997,9 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		r.families.started(&message) // Confirmación visual, no acústica.
 		if message.Intent.windowAdvice() {
 			r.stop.window.started(message.Intent)
+		}
+		if message.Intent.fuelEnergy() {
+			r.practice.started(&message)
 		}
 		// Sin voz, salir escrito es todo lo que se va a oír.
 		if audio != ipc.AudioOutcomeStarted {

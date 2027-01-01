@@ -108,26 +108,44 @@ func radioEntrada(t *testing.T, race r13Race, sim string, learned bool) (r13Scor
 	})
 	const name = "Circuito de prueba"
 	if learned {
+		const length = 5000.0
+		const speed = 50.0
 		practice := domain.Snapshot{Epoch: 5, Origin: domain.Origin{Source: domain.Source{Simulator: sim}}}
 		practice.State = domain.State{SourceState: domain.SourceStateLive, Session: domain.Session{
-			ID: 1, TrackName: domain.Reliable(name), TrackLengthM: domain.Reliable(5000.0),
+			ID: 1, TrackName: domain.Reliable(name), TrackLengthM: domain.Reliable(length),
 			Kind:  domain.Reliable(domain.SessionKind{Tag: domain.SessionKindPractice}),
 			State: domain.Reliable(domain.SessionStateRunning),
-		}, Cars: []domain.Car{{ID: 2, VelocityMps: domain.Reliable([2]float64{50, 0})}}}
+		}, Cars: []domain.Car{{ID: 2, VelocityMps: domain.Reliable([2]float64{speed, 0})}}}
+		if sim == "lmu" {
+			// LMU real no publica Session.State, sino GamePhase.
+			practice.State.Session.State = domain.Quality[domain.SessionState]{}
+			practice.State.Session.GamePhase = domain.PhaseGreen
+		}
 		dt := 100 * time.Millisecond
 		if sim == "lmu" {
 			dt = 200 * time.Millisecond
 		}
-		for i := range 4 {
+		stepM := speed * dt.Seconds()
+		send := func(distance float64, pits bool) {
 			elapsed += dt
 			practice.Sequence++
 			car := &practice.State.Cars[0]
-			offset := dt.Seconds() * 50 * (float64(i%2) - .75 + .25*float64(i/2))
-			car.LapDistanceM = domain.Estimated(5000*race.pitAt + offset)
-			car.InPits = domain.Reliable(i%2 == 1)
+			car.LapDistanceM = domain.Estimated(distance)
+			car.InPits = domain.Reliable(pits)
 			if err := radio.Ingest(&practice, &engineer.Applied{}, elapsed, io.Discard); err != nil {
 				t.Fatal(err)
 			}
+		}
+		for pass := range 2 {
+			before := length*race.pitAt + dt.Seconds()*speed*(-.75+.25*float64(pass))
+			after := length*race.pitAt + dt.Seconds()*speed*(.25+.25*float64(pass))
+			run := .5 * length
+			start := math.Mod(before-run+length, length)
+			for driven := 0.0; driven < run; driven += stepM {
+				send(math.Mod(start+driven, length), false)
+			}
+			send(before, false)
+			send(after, true)
 		}
 	}
 	race.radio = func(at time.Duration, s *domain.Snapshot, progress float64) {

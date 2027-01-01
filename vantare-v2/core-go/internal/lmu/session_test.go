@@ -90,19 +90,3 @@ func lapped(frame []byte) []byte {
 	binary.LittleEndian.PutUint16(frame[scoringBase+100:], 380)
 	return frame
 }
-
-func TestSessionRunningFromNativePhase(t *testing.T) {
-	for _, kind := range []kind{practice, qualifying, race} {
-		for _, phase := range []uint8{0, 3, domain.PhaseGreen, domain.PhaseFullCourseYellow, phaseOver} {
-			tr := translator{frame: frame{kind: kind, phase: phase}}
-			current := tr.observedSession(nil, false, false).State
-			stale := tr.observedSession(nil, false, true).State
-			if phase == domain.PhaseGreen || phase == domain.PhaseFullCourseYellow {
-				same(t, "sesión en marcha", current, domain.Reliable(domain.SessionStateRunning))
-				same(t, "sesión caducada", stale, domain.Stale(domain.SessionStateRunning))
-			} else {
-				unavailable(t, "sesión sin prueba de estar en marcha", current)
-			}
-		}
-	}
-}

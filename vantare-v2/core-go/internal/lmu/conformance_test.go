@@ -54,7 +54,7 @@ func TestPracticeFixtureObservation(t *testing.T) {
 	same(t, "coches", len(state.Cars), 44)
 	s := state.Session
 	same(t, "práctica", s.Kind, domain.Reliable(domain.SessionKind{Tag: domain.SessionKindPractice}))
-	same(t, "fase verde de la práctica", s.State, domain.Reliable(domain.SessionStateRunning))
+	unavailable(t, "fase", s.State)
 	unavailable(t, "vueltas restantes", s.LapsRemaining)
 	about(t, "transcurrido", s.ElapsedS, 112.6)
 	about(t, "restante", s.RemainingS, 3492.4)

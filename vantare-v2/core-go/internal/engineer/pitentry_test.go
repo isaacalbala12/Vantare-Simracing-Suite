@@ -2,6 +2,7 @@ package engineer
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,21 +21,38 @@ func pitCircuit(s *domain.Snapshot) {
 	s.State.Session.Kind = domain.Reliable(domain.SessionKind{Tag: domain.SessionKindPractice})
 }
 
+func driveOnTrack(s *domain.Snapshot, car *domain.Car, step time.Duration, target float64, send func()) {
+	length := s.State.Session.TrackLengthM.Value
+	run := .5 * length
+	start := math.Mod(target-run+length, length)
+	const speed = 50.0
+	car.InPits = domain.Reliable(false)
+	car.VelocityMps = domain.Reliable([2]float64{speed, 0})
+	stepM := speed * step.Seconds()
+	for driven := 0.0; driven < run; driven += stepM {
+		car.LapDistanceM = domain.Estimated(math.Mod(start+driven, length))
+		send()
+	}
+	car.LapDistanceM = domain.Estimated(target)
+	send()
+}
+
 func TestEntradaAprendida(t *testing.T) {
 	s := moving()
 	pitCircuit(s)
 	var w pitEntryWatch
 	step := 100 * time.Millisecond
 	// Los paquetes pueden llegar juntos a la radio; se mide el reloj del núcleo.
+	send := func() {
+		s.Origin.ReceivedAt += step
+		w.see(s, 0, false)
+	}
 	pass := func(kind domain.SessionKindTag, a, b float64) {
 		s.State.Session.Kind.Value.Tag = kind
 		car := &s.State.Cars[1]
-		car.InPits, car.LapDistanceM = domain.Reliable(false), domain.Estimated(a)
-		s.Origin.ReceivedAt += step
-		w.see(s, 0, false)
+		driveOnTrack(s, car, step, a, send)
 		car.InPits, car.LapDistanceM = domain.Reliable(true), domain.Estimated(b)
-		s.Origin.ReceivedAt += step
-		w.see(s, 0, false)
+		send()
 	}
 	pass(domain.SessionKindPractice, 4246, 4250)
 	if w.entry.to != 0 {
@@ -91,12 +109,16 @@ func TestEntradaDescartaSaltosYPistasNoValidas(t *testing.T) {
 			s := moving()
 			pitCircuit(s)
 			var w pitEntryWatch
-			s.State.Cars[1].LapDistanceM = domain.Estimated(4246.0)
-			w.see(s, time.Second, false)
+			step := 100 * time.Millisecond
+			at := time.Second - step
+			driveOnTrack(s, &s.State.Cars[1], step, 4246.0, func() {
+				at += step
+				w.see(s, at, false)
+			})
 			s.State.Cars[1].InPits.Value = true
 			s.State.Cars[1].LapDistanceM.Value = 4250
 			spoil(s)
-			w.see(s, 1100*time.Millisecond, false)
+			w.see(s, at+step, false)
 			if w.candidate.to != 0 {
 				t.Fatalf("muestra indebida: %+v", w.candidate)
 			}
@@ -161,6 +183,91 @@ func TestEntradaNoReabreAlRetroceder(t *testing.T) {
 	}
 }
 
+func TestEntradaFaseSinEstado(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		state domain.Quality[domain.SessionState]
+		phase uint8
+		want  bool
+	}{
+		{"LMU sin estado con verde", domain.Quality[domain.SessionState]{}, domain.PhaseGreen, true},
+		{"LMU sin estado con amarilla general", domain.Quality[domain.SessionState]{}, domain.PhaseFullCourseYellow, true},
+		{"LMU sin estado con fase desconocida", domain.Quality[domain.SessionState]{}, 0, false},
+		{"LMU sin estado con fase de preparación", domain.Quality[domain.SessionState]{}, 3, false},
+		{"LMU sin estado con fase acabada", domain.Quality[domain.SessionState]{}, 7, false},
+		{"estado preparación prevalece sobre fase verde", domain.Reliable(domain.SessionStatePreparing), domain.PhaseGreen, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := moving()
+			pitCircuit(s)
+			s.State.Session.State = test.state
+			s.State.Session.GamePhase = test.phase
+			var w pitEntryWatch
+			step := 100 * time.Millisecond
+			var at time.Duration
+			send := func() {
+				at += step
+				w.see(s, at, false)
+			}
+			car := &s.State.Cars[1]
+			driveOnTrack(s, car, step, 4246, send)
+			car.InPits, car.LapDistanceM = domain.Reliable(true), domain.Estimated(4250.0)
+			send()
+			if got := w.candidate.to != 0; got != test.want {
+				t.Fatalf("candidata=%+v, esperaba aprendizaje=%v", w.candidate, test.want)
+			}
+		})
+	}
+}
+
+func TestEntradaNoAprendeSalidaBoxes(t *testing.T) {
+	s := moving()
+	pitCircuit(s)
+	var w pitEntryWatch
+	step := 100 * time.Millisecond
+	var at time.Duration
+	car := &s.State.Cars[1]
+	car.VelocityMps = domain.Reliable([2]float64{50, 0})
+	send := func() {
+		at += step
+		w.see(s, at, false)
+	}
+	// Dos parpadeos idénticos al salir de boxes (boxes -> pista -> boxes en 5 m).
+	for range 2 {
+		car.InPits, car.LapDistanceM = domain.Reliable(true), domain.Estimated(300.0)
+		send()
+		car.InPits, car.LapDistanceM = domain.Reliable(false), domain.Estimated(305.0)
+		send()
+		car.InPits, car.LapDistanceM = domain.Reliable(true), domain.Estimated(310.0)
+		send()
+	}
+	if w.entry.to != 0 || w.candidate.to != 0 {
+		t.Fatalf("aprendió la salida de boxes: entrada=%+v candidata=%+v", w.entry, w.candidate)
+	}
+	// Dos entradas tras menos del 20 % del trazado (500 m de 5000 m) no bastan.
+	for range 2 {
+		car.InPits = domain.Reliable(false)
+		for d := 3746.0; d <= 4246.0; d += 5 {
+			car.LapDistanceM = domain.Estimated(d)
+			send()
+		}
+		car.InPits, car.LapDistanceM = domain.Reliable(true), domain.Estimated(4250.0)
+		send()
+	}
+	if w.entry.to != 0 || w.candidate.to != 0 {
+		t.Fatalf("aprendió con menos del 20%% rodado: entrada=%+v candidata=%+v", w.entry, w.candidate)
+	}
+	// Dos entradas reales tras media vuelta sí se aprenden.
+	for range 2 {
+		driveOnTrack(s, car, step, 4246, send)
+		car.InPits, car.LapDistanceM = domain.Reliable(true), domain.Estimated(4250.0)
+		send()
+	}
+	if w.entry != (entryRange{4246, 4250}) {
+		t.Fatalf("no aprendió una entrada real tras media vuelta: %+v", w.entry)
+	}
+}
+
 func TestEntradaErrorMuestreo(t *testing.T) {
 	for sim, hz := range map[string]int{"lmu": 5, "acc": 10} {
 		for _, fraction := range []float64{.85, .94, .98, .03} {
@@ -172,10 +279,18 @@ func TestEntradaErrorMuestreo(t *testing.T) {
 			car := &s.State.Cars[1]
 			car.VelocityMps.Value = [2]float64{50, 0}
 			var w pitEntryWatch
-			for i := range 4 {
-				car.LapDistanceM = domain.Estimated(entry + dt.Seconds()*50*(float64(i%2)-.75+.25*float64(i/2)))
-				car.InPits.Value = i%2 == 1
-				w.see(s, dt*time.Duration(i+1), false)
+			var at time.Duration
+			send := func() {
+				at += dt
+				w.see(s, at, false)
+			}
+			for pass := range 2 {
+				before := entry + dt.Seconds()*50*(-.75+.25*float64(pass))
+				after := entry + dt.Seconds()*50*(.25+.25*float64(pass))
+				driveOnTrack(s, car, dt, before, send)
+				car.LapDistanceM = domain.Estimated(after)
+				car.InPits.Value = true
+				send()
 			}
 			if errorM := entry - w.entry.from; w.entry.to < entry || errorM < 0 || errorM > 50*dt.Seconds() {
 				t.Errorf("%s al %.0f%%: real %.2f m, intervalo %+v", sim, fraction*100, entry, w.entry)
@@ -215,10 +330,17 @@ func TestEntradaDisco(t *testing.T) {
 			var r Radio
 			closeDisk := r.KeepPitEntries(dir)
 			car := &s.State.Cars[1]
-			for i := range 4 {
-				car.LapDistanceM = domain.Estimated(4244.0 + float64(i%2)*4)
-				car.InPits.Value = i%2 == 1
-				r.updatePitEntry(s, time.Duration(i+1)*100*time.Millisecond, false)
+			step := 100 * time.Millisecond
+			var at time.Duration
+			send := func() {
+				at += step
+				r.updatePitEntry(s, at, false)
+			}
+			for range 2 {
+				driveOnTrack(s, car, step, 4244.0, send)
+				car.LapDistanceM = domain.Estimated(4248.0)
+				car.InPits.Value = true
+				send()
 			}
 			closeDisk()
 			if r.pitEntry.entry.from != 4244 {

@@ -65,12 +65,9 @@ func TestFixtureAdmission(t *testing.T) {
 				}
 				positions[n] = true
 			}
-			if test.file == "lmu-fixture" {
-				same(t, "fase verde", obs.State.Session.State, domain.Reliable(domain.SessionStateRunning))
-			} else {
-				unavailable(t, "fase sin evidencia", obs.State.Session.State)
+			if has(obs.State.Session.State) || has(obs.State.Flags) {
+				t.Fatal("fase o banderas sin evidencia")
 			}
-			unavailable(t, "banderas sin evidencia", obs.State.Flags)
 			for _, n := range []int{0, 1736, objectOutSize - 1} {
 				if err := tr.frame.admit(raw[:n]); err != errShortFrame {
 					t.Fatalf("prefijo %d: %v", n, err)

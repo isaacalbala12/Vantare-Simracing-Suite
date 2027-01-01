@@ -40,6 +40,7 @@ type pitSample struct {
 	distance, speed float64
 	pose            domain.Quality[domain.Pose]
 	pits            bool
+	onTrackM        float64 // metros seguidos vistos rodando fuera de boxes
 }
 
 type pitEntryWatch struct {
@@ -70,11 +71,10 @@ func (w *pitEntryWatch) see(s *domain.Snapshot, now time.Duration, baseline bool
 		clear(w.seen)
 	}
 	state := &s.State
-	running, known := state.Session.State.Current()
 	kind, identified := state.Session.Kind.Current()
 	phase, phased := state.Session.Timing.StartPhase.Current()
 	if track == (pitTrack{}) || state.SourceState != domain.SourceStateLive ||
-		state.DrivingSituation == domain.DrivingSituationReplay || !known || running != domain.SessionStateRunning ||
+		state.DrivingSituation == domain.DrivingSituationReplay || !sessionRunning(&state.Session) ||
 		!identified || kind.Tag > domain.SessionKindRace || phased && phase != domain.StartPhaseRacing ||
 		hasFlag(s, domain.FlagKindRed) || hasFlag(s, domain.FlagKindCheckered) {
 		clear(w.seen)
@@ -107,12 +107,18 @@ func (w *pitEntryWatch) see(s *domain.Snapshot, now time.Duration, baseline bool
 		if car.Done || !located || !pitKnown || !moving || !finite(speed) || speed < 5 || speed > 120 {
 			continue
 		}
-		sample := pitSample{distance, speed, car.Pose, pits}
-		w.next[car.ID] = sample
+		sample := pitSample{distance: distance, speed: speed, pose: car.Pose, pits: pits}
 		old, continuous := w.seen[car.ID]
-		if continuous && !old.pits && pits && dt > 0 && dt <= .5 && old.reaches(sample, dt) {
-			w.observe(entryRange{old.distance, distance})
+		if continuous && dt > 0 && dt <= .5 {
+			if delta, ok := old.step(sample, dt, track.length); ok {
+				if !old.pits && !pits {
+					sample.onTrackM = old.onTrackM + delta
+				} else if !old.pits && pits && distance > old.distance && old.onTrackM >= .2*track.length {
+					w.observe(entryRange{old.distance, distance})
+				}
+			}
 		}
+		w.next[car.ID] = sample
 	}
 	w.seen, w.next = w.next, w.seen
 }
@@ -122,18 +128,31 @@ func pitDistance(car *domain.Car, length float64) (float64, bool) {
 	return d, ok && finite(d) && d >= 0 && d < length
 }
 
-func (p pitSample) reaches(next pitSample, dt float64) bool {
+func sessionRunning(s *domain.Session) bool {
+	if state, ok := s.State.Current(); ok {
+		return state == domain.SessionStateRunning
+	}
+	return s.GamePhase == domain.PhaseGreen || s.GamePhase == domain.PhaseFullCourseYellow
+}
+
+func (p pitSample) step(next pitSample, dt, length float64) (float64, bool) {
 	// El máximo recorrido en el intervalo deja margen para la desalineación
-	// de velocidad y spline. Si la transición cruza meta, no sabemos de
-	// qué lado ocurrió y esperamos otra que sí la sitúe.
+	// de velocidad y spline. Si la transición cruza meta, la llamada descarta
+	// esa observación; el tramo seguido en pista sí sigue sumando.
 	maxMove := 1.5*max(p.speed, next.speed)*dt + 5
 	delta := next.distance - p.distance
-	if delta <= 0 || delta > maxMove {
-		return false
+	if delta < 0 {
+		delta += length
+	}
+	if delta < 0 || delta > maxMove {
+		return 0, false
 	}
 	a, at := p.pose.Current()
 	b, there := next.pose.Current()
-	return !at || !there || math.Hypot(a.XM-b.XM, a.YM-b.YM) <= maxMove
+	if at && there && math.Hypot(a.XM-b.XM, a.YM-b.YM) > maxMove {
+		return 0, false
+	}
+	return delta, true
 }
 
 func (w *pitEntryWatch) observe(sample entryRange) {

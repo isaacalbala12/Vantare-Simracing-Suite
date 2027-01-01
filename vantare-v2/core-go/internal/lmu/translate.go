@@ -444,13 +444,8 @@ func (t *translator) observedSession(rest *sessionInfo, fresh, stale bool) domai
 	if t.ending.late {
 		finished = domain.FromEstimate(t.ending.at.value, true, stale)
 	}
-	var state domain.Quality[domain.SessionState]
-	// Solo se publica cuando la fase nativa acredita que se rueda.
-	if f.phase == domain.PhaseGreen || f.phase == domain.PhaseFullCourseYellow {
-		state = domain.FromSource(domain.SessionStateRunning, true, stale)
-	}
 	return domain.Session{
-		State: state, ID: t.session, Kind: domain.FromSource(sessionKind, k != unknown, kindStale), TrackName: domain.FromSource(track, track != "", trackStale),
+		ID: t.session, Kind: domain.FromSource(sessionKind, k != unknown, kindStale), TrackName: domain.FromSource(track, track != "", trackStale),
 		ElapsedS: domain.FromSource(elapsed, f.clock.ok, stale), RemainingS: domain.FromSource(remaining, f.clock.ok && f.end.ok, stale),
 		LapsTotal: quality(f.maxLaps, stale), TrackLengthM: quality(f.length, stale),
 		Timing: domain.SessionTiming{

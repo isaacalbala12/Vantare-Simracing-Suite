@@ -58,7 +58,7 @@ var nadieLosDa = []string{
 	"Player.Damage.Aero", "Player.Damage.RepairS", "Player.Damage.Suspension", "Player.Damage.SuspensionWheels", // de la REST de daños, que la repetición no lleva
 	"Player.PitLossS", "Player.PitService.RefuelTargetL", "Player.PitService.RemainingS", "Player.PitService.Tyres",
 	"Player.Strategy", // la calcula el núcleo solo si alguien la pide
-	"Session.Timing.NextKind", "Session.Timing.NextStartsAtS", "Session.Timing.StartedAtS",
+	"Session.State", "Session.Timing.NextKind", "Session.Timing.NextStartsAtS", "Session.Timing.StartedAtS",
 	"Session.Weather.PressurePa", "Session.Weather.WindDirectionRad",
 }
 

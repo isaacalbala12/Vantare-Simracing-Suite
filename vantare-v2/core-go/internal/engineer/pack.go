@@ -207,7 +207,7 @@ func checkPacked(destination string, locale Locale) error {
 	}
 	known := map[string]int{}
 	for i := range intents {
-		for variant := uint8(1); variant <= Variants; variant++ {
+		for variant := uint8(1); variant <= Intent(i).takes(); variant++ {
 			name, _ := clipName(locale, Intent(i), variant)
 			known[filepath.Base(name)] = i
 		}
@@ -229,8 +229,8 @@ func checkPacked(destination string, locale Locale) error {
 		takes[intent]++
 	}
 	for intent, count := range takes {
-		if count != Variants {
-			return fmt.Errorf("voz: %s tiene %d tomas de %d", Intent(intent).Key(), count, Variants)
+		if expected := Intent(intent).takes(); count != int(expected) {
+			return fmt.Errorf("voz: %s tiene %d tomas de %d", Intent(intent).Key(), count, expected)
 		}
 	}
 	if complete, _ := completeVoice(destination, locale); !complete {

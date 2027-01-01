@@ -160,11 +160,11 @@ func (r *Radio) can(intent Intent) bool {
 	}
 	// Solo sin voz pedida sale todo escrito; silenciada, no.
 	if r.settings.Volume == 0 || !r.clipsConfigured {
-		return !intent.stopAdvice()
+		return !intent.requiresClip()
 	}
 	if r.voiced[intent] == 0 {
 		r.voiced[intent] = 2
-		for v := uint8(1); v <= Variants; v++ {
+		for v := uint8(1); v <= intent.takes(); v++ {
 			if _, err := r.voice.clip(LocaleEs, intent, v); err == nil {
 				r.voiced[intent] = 1
 				break
@@ -190,7 +190,7 @@ func (r *Radio) prepare(m *Message) {
 			m.length = length
 		}
 		// Se miden todas una vez: esperando no se vuelve a tocar el disco.
-		for v := uint8(1); voiced && v <= Variants; v++ {
+		for v := uint8(1); voiced && v <= m.Intent.takes(); v++ {
 			if length, err := r.voice.clip(LocaleEs, m.Intent, v); err == nil {
 				m.lengths[v-1] = length
 			}
@@ -257,7 +257,7 @@ func (r *Radio) play(m *Message, now time.Duration) (bool, error) {
 // coche al lado no se repite: se vuelve a mirar.
 func (r *Radio) requeue(now time.Duration) {
 	m := r.sounding
-	if r.activeDelivery == 0 || m.Intent.spotter() || m.Intent.stopAdvice() || m.repeated || !r.soundingTrue || (now-r.soundingAt)*2 >= r.soundingFor {
+	if r.activeDelivery == 0 || m.Intent.spotter() || m.Intent.requiresClip() || m.repeated || !r.soundingTrue || (now-r.soundingAt)*2 >= r.soundingFor {
 		return
 	}
 	m.repeated = true
@@ -313,9 +313,19 @@ func (r *Radio) allows(m *Message, now time.Duration) bool {
 		}
 		return false
 	}
+	if m.Intent.windowAdvice() && (!r.voiceOn() || r.families.side != IntentNone || r.queue.waitingFlag()) {
+		return false
+	}
 	// Nunca se empieza frenando, ni escrito ni sin mapa; salvo el pie que
 	// descansa en el freno, cuando ya ha pasado su plazo.
 	due := m.ExpiresAt-now <= lastCall || m.waiting && now-m.since >= straightWait
+	if m.Intent.windowAdvice() {
+		// El plazo de un aviso de ventana no autoriza a hablar en curva.
+		due = false
+		if !r.straight.mapped() || r.straight.speed < walkingMps {
+			return r.hold(m, now)
+		}
+	}
 	if r.onBrake && !(due && now-r.brakeSince >= stuckBrake) {
 		return r.hold(m, now)
 	}
@@ -372,6 +382,8 @@ func (r *Radio) current(m Message, snapshot *domain.Snapshot, sounding bool) boo
 		return r.families.moving && !r.taken(m.Intent)
 	case sounding && m.Intent == StillThere:
 		return r.families.side == r.startSide
+	case sounding && m.Intent.windowAdvice():
+		return r.stop.window.last != 0
 	case sounding:
 		return !r.replaced(m)
 	case m.Intent.clears():
@@ -392,6 +404,9 @@ func (r *Radio) holds(m Message, snapshot *domain.Snapshot) bool {
 	case m.Intent.stopAdvice():
 		return m.same(snapshot) && r.stopDue(m.Intent) && (m.Intent == NoStopNeeded ||
 			m.stopLap == r.stop.lap && m.stopLast == r.stop.last)
+	case m.Intent.windowAdvice():
+		return m.same(snapshot) && r.stop.windowDue(r.latestAt) == m.Intent &&
+			m.stopLap == r.stop.lap && m.stopLast == r.stop.window.last
 	case m.Intent.hazard():
 		return m.same(snapshot) && r.road.still(snapshot, m.target)
 	case m.Intent == Yellow || m.Intent == YellowSector1 || m.Intent == YellowSector2 || m.Intent == YellowSector3:
@@ -435,7 +450,7 @@ func (r *Radio) heardNow(m *Message, since time.Duration) {
 		r.alongside.told(m.Intent)
 	case m.Intent.clears():
 		r.alongside.closed(m.Intent)
-	case m.Intent.stopAdvice():
+	case m.Intent.requiresClip():
 		r.stop.heard(m)
 	default:
 		r.families.flags.heard(m.Intent)
@@ -615,13 +630,14 @@ func (r *Radio) spotterOn() bool { return r.settings.Enabled && r.settings.Spott
 
 // enabled dice si el piloto quiere ese aviso.
 func (r *Radio) enabled(intent Intent) bool {
+	if intent.requiresClip() {
+		return r.settings.Strategy
+	}
 	switch intent {
 	case CarLeft, CarRight, ThreeWide, StillThere, ClearLeft, ClearRight, ClearAll:
 		return r.settings.Spotter
 	case FuelOne, FuelTwo, FuelHalf:
 		return r.settings.Families.Fuel
-	case BoxNowOrNext, BoxNextLap, BoxThisLap, BoxBox, NoStopNeeded:
-		return r.settings.Strategy
 	case Yellow, Blue, YellowSector1, YellowSector2, YellowSector3, Green, BlueRepeat, Red, Black, SlowCar, StoppedCar:
 		return r.settings.Families.Flags
 	case PitEntry, PitExit, EngageLimiter, DisengageLimiter:
@@ -637,6 +653,7 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 	if fresh {
 		if now-r.latestAt > staleAfter {
 			r.stop.last, r.stop.hasMiddle = 0, false
+			r.stop.window.first, r.stop.window.last = 0, 0
 		}
 		r.marks.see(snapshot)
 		r.revision, r.latestAt, r.sourceStale = &revision, now, false
@@ -813,7 +830,7 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		r.traceActive(TraceEnded, "")
 		switch {
 		case r.activeDelivery == 0:
-		case r.sounding.Intent.spotter(), r.sounding.Intent.stopAdvice():
+		case r.sounding.Intent.spotter(), r.sounding.Intent.requiresClip():
 			r.heardNow(&r.sounding, r.soundingAt)
 		case r.soundingTrue:
 			// Oído entero: lo que volvió a ser verdad mientras sonaba ya está dicho.
@@ -861,7 +878,7 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 			played, playErr = r.play(&message, now)
 			*r.queue.active = message
 		}
-		if message.Intent.stopAdvice() && !played {
+		if message.Intent.requiresClip() && !played {
 			r.queue.finish()
 			continue
 		}

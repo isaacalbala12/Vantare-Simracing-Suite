@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,17 +13,24 @@ import (
 	"vantare/core/internal/engineer"
 )
 
-type vozOrden struct{ hasta time.Duration }
+type vozOrden struct {
+	hasta   time.Duration
+	ventana bool
+}
 
-func (*vozOrden) Clip(_ engineer.Locale, i engineer.Intent, _ uint8) (time.Duration, error) {
-	if i >= engineer.BoxNowOrNext && i <= engineer.NoStopNeeded {
+func (v *vozOrden) disponible(i engineer.Intent) bool {
+	return i >= engineer.BoxNowOrNext && i <= engineer.NoStopNeeded || v.ventana && familiaVentana(i) != ""
+}
+
+func (v *vozOrden) Clip(_ engineer.Locale, i engineer.Intent, _ uint8) (time.Duration, error) {
+	if v.disponible(i) {
 		return time.Second, nil
 	}
 	return 0, fmt.Errorf("sin clip")
 }
 
 func (v *vozOrden) Play(_ engineer.Locale, i engineer.Intent, _, _, _ uint8, now time.Duration) (bool, error) {
-	if i < engineer.BoxNowOrNext || i > engineer.NoStopNeeded {
+	if !v.disponible(i) {
 		return false, nil
 	}
 	v.hasta = now + time.Second
@@ -41,7 +50,17 @@ func (v *vozOrden) Tick(now time.Duration) (bool, error) {
 	return true, nil
 }
 
+type instanteOrden struct {
+	at       time.Duration
+	intent   engineer.Intent
+	variante uint8
+}
+
 type medidaVoz struct {
+	ventana                                                                        bool
+	ordenes                                                                        []instanteOrden
+	avisos                                                                         map[string]int
+	numeros, repetidos                                                             int
 	frases, max, primera, segunda, tarde, fueraSector, segundaTarde, espera, falsa int
 }
 
@@ -66,14 +85,49 @@ func (m *medidaVoz) carrera(t *testing.T, r r13Race) r13Score {
 	var count int
 	var now, sectorAt time.Duration
 	var sector uint8
-	radio.Simulate(&vozOrden{}, func(trace engineer.Trace) {
+	dichos := make(map[string][]uint32)
+	radio.Simulate(&vozOrden{ventana: m.ventana}, func(trace engineer.Trace) {
 		i := trace.Intent
+		if family := familiaVentana(i); family != "" {
+			if trace.Kind == engineer.TraceStarted {
+				count++
+				m.avisos[family]++
+				a := photo.State.Player.Strategy.Value
+				lap := photo.State.PlayerCar().Laps.Value + 1
+				var n uint32
+				match := a.Verdict == domain.VerdictStop && !a.Held && a.Confidence >= domain.ConfidenceProbable
+				switch family {
+				case "abre":
+					n = a.FirstStopLap
+					match = match && n > lap && a.LastStopLap > lap+5 && i.Key() == fmt.Sprintf("strategy.window_opens.%d", n)
+				case "cierra":
+					n = a.LastStopLap
+					match = match && n > lap+5 && i.Key() == fmt.Sprintf("strategy.window_last.%d", n)
+				case "5":
+					match = match && a.LastStopLap == lap+5
+				case "3":
+					match = match && a.LastStopLap == lap+3
+				}
+				if !match {
+					m.numeros++
+				}
+				old := dichos[family]
+				if len(old) >= 2 || len(old) == 1 && (n == 0 || max(n, old[0])-min(n, old[0]) < 2) {
+					m.repetidos++
+				}
+				dichos[family] = append(old, n)
+			}
+			return
+		}
 		if i < engineer.BoxNowOrNext || i > engineer.NoStopNeeded {
 			return
 		}
 		switch trace.Kind {
 		case engineer.TraceStarted:
 			count++
+			if m.avisos != nil && i != engineer.NoStopNeeded {
+				m.ordenes = append(m.ordenes, instanteOrden{now, i, trace.Variant})
+			}
 			car := photo.State.PlayerCar()
 			lap := uint64(car.Laps.Value) + 1
 			s := photo.State.Player.Strategy.Value
@@ -138,6 +192,18 @@ func (m *medidaVoz) carrera(t *testing.T, r r13Race) r13Score {
 		car := s.State.PlayerCar()
 		if sector != car.CurrentSector.Value {
 			sector, sectorAt = car.CurrentSector.Value, now
+		}
+		if car.InPits.Value {
+			clear(dichos)
+		}
+		if m.avisos != nil {
+			// Una frenada por vuelta para que la radio aprenda su mapa.
+			telemetry := &s.State.Player.Telemetry
+			telemetry.SpeedMps = domain.Reliable(50.0)
+			telemetry.Throttle, telemetry.Brake = domain.Reliable(1.0), domain.Reliable(0.0)
+			if done >= .55 && done < .65 {
+				telemetry.Throttle.Value, telemetry.Brake.Value = 0, .6
+			}
 		}
 		if car.InPits.Value || heard.last != uint64(car.Laps.Value)+1 {
 			heard = order{}
@@ -237,5 +303,70 @@ func TestR13PilotoDeRadioCuandoLlegaLaLluvia(t *testing.T) {
 	}
 	if m.espera != 0 || m.falsa != 0 {
 		t.Errorf("órdenes en espera sin vuelta %d, contradicciones %d", m.espera, m.falsa)
+	}
+}
+
+func familiaVentana(i engineer.Intent) string {
+	switch {
+	case strings.HasPrefix(i.Key(), "strategy.window_opens."):
+		return "abre"
+	case strings.HasPrefix(i.Key(), "strategy.window_last."):
+		return "cierra"
+	case i.Key() == "strategy.pit_in_5":
+		return "5"
+	case i.Key() == "strategy.pit_in_3":
+		return "3"
+	}
+	return ""
+}
+
+func TestR13VentanaYCuentaPorRadio(t *testing.T) {
+	const carreras = 12
+	for _, mode := range []struct {
+		name string
+		acc  bool
+		ve   float64
+	}{
+		{"LMU", false, 0}, {"LMU-VE", false, .85}, {"ACC", true, 0},
+	} {
+		for _, timed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s_tiempo=%v", mode.name, timed), func(t *testing.T) {
+				t.Parallel()
+				base := medidaVoz{avisos: make(map[string]int)}
+				full := medidaVoz{avisos: make(map[string]int), ventana: true}
+				dryBase, dryFull, extraBase, extraFull, diferencias := 0, 0, 0, 0, 0
+				for range carreras {
+					seed := rand.Uint64()
+					g := rand.New(rand.NewPCG(seed, 0))
+					laps := 29 + g.IntN(25)
+					r := orderRace(seed, laps, timed, 0, .01+.02*g.Float64(), g.Float64()*.12)
+					r.acc, r.ve, r.step = mode.acc, mode.ve, .5
+					if r.acc {
+						r.game = 1
+					}
+					r.stint = 12 + g.Float64()*10
+					if g.IntN(3) == 0 {
+						at := float64(laps) * 100 * (.15 + .5*g.Float64())
+						r.rains = [][2]float64{{at, at + 300}}
+					}
+					base.ordenes, full.ordenes = base.ordenes[:0], full.ordenes[:0]
+					old, new := base.carrera(t, r), full.carrera(t, r)
+					d0, d1 := old.dry+old.dryBlind, new.dry+new.dryBlind
+					e0, e1 := max(0, old.extra), max(0, new.extra)
+					dryBase, dryFull = dryBase+d0, dryFull+d1
+					extraBase, extraFull = extraBase+e0, extraFull+e1
+					if !slices.Equal(base.ordenes, full.ordenes) || d0 != d1 || e0 != e1 {
+						diferencias++
+						t.Errorf("semilla %d: órdenes %v / %v, secos %d/%d, extra %d/%d", seed, base.ordenes, full.ordenes, d0, d1, e0, e1)
+					}
+				}
+				t.Logf("%d carreras, avisos %v, frases %d/%d, media %.2f/%.2f máx %d/%d, números incorrectos %d, repetidos %d, diferencias %d, secos %d/%d, extra %d/%d",
+					carreras, full.avisos, base.frases, full.frases, float64(base.frases)/carreras, float64(full.frases)/carreras, base.max, full.max,
+					full.numeros, full.repetidos, diferencias, dryBase, dryFull, extraBase, extraFull)
+				if full.numeros != 0 || full.repetidos != 0 {
+					t.Error("avisos fuera de lo publicado o repetidos")
+				}
+			})
+		}
 	}
 }

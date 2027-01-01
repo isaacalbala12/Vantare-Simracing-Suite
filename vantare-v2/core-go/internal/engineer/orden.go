@@ -31,10 +31,13 @@ type stopWatch struct {
 	second    bool
 	ready     bool
 	open      bool
+	window    pitWindow
 }
 
 func (w *stopWatch) see(s *domain.Snapshot, now time.Duration) {
 	w.ready, w.finish = false, false
+	var first, lastPublished uint32
+	defer func() { w.window.see(first, lastPublished, now) }()
 	session, car := &s.State.Session, s.State.PlayerCar()
 	kind, race := session.Kind.Current()
 	phase, phased := session.Timing.StartPhase.Current()
@@ -111,6 +114,9 @@ func (w *stopWatch) see(s *domain.Snapshot, now time.Duration) {
 	w.urgent = w.sector == lastSector || secondsToLastSector(car, w.elapsed) < 20
 	w.open = a.FirstStopLap != 0 && a.FirstStopLap <= lap
 	w.ready = now-w.since >= stopConfirm
+	if !a.Held && a.Confidence >= domain.ConfidenceProbable && a.FirstStopLap != 0 && a.FirstStopLap <= a.LastStopLap {
+		first, lastPublished = a.FirstStopLap, a.LastStopLap
+	}
 }
 
 // La hora del último sector viene de los parciales previos. Sin parciales,
@@ -150,12 +156,20 @@ func (w *stopWatch) heard(m *Message) {
 	if w.lap == 0 { // ya entró en boxes mientras sonaba
 		return
 	}
-	switch m.Intent {
-	case NoStopNeeded:
+	switch {
+	case m.Intent == PitInFive:
+		w.window.five, w.told = true, true
+	case m.Intent == PitInThree:
+		w.window.three, w.told = true, true
+	case m.Intent >= WindowOpens && m.Intent < WindowLast:
+		w.window.opens.heard(uint32(m.Intent-WindowOpens) + firstWindowClip)
+	case m.Intent >= WindowLast && m.Intent < WindowLast+windowClipCount:
+		w.window.ends.heard(uint32(m.Intent-WindowLast) + firstWindowClip)
+	case m.Intent == NoStopNeeded:
 		w.told, w.warned, w.first, w.second = false, false, false, false
-	case BoxNowOrNext, BoxNextLap:
+	case m.Intent == BoxNowOrNext || m.Intent == BoxNextLap:
 		w.warned, w.told = true, true
-	case BoxThisLap, BoxBox:
+	case m.Intent == BoxThisLap || m.Intent == BoxBox:
 		w.told = true
 		if m.stopLap == w.lap {
 			w.first = w.first || m.Intent == BoxThisLap
@@ -169,8 +183,8 @@ func (r *Radio) WantsStrategy() bool {
 	if !r.settings.Enabled || !r.settings.Strategy || !r.clipsConfigured || r.settings.Volume == 0 {
 		return false
 	}
-	for intent := BoxNowOrNext; intent <= BoxBox; intent++ {
-		if r.can(intent) {
+	for intent := BoxNowOrNext; intent < WindowLast+windowClipCount; intent++ {
+		if intent != NoStopNeeded && r.can(intent) {
 			return true
 		}
 	}
@@ -189,6 +203,11 @@ func (r *Radio) stopMessage(s *domain.Snapshot, now time.Duration) (Message, boo
 			m.stopLap, m.stopLast = r.stop.lap, r.stop.last
 			return m, ok
 		}
+	}
+	if intent := r.stop.windowDue(now); intent != IntentNone && r.can(intent) && !r.hearing(intent) {
+		m, ok := newMessage(intent, r.locale, s, now)
+		m.stopLap, m.stopLast = r.stop.lap, r.stop.window.last
+		return m, ok
 	}
 	return Message{}, false
 }

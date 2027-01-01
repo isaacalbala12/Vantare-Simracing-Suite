@@ -161,6 +161,7 @@ func (t *translator) observe(buffer []byte, build string, now time.Duration) (do
 		details, fresh := t.carDetails(v, now)
 		state.Player = observedPlayer(v, &f.inputs, state.Cars[f.player].ID, stale, inputStale)
 		state.Player.Damage.VehicleFile = domain.FromSource(f.vehicleFile, f.vehicleFile != "", stale)
+		state.Player.Model = f.model
 		t.applyDamage(&state.Player.Damage, now, inputStale)
 		if domain.VirtualEnergy(v.class) == domain.EnergyUsed {
 			state.Player.Fuel.Energy = quality(details.energy, stale || !fresh)

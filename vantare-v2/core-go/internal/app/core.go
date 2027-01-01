@@ -158,13 +158,25 @@ func Serve(ctx context.Context, args Args, product *Product) (err error) {
 	if product != nil {
 		out.host, out.events, out.journal = host, events, journal
 	}
-	var reserves *planReserves
-	if root, err := ipc.RootFromEnv(); err == nil {
-		reserves = watchReserves(ctx, filepath.Join(root.Hub(), planreserve.Name))
-	}
-	c.Strategy = newStrategist(publisher.DemandSource(), reserves)
+	c.Strategy = newAdvisor(ctx, args.Live, publisher.DemandSource())
 	return Drive(ctx, c, adapter, speed, publisher.DemandSource(),
 		func(failure error) { fmt.Fprintln(stderr, "núcleo:", failure) }, out.cycle)
+}
+
+// newAdvisor monta el consejo de estrategia con lo que hay en disco. El consumo
+// solo se guarda en vivo: una reproducción no es consumo propio.
+func newAdvisor(ctx context.Context, live bool, demand Demand) *strategist {
+	var reserves *planReserves
+	var use *consumption
+	if root, err := ipc.RootFromEnv(); err == nil {
+		reserves = watchReserves(ctx, filepath.Join(root.Hub(), planreserve.Name))
+		if live {
+			use = watchConsumption(ctx, filepath.Join(root.Native(), "consumo"))
+		}
+	}
+	a := newStrategist(demand, reserves)
+	a.use = use
+	return a
 }
 
 // connect hace que el núcleo alimente las series y los eventos.

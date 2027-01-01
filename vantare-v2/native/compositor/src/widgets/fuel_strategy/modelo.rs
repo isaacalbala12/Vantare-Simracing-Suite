@@ -455,6 +455,15 @@ fn en_carrera(
     ahora: f64,
 ) {
     let f = a.frases();
+    // Mientras confirma que llegas, el «no llegas» en espera no se enseña: es
+    // como si aún no hubiera veredicto.
+    let sin_veredicto = LiveStrategy {
+        verdict: Verdict::None,
+        held: false,
+        ..*s
+    };
+    let confirmando = s.verdict == Verdict::Stop && s.held && s.reason == Reason::Confirming;
+    let s = if confirmando { &sin_veredicto } else { s };
     let roja = s.alert == Alert::Now && s.verdict != Verdict::Finish;
     // Cuántas paradas quedan ya es estrategia: gratis solo se dice que no llegas.
     let s_visto = LiveStrategy {

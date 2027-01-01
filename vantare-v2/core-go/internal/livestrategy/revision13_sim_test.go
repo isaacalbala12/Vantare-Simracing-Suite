@@ -49,7 +49,19 @@ type r13Race struct {
 	openLaps               float64 // Vantare no se abre hasta que queden estas vueltas
 	alone                  bool    // abierto Vantare, el piloto solo entra si se lo dicen
 	step                   float64 // s entre fotos
-	see                    func(at float64, laps int, done, level float64, a Advice)
+	// order, si está, es lo que lee un piloto que solo entra con la orden: en la
+	// última vuelta segura, o sin ventana cuando ya no le da para otras dos.
+	order      func(Advice) order
+	late       float64 // consumo en la segunda mitad; 0, igual
+	levelNoise float64 // ± de la lectura del nivel, en vueltas
+	see        func(at float64, laps int, done, level float64, a Advice)
+}
+
+type order struct {
+	stop, noWindow bool
+	last           uint64
+	fuel, energy   float64
+	stops          int
 }
 
 type r13Score struct {
@@ -106,6 +118,7 @@ func r13Run(r r13Race) (s r13Score) {
 	const dt, capacity = 0.5, 90.0
 	s.odd, s.kinds = map[string]int{}, map[Change]int{}
 	rng := rand.New(rand.NewPCG(r.seed, 13))
+	sensor := rand.New(rand.NewPCG(r.seed, 14))
 	jitter := func(v float64) float64 { return 1 - v + 2*v*rng.Float64() }
 	if r.step == 0 {
 		r.step = 2
@@ -191,6 +204,9 @@ func r13Run(r r13Race) (s r13Score) {
 				if c.laps >= r.save[0] && c.laps < r.save[1] {
 					use *= .9
 				}
+				if r.late > 0 && at > r.dur/2 {
+					use *= r.late
+				}
 				if yellow {
 					use *= .5
 				}
@@ -257,24 +273,34 @@ func r13Run(r r13Race) (s r13Score) {
 			}
 			when := advice.LastStopLap - uint64(r.sooner*float64(advice.LastStopLap-first))
 			perLap := base * driver * (1 + r.growth*float64(me.laps))
+			stop := advice.Shown() == Stop
+			byWindow := stop && advice.LastStopLap > 0 && when <= uint64(me.laps+1)
+			noWindow := r.alone && opened && stop && advice.LastStopLap == 0
+			fuelAdd, energyAdd, stops := advice.Fuel.Add, advice.Energy.Add, advice.MinimumStops
+			if r.order != nil {
+				o := r.order(advice)
+				byWindow = o.stop && o.last > 0 && o.last <= uint64(me.laps+1)
+				noWindow = o.stop && o.last == 0 && o.noWindow && level < 2.06*perLap
+				fuelAdd, energyAdd, stops = o.fuel, o.energy, o.stops
+			}
 			switch {
 			case r.partial > 0 && me.laps == r.partial:
 				want, target = true, level+2*base
 			case r.through > 0 && me.laps == r.through:
 				want, through = true, true
-			case advice.Shown() == Stop && advice.LastStopLap > 0 && when <= uint64(me.laps+1):
-				want, addTo = true, advice.Fuel.Add
-				if promised > 0 && advice.MinimumStops >= promised {
+			case byWindow:
+				want, addTo = true, fuelAdd
+				if promised > 0 && stops >= promised {
 					s.broken++
 					if s.brokenAt == "" {
 						s.brokenAt = fmt.Sprintf("vuelta %d: prometía %d contando la anterior; ahora %+v", me.laps+1, promised, advice)
 					}
 				}
-				promised = advice.MinimumStops
+				promised = stops
 				if r.ve > 0 {
-					addTo = max(addTo, advice.Energy.Add*capacity*r.ve)
+					addTo = max(addTo, energyAdd*capacity*r.ve)
 				}
-			case r.alone && opened && advice.Shown() == Stop && advice.LastStopLap == 0: // «no llegas», sin ventana
+			case noWindow: // «no llegas», sin ventana
 				want, target = true, capacity
 			case level < 1.06*perLap && !(r.alone && opened): // último recurso
 				want, target = true, capacity
@@ -378,6 +404,9 @@ func r13Run(r r13Race) (s r13Score) {
 			}
 		}
 		read := level
+		if r.levelNoise > 0 {
+			read = max(0, min(capacity, level+base*r.levelNoise*(2*sensor.Float64()-1)))
+		}
 		if len(zero) > 0 && at >= zero[0] {
 			read, zero = 0, zero[1:]
 		}

@@ -3,7 +3,8 @@ package livestrategy
 import "vantare/core/internal/domain"
 
 // Published es el consejo como viaja en la foto. Sin veredicto o sin ventana no
-// lleva los números que la necesitan.
+// lleva los números que la necesitan. Mientras se confirma que llegas, un «no
+// llegas» en espera tampoco dice cuándo parar ni cuánto.
 func (a *Advice) Published() domain.Strategy {
 	s := domain.Strategy{Held: a.Held != "", Reason: published(a.Reason)}
 	switch a.Shown() {
@@ -34,7 +35,11 @@ func (a *Advice) Published() domain.Strategy {
 	if (a.MarginLaps >= 0) == (s.Verdict == domain.VerdictFinish) { // si no, contradice
 		s.MarginLaps = a.MarginLaps
 	}
-	if s.Verdict == domain.VerdictStop && a.LastStopLap > 0 && a.MinimumStops > 0 {
+	confirming := a.Reason == reasonConfirming || a.Reason == reasonFewFinish
+	if confirming && s.Verdict == domain.VerdictStop {
+		s.Alert = domain.StrategyAlertShort
+	}
+	if s.Verdict == domain.VerdictStop && !confirming && a.LastStopLap > 0 && a.MinimumStops > 0 {
 		s.LastStopLap, s.Stops = uint32(a.LastStopLap), uint32(a.MinimumStops)
 		s.FirstStopLap = uint32(min(a.FirstStopLap, a.LastStopLap))
 		s.FuelAddL, s.EnergyAdd, s.SavingPerLap = a.Fuel.Add, a.Energy.Add, a.SavingPerLap

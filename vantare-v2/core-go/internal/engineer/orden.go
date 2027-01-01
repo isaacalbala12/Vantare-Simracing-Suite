@@ -287,7 +287,7 @@ func (r *Radio) WantsStrategy() bool {
 			return true
 		}
 	}
-	return r.can(PitExitNoRefuel) || r.can(MissedEntry)
+	return r.can(PitExitNoRefuel)
 }
 
 func (r *Radio) stopDue(intent Intent) bool {

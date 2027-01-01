@@ -760,7 +760,7 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 	if fresh || reset {
 		r.stop.see(snapshot, now)
 		r.stop.useEntry(snapshot, r.pitEntry.track.length, r.pitEntry.entry)
-		if r.settings.Enabled && r.settings.Strategy && r.voiceOn() && r.can(MissedEntry) {
+		if r.settings.Enabled && r.settings.Strategy && r.voiceOn() {
 			r.stop.seeMissedEntry(snapshot, now, r.pitEntry.track.length, r.pitEntry.entry)
 		} else {
 			r.stop.missed.resetCrossing()

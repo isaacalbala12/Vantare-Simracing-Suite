@@ -40,6 +40,11 @@ type audioFailure struct {
 	at       time.Duration
 }
 
+func (w *stopWatch) interrupt() {
+	w.last, w.hasMiddle, w.ready, w.finish = 0, false, false, false
+	w.window.first, w.window.last = 0, 0
+}
+
 func (w *stopWatch) canRetry(intent Intent, now time.Duration) bool {
 	failure := w.audioFailures[intent]
 	return failure.attempts == 0 || intent.stopAdvice() && intent != NoStopNeeded &&

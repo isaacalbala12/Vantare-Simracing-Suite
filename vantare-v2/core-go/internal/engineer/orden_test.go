@@ -377,3 +377,56 @@ func TestOrdenDePararRetiradaMientrasEspera(t *testing.T) {
 		t.Fatal("falta «ya llegas» confirmado", voice.intents)
 	}
 }
+
+func TestOrdenConCorteDeDatos(t *testing.T) {
+	for _, interruption := range []string{"sin fotos", "corte sin Tick", "pausa", "baseline", "otra época", "otra sesión", "otro coche", "sesión desconocida"} {
+		t.Run(interruption, func(t *testing.T) {
+			r, voice, s := prepararOrden(t)
+			s.State.Session.ID = 1
+			fotosOrden(t, r, s, 0, 40)
+			if !slices.Equal(voice.intents, []Intent{BoxThisLap}) {
+				t.Fatal(voice.intents)
+			}
+			var out bytes.Buffer
+			switch interruption {
+			case "sin fotos":
+				check(t, r.Tick(4500*time.Millisecond, &out))
+			case "pausa":
+				s.State.SourceState = domain.SourceStatePaused
+				fotosOrden(t, r, s, 40, 50)
+				s.State.SourceState = domain.SourceStateLive
+			case "baseline":
+				s.Sequence++
+				ingest(t, r, s, Applied{Baseline: true}, 4*time.Second, &out)
+			case "otra época":
+				s.Epoch++
+			case "otra sesión":
+				s.State.Session.ID++
+			case "otro coche":
+				s.State.Cars[0].ID++
+				s.State.Player.Car++
+			case "sesión desconocida":
+				s.State.Session.ID = 0
+			}
+			s.State.Cars[0].CurrentSector.Value = 2
+			fotosOrden(t, r, s, 60, 80)
+			if !slices.Equal(voice.intents, []Intent{BoxThisLap}) {
+				t.Fatalf("orden antes de confirmar: %v", voice.intents)
+			}
+			want := []Intent{BoxThisLap}
+			finish := 80
+			switch interruption {
+			case "sin fotos", "corte sin Tick", "pausa", "baseline":
+				s.State.Cars[0].CurrentSector.Value = 1
+				fotosOrden(t, r, s, 80, 95)
+				finish = 95
+				want = append(want, NoStopNeeded)
+			}
+			s.State.Player.Strategy.Value = domain.Strategy{Verdict: domain.VerdictFinish}
+			fotosOrden(t, r, s, finish, finish+10)
+			if !slices.Equal(voice.intents, want) {
+				t.Errorf("avisos %v, quería %v", voice.intents, want)
+			}
+		})
+	}
+}

@@ -93,6 +93,7 @@ type Radio struct {
 	stillAt      time.Duration // cuándo toca «sigue ahí»; 0, todavía no
 	startSide    Intent        // los lados al empezar el que suena
 	stop         stopWatch
+	stopSubject  subject
 	road         road // coches lentos y parados delante
 	// voiced recuerda qué avisos de Extra tienen voz: 0 sin mirar, 1 sí, 2 no.
 	voiced   [len(intents)]uint8
@@ -521,13 +522,17 @@ func (r *Radio) VoiceError() string { return r.voiceError }
 
 // Clear retira cola, presentación y audio.
 func (r *Radio) Clear() error {
+	r.stop, r.stopSubject = stopWatch{}, subject{}
+	return r.clear()
+}
+
+func (r *Radio) clear() error {
 	r.queue.clear()
 	r.families.reset()
 	r.straight.cut()
 	r.momentFloor, r.fighting, r.onBrake = classCompany, false, false
 	r.forgetSides()
 	r.road.forget()
-	r.stop = stopWatch{}
 	r.voiced = [len(intents)]uint8{}
 	r.presentation = nil
 	r.connection, r.telemetryPlayer = ipc.EngineerConnectionDisconnected, false
@@ -651,9 +656,17 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 	revision := [2]uint64{snapshot.Epoch, snapshot.Sequence}
 	fresh := r.revision == nil || *r.revision != revision
 	if fresh {
-		if now-r.latestAt > staleAfter {
-			r.stop.last, r.stop.hasMiddle = 0, false
-			r.stop.window.first, r.stop.window.last = 0, 0
+		var about subject
+		if car := snapshot.State.PlayerCar(); car != nil {
+			about = subject{snapshot.Epoch, snapshot.State.Session.ID, car.ID}
+		}
+		if about != r.stopSubject {
+			r.stop, r.stopSubject = stopWatch{}, about
+		} else if now-r.latestAt > staleAfter {
+			r.stop.interrupt()
+			if about.session == 0 {
+				r.stop = stopWatch{}
+			}
 		}
 		r.marks.see(snapshot)
 		r.revision, r.latestAt, r.sourceStale = &revision, now, false
@@ -704,7 +717,10 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 		r.alongside.see(snapshot, r.families.moving, now)
 	}
 	if reset {
-		r.stop = stopWatch{}
+		r.stop.interrupt()
+		if r.stopSubject.session == 0 {
+			r.stop = stopWatch{}
+		}
 		r.queue.clear()
 		// Solo lo oído: los tiempos de cada lado siguen, o el primer parpadeo
 		// contaría como medio segundo libre.
@@ -808,7 +824,11 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 			}
 		}
 		if !r.sourceStale {
-			if err := r.Clear(); err != nil {
+			r.stop.interrupt()
+			if r.stopSubject.session == 0 {
+				r.stop = stopWatch{}
+			}
+			if err := r.clear(); err != nil {
 				return err
 			}
 			r.sourceStale, r.connection = true, ipc.EngineerConnectionStale

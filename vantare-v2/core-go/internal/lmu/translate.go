@@ -36,6 +36,7 @@ type ending struct {
 }
 
 type translator struct {
+	unknownYellow                       string // el último texto sin conocer ya anotado
 	kind                                domain.SourceKind
 	frame                               frame
 	gate, telemetryGate                 gate
@@ -120,6 +121,11 @@ func (t *translator) observe(buffer []byte, build string, now time.Duration) (do
 	t.frames++
 	t.damageShown = false
 	restSession, restFresh := t.rest.sessionFor(now, t.floor)
+	if restSession != nil && restSession.unknownYellow != t.unknownYellow {
+		if t.unknownYellow = restSession.unknownYellow; t.unknownYellow != "" {
+			log.Printf("LMU: yellowFlagState %.32q desconocido: no se da amarilla general por él", t.unknownYellow)
+		}
+	}
 	cars, sectors := t.lists(f.count)
 	state := domain.State{Session: t.observedSession(restSession, restFresh, stale), Cars: cars}
 	state.Session.MissingPosition = f.missing

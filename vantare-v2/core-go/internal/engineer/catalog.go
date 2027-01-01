@@ -65,16 +65,58 @@ var intents = [...]intentSpec{
 	RadioCheck: {"radio.check", 0, classCompany, 10 * time.Second,
 		[Variants]string{"Prueba de radio", "Prueba de radio", "Probando radio", "Comprobando radio", "Ya estoy contigo"},
 		[3]string{}},
+	// Los de Extra, solo en español. Sin ninguna toma, con la voz puesta no
+	// salen; PackVoice solo los empaqueta con las cinco.
+	StillThere: {"spotter.still_there", 1, classSafety, 3 * time.Second,
+		[Variants]string{"Sigue ahí", "Sigue ahí", "Sigue ahí", "Sigue a tu lado", "Sigue a tu lado"}, [3]string{}},
+	ClearLeft: {"spotter.clear_left", 1, classSafety, 2 * time.Second,
+		[Variants]string{"Libre por la izquierda", "Libre por la izquierda", "Izquierda libre", "Izquierda libre", "Libre a la izquierda"}, [3]string{}},
+	ClearRight: {"spotter.clear_right", 1, classSafety, 2 * time.Second,
+		[Variants]string{"Libre por la derecha", "Libre por la derecha", "Derecha libre", "Derecha libre", "Libre a la derecha"}, [3]string{}},
+	ClearAll: {"spotter.clear_all", 1, classSafety, 2 * time.Second,
+		[Variants]string{"Libre", "Libre", "Ya estás libre", "Ya estás libre", "Libre por los dos lados"}, [3]string{}},
+	YellowSector1: {"flags.yellow_sector_1", 2, classSafety, 10 * time.Second,
+		five("Bandera amarilla en el sector uno"), [3]string{}},
+	YellowSector2: {"flags.yellow_sector_2", 2, classSafety, 10 * time.Second,
+		five("Bandera amarilla en el sector dos"), [3]string{}},
+	YellowSector3: {"flags.yellow_sector_3", 2, classSafety, 10 * time.Second,
+		five("Bandera amarilla en el sector tres"), [3]string{}},
+	Green: {"flags.green", 2, classSafety, 10 * time.Second,
+		[Variants]string{"Bandera verde", "Bandera verde", "Bandera verde", "Se acabó la amarilla", "Ya está verde"}, [3]string{}},
+	BlueRepeat: {"flags.blue_repeat", 2, classSafety, 10 * time.Second,
+		[Variants]string{"Sigue la bandera azul", "Sigue la bandera azul", "Sigues con bandera azul", "Todavía tienes bandera azul", "Te siguen sacando la bandera azul"}, [3]string{}},
+	Red: {"flags.red", 2, classSafety, 10 * time.Second,
+		[Variants]string{"Bandera roja", "Bandera roja", "Bandera roja", "Han sacado bandera roja", "Han parado la carrera"}, [3]string{}},
+	Black: {"flags.black", 2, classSafety, 10 * time.Second,
+		[Variants]string{"Bandera negra", "Bandera negra", "Te han sacado la bandera negra", "Te han sacado la bandera negra", "Nos han sacado la bandera negra"}, [3]string{}},
+	SlowCar: {"flags.slow_car", 2, classSafety, 4 * time.Second,
+		[Variants]string{"Coche lento delante", "Coche lento delante", "Hay un coche lento delante", "Hay un coche lento delante", "Tienes un coche lento delante"}, [3]string{}},
+	StoppedCar: {"flags.stopped_car", 2, classSafety, 4 * time.Second,
+		[Variants]string{"Coche parado delante", "Coche parado delante", "Hay un coche parado en pista", "Hay un coche parado en pista", "Ojo que hay un coche parado"}, [3]string{}},
 }
 
-// Intents son los avisos de carrera.
+func five(text string) [Variants]string { return [Variants]string{text, text, text, text, text} }
+
+// Extra son los avisos que una voz puede no traer: sin ellos sigue completa.
+var Extra = []Intent{StillThere, ClearLeft, ClearRight, ClearAll, YellowSector1, YellowSector2, YellowSector3,
+	Green, BlueRepeat, Red, Black, SlowCar, StoppedCar}
+
+// Intents son los avisos de carrera que toda voz tiene que traer.
 var Intents = []Intent{PitEntry, PitExit, FuelOne, FuelTwo, FuelHalf, Yellow, Blue, CarLeft, CarRight, ThreeWide, EngageLimiter, DisengageLimiter}
 
 func (i Intent) Key() string        { return intents[i].key }
 func (i Intent) Priority() uint8    { return intents[i].priority }
 func (i Intent) TTL() time.Duration { return intents[i].ttl }
-func (i Intent) spotter() bool      { return i == CarLeft || i == CarRight || i == ThreeWide }
-func (i Intent) fuel() bool         { return i == FuelOne || i == FuelTwo || i == FuelHalf }
+func (i Intent) beside() bool       { return i == CarLeft || i == CarRight || i == ThreeWide }
+func (i Intent) clears() bool       { return i == ClearLeft || i == ClearRight || i == ClearAll }
+func (i Intent) spotter() bool      { return i.beside() || i.clears() || i == StillThere }
+
+// flag es lo que sale de flags.*: va por delante de «sigue ahí» y de «libre».
+func (i Intent) flag() bool {
+	return i == Yellow || i == Blue || i >= YellowSector1 && i <= StoppedCar
+}
+func (i Intent) hazard() bool { return i == SlowCar || i == StoppedCar }
+func (i Intent) fuel() bool   { return i == FuelOne || i == FuelTwo || i == FuelHalf }
 
 // Text es el texto sin variante elegida: en español, el de la primera.
 func (i Intent) Text(l Locale) string { return i.variantText(l, 1) }

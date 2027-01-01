@@ -93,6 +93,21 @@ func (v *velocity) update(s *sample) {
 	v.raw, v.rawValue = true, raw
 }
 
+// advanceRivals solo lo apagan las pruebas de conformidad: Rust no llevaba a
+// los rivales al instante del jugador, y es la única diferencia declarada.
+var advanceRivals = true
+
+// advance lleva p, tomada en from, hasta to. Solo hacia delante y como mucho
+// velocityTTL: sin datos nuevos se queda ahí, sin saltar atrás.
+func (v *velocity) advance(p domain.Pose, from, to time.Duration) domain.Pose {
+	if v.filtered && advanceRivals {
+		s := min(max(to-from, 0), velocityTTL).Seconds()
+		p.XM += float64(v.filteredValue[0] * s)
+		p.YM += float64(v.filteredValue[1] * s)
+	}
+	return p
+}
+
 func (v *velocity) quality(now time.Duration) domain.Quality[[2]float64] {
 	switch {
 	case !v.filtered:

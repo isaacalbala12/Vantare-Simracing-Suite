@@ -150,12 +150,12 @@ func TestAFlagThatRanOutBesideACarSoundsWhenClear(t *testing.T) {
 		k.run(time.Second)
 		k.car(true)
 		k.run(20 * time.Second)
-		if !slices.Equal(k.voice.intents, []Intent{intent, CarLeft}) {
+		if !slices.Equal(noStill(k.voice.intents), []Intent{intent, CarLeft}) {
 			t.Fatal("con el coche al lado", k.voice.intents)
 		}
 		k.car(false)
 		k.run(10 * time.Second)
-		if !slices.Equal(k.voice.intents, []Intent{intent, CarLeft, intent}) {
+		if !slices.Equal(slices.DeleteFunc(noStill(k.voice.intents), Intent.clears), []Intent{intent, CarLeft, intent}) {
 			t.Fatal("al despejarse", k.voice.intents)
 		}
 	}

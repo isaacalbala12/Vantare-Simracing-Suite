@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -48,7 +49,7 @@ func nombreClip(i engineer.Intent, variante uint8) string {
 // frecuencia de la mezcla. Las variantes que no estén quedan mudas.
 func cargarClips(dir string) (map[claveClip]clip, error) {
 	clips := map[claveClip]clip{}
-	for _, intent := range engineer.Intents {
+	for _, intent := range slices.Concat(engineer.Intents, engineer.Extra) {
 		for variante := uint8(1); variante <= engineer.Variants; variante++ {
 			ruta := filepath.Join(dir, filepath.FromSlash(nombreClip(intent, variante)))
 			b, err := os.ReadFile(ruta)
@@ -172,7 +173,7 @@ type radioVuelta struct {
 
 func registro(g *guion, b *banco, semilla uint64, grabadas int) radioRegistro {
 	r := radioRegistro{Principal: g.principal, Carrera: g.nombre, Titulo: g.titulo, Semilla: semilla, Charla: g.charla, Grabadas: grabadas,
-		Voces: len(engineer.Intents) * engineer.Variants, Dura: seg(g.dura).Milliseconds(),
+		Voces: (len(engineer.Intents) + len(engineer.Extra)) * engineer.Variants, Dura: seg(g.dura).Milliseconds(),
 		VueltaM: g.piloto.largo(), Huecos: [][2]int64{}, Dichos: b.dichos, Descartados: b.descartados, Comparacion: g.comparar(b)}
 	for _, h := range g.hueco {
 		r.Huecos = append(r.Huecos, [2]int64{seg(h.de).Milliseconds(), seg(h.a).Milliseconds()})
@@ -262,7 +263,7 @@ func radioSimulada(args []string, salida io.Writer) error {
 	if err := os.WriteFile(pagina, []byte(strings.Replace(radioPagina, "/*DATOS*/null", string(datos), 1)), 0o600); err != nil {
 		return err
 	}
-	fmt.Fprintf(salida, "voces grabadas: %d de %d\npágina: %s\n", len(clips), len(engineer.Intents)*engineer.Variants, pagina)
+	fmt.Fprintf(salida, "voces grabadas: %d de %d\npágina: %s\n", len(clips), (len(engineer.Intents)+len(engineer.Extra))*engineer.Variants, pagina)
 	// Con la voz grabada las duraciones cambian; quien comprueba es la prueba.
 	if mal > 0 {
 		fmt.Fprintf(salida, "%d líneas difieren del guion\n", mal)

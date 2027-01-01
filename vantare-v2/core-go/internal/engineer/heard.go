@@ -17,8 +17,10 @@ type heard struct {
 	covered, freed [2]time.Duration
 }
 
+// sides son los lados que nombra un aviso: izquierda y derecha.
 func sides(intent Intent) [2]bool {
-	return [2]bool{intent == CarLeft || intent == ThreeWide, intent == CarRight || intent == ThreeWide}
+	return [2]bool{intent == CarLeft || intent == ThreeWide || intent == ClearLeft || intent == ClearAll,
+		intent == CarRight || intent == ThreeWide || intent == ClearRight || intent == ClearAll}
 }
 
 func (h *heard) forget() { h.intent = IntentNone }

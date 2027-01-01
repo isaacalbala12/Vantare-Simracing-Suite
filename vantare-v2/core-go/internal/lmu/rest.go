@@ -42,6 +42,7 @@ type sessionInfo struct {
 	track                            optional[string]
 	kind                             kind
 	globalYellow, calmWind, dryTrack bool
+	unknownYellow                    string // yellowFlagState en un texto sin conocer
 	flags                            []domain.Flag
 }
 
@@ -319,8 +320,13 @@ func decodeSession(body []byte) (sessionInfo, error) {
 	case strings.HasPrefix(name, "WARMUP"):
 		info.kind = warmup
 	}
-	code, _ := jsonNumber(yellow)
-	info.globalYellow = code == 2 || code == 3 || code == 4 || code == 5
+	code, isNumber := jsonNumber(yellow)
+	info.globalYellow = isNumber && (code == 2 || code == 3 || code == 4 || code == 5)
+	// En texto solo se conoce «NONE» (capturas propias): otro cualquiera no se
+	// adivina, se calla y se anota.
+	if text, ok := jsonString(yellow); ok && text != "NONE" {
+		info.unknownYellow = strings.Clone(text)
+	}
 	info.calmWind = calm(wind)
 	wet, isNumber := jsonNumber(wetness)
 	info.dryTrack = isNumber && wet == 0

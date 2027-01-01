@@ -16,11 +16,15 @@ type deck struct {
 type decks struct {
 	random       *rand.Rand
 	windowRandom *rand.Rand
+	refuelRandom *rand.Rand
 	of           [len(intents)]deck
 }
 
 func newDecks(seed uint64) decks {
-	return decks{random: rand.New(rand.NewPCG(seed, 0)), windowRandom: rand.New(rand.NewPCG(seed, 1))}
+	return decks{
+		random: rand.New(rand.NewPCG(seed, 0)), windowRandom: rand.New(rand.NewPCG(seed, 1)),
+		refuelRandom: rand.New(rand.NewPCG(seed, 2)),
+	}
 }
 
 // first es la primera de la tanda que puede salir: ni fuera de skip ni la última,
@@ -70,8 +74,11 @@ func (s *decks) peek(intent Intent, skip uint8) (uint8, bool) {
 		d.order[i] = uint8(i + 1)
 	}
 	random := s.random
-	if intent.windowAdvice() {
+	switch {
+	case intent.windowAdvice():
 		random = s.windowRandom
+	case intent == PitExitNoRefuel:
+		random = s.refuelRandom
 	}
 	random.Shuffle(int(intent.takes()), func(i, j int) { d.order[i], d.order[j] = d.order[j], d.order[i] })
 	d.n = intent.takes()

@@ -25,6 +25,8 @@ type intentSpec struct {
 }
 
 var intents = [...]intentSpec{
+	PitExitNoRefuel: {"pitstops.exit_no_refuel", 1, classImportant, 10 * time.Second,
+		[Variants]string{"No has repostado.", "No has repostado.", "Has salido sin repostar.", "Has salido sin repostar.", "No te han echado combustible."}, [3]string{}},
 	PitEntry: {"pitstops.entry", 0, classCompany, 10 * time.Second,
 		[Variants]string{"Entrando en boxes", "Entrando en boxes", "Te vemos entrar", "Te vemos entrar", "Ya estás en boxes"},
 		[3]string{"Entering the pits", "Ingresso ai box", "Entrando nos boxes"}},
@@ -363,7 +365,9 @@ func (i Intent) flag() bool {
 }
 func (i Intent) stopAdvice() bool   { return i >= BoxNowOrNext && i <= NoStopNeeded }
 func (i Intent) windowAdvice() bool { return i >= PitInFive && i < WindowLast+windowClipCount }
-func (i Intent) requiresClip() bool { return i.stopAdvice() || i.windowAdvice() }
+func (i Intent) requiresClip() bool {
+	return i.stopAdvice() || i.windowAdvice() || i == PitExitNoRefuel
+}
 
 func (i Intent) takes() uint8 {
 	if i >= WindowOpens && i < WindowLast+windowClipCount {

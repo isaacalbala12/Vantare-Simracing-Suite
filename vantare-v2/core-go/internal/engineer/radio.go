@@ -75,7 +75,8 @@ const (
 	PitInFive
 	PitInThree
 	WindowOpens
-	WindowLast = WindowOpens + windowClipCount
+	WindowLast      = WindowOpens + windowClipCount
+	PitExitNoRefuel = WindowLast + windowClipCount
 )
 
 type subject struct {
@@ -562,9 +563,10 @@ func (m *Message) isCurrent(snapshot *domain.Snapshot) bool {
 		return hasFlag(snapshot, domain.FlagKindRed)
 	case Black:
 		return hasFlag(snapshot, domain.FlagKindBlack)
-	case PitEntry, PitExit:
+	case PitEntry, PitExit, PitExitNoRefuel:
 		car := snapshot.State.PlayerCar()
-		return m.Sequence <= snapshot.Sequence && car != nil && car.InPits == domain.Reliable(m.Intent == PitEntry)
+		return m.Sequence <= snapshot.Sequence && car != nil && car.InPits == domain.Reliable(m.Intent == PitEntry) &&
+			(m.Intent != PitExitNoRefuel || refuelRace(snapshot, car))
 	}
 	return m.Intent.beside() && evaluateSpotter(snapshot, m.Intent) == m.Intent
 }

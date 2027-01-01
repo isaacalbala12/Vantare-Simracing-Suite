@@ -94,6 +94,7 @@ type Radio struct {
 	startSide    Intent        // los lados al empezar el que suena
 	stop         stopWatch
 	stopSubject  subject
+	refuel       pitRefuel
 	road         road // coches lentos y parados delante
 	// voiced recuerda qué avisos de Extra tienen voz: 0 sin mirar, 1 sí, 2 no.
 	voiced   [len(intents)]uint8
@@ -314,7 +315,8 @@ func (r *Radio) allows(m *Message, now time.Duration) bool {
 		}
 		return false
 	}
-	if m.Intent.windowAdvice() && (!r.voiceOn() || r.families.side != IntentNone || r.queue.waitingFlag()) {
+	if m.Intent == PitExitNoRefuel && !r.voiceOn() ||
+		m.Intent.windowAdvice() && (!r.voiceOn() || r.families.side != IntentNone || r.queue.waitingFlag()) {
 		return false
 	}
 	// Nunca se empieza frenando, ni escrito ni sin mapa; salvo el pie que
@@ -527,6 +529,7 @@ func (r *Radio) Clear() error {
 }
 
 func (r *Radio) clear() error {
+	r.refuel = pitRefuel{}
 	r.queue.clear()
 	r.families.reset()
 	r.straight.cut()
@@ -664,6 +667,7 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 			r.stop, r.stopSubject = stopWatch{}, about
 		} else if now-r.latestAt > staleAfter {
 			r.stop.interrupt()
+			r.refuel = pitRefuel{}
 			if about.session == 0 {
 				r.stop = stopWatch{}
 			}
@@ -718,6 +722,7 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 	}
 	if reset {
 		r.stop.interrupt()
+		r.refuel = pitRefuel{}
 		if r.stopSubject.session == 0 {
 			r.stop = stopWatch{}
 		}
@@ -730,6 +735,11 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 	}
 	if fresh || reset {
 		r.stop.see(snapshot, now)
+		if r.settings.Enabled && r.settings.Strategy && r.voiceOn() {
+			r.refuel.see(snapshot)
+		} else {
+			r.refuel = pitRefuel{}
+		}
 	}
 	// Lo que suena se acaba, pero si ha dejado de ser verdad no vuelve a la cola.
 	if r.activeDelivery != 0 && !r.sounding.Intent.spotter() {
@@ -783,6 +793,13 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 		}
 	}
 	for _, message := range messages {
+		if message.Intent == PitExit && r.refuel.exit != 0 && applied.Event != nil &&
+			applied.Event.Sequence > r.refuel.inside && applied.Event.Sequence <= r.refuel.exit && r.voiceOn() {
+			if r.can(PitExitNoRefuel) {
+				message.Intent = PitExitNoRefuel
+			}
+			r.refuel.exit = 0
+		}
 		// Una condición que sigue esperando conserva su edad: repetirla en cada
 		// foto la volvería eterna. Cada paso por boxes sí es uno nuevo.
 		if !r.settings.Enabled || !r.enabled(message.Intent) ||
@@ -916,7 +933,9 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		}
 		if message.Intent.requiresClip() && !played {
 			if playErr != nil {
-				r.stop.audioFailed(message.Intent, now)
+				if message.Intent != PitExitNoRefuel {
+					r.stop.audioFailed(message.Intent, now)
+				}
 				fmt.Fprintln(os.Stderr, "Engineer:", r.voiceError)
 			}
 			r.queue.finish()

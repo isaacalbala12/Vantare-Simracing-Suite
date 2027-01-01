@@ -51,10 +51,10 @@ type r13Race struct {
 	step                   float64 // s entre fotos
 	// order, si está, es lo que lee un piloto que solo entra con la orden: en la
 	// última vuelta segura, o sin ventana cuando ya no le da para otras dos.
-	order     func(Advice) order
-	late      float64 // consumo en la segunda mitad; 0, igual
+	order      func(Advice) order
+	late       float64 // consumo en la segunda mitad; 0, igual
 	levelNoise float64 // ± de la lectura del nivel, en vueltas
-	see       func(at float64, laps int, done, level float64, a Advice)
+	see        func(at float64, laps int, done, level float64, a Advice)
 }
 
 type order struct {

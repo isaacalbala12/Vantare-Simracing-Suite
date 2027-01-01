@@ -129,6 +129,7 @@ type guion struct {
 	charla         string // el ajuste; "" es Normal
 	pista          string // trazado del Mapa; "" = el de 3 km
 	principal      bool   // la que se escucha; las demás son pruebas
+	estrategia     bool   // el núcleo corre livestrategy como el producto
 	dura           float64
 	piloto         pilotoGuion
 	esperado       []esperado
@@ -222,7 +223,7 @@ func (g *guion) comparar(b *banco) []radioFila {
 }
 
 func radioGuiones() []*guion {
-	todos := []*guion{guionCarrera(), guionLMU(), guionACC(), guionBanderasLMU(), guionBanderasACC()}
+	todos := []*guion{guionCarrera(), guionParada(), guionPractica(), guionLMU(), guionACC(), guionBanderasLMU(), guionBanderasACC()}
 	for _, charla := range []string{"low", "", "high"} {
 		todos = append(todos, guionPelea(charla))
 	}

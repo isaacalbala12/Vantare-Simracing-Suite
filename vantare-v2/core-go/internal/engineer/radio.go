@@ -77,6 +77,15 @@ const (
 	WindowOpens
 	WindowLast      = WindowOpens + windowClipCount
 	PitExitNoRefuel = WindowLast + windowClipCount
+	FuelLaps5       = PitExitNoRefuel + 1
+	FuelLaps3       = FuelLaps5 + 1
+	FuelLaps2       = FuelLaps3 + 1
+	FuelLaps1       = FuelLaps2 + 1
+	EnergyLaps5     = FuelLaps1 + 1
+	EnergyLaps3     = EnergyLaps5 + 1
+	EnergyLaps2     = EnergyLaps3 + 1
+	EnergyLaps1     = EnergyLaps2 + 1
+	EnergyHalf      = EnergyLaps1 + 1
 )
 
 type subject struct {

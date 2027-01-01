@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"vantare/core/internal/domain"
+	"vantare/core/internal/ipc"
 )
 
 func TestOrdenDeParar(t *testing.T) {
@@ -449,4 +450,268 @@ func TestOrdenOlvidadaAlRetrocederLaVuelta(t *testing.T) {
 			t.Errorf("avisos tras retroceder (baseline=%t): %v", baseline, voice.intents)
 		}
 	}
+}
+
+type vozSinClip struct {
+	brief
+	sin Intent
+}
+
+func (v vozSinClip) clip(l Locale, i Intent, variant uint8) (time.Duration, error) {
+	if i == v.sin {
+		return 0, clipError{"NotFound", "sin clip"}
+	}
+	return v.brief.clip(l, i, variant)
+}
+
+func (v vozSinClip) play(l Locale, i Intent, variant, volume, noise uint8, now time.Duration) (bool, error) {
+	if i == v.sin {
+		return false, clipError{"NotFound", "sin clip"}
+	}
+	return v.brief.play(l, i, variant, volume, noise, now)
+}
+
+func TestLitrosSilenciadosTrasCadaOrden(t *testing.T) {
+	for _, intent := range []Intent{
+		BoxNowOrNext, BoxNextLap, BoxThisLap, BoxBox,
+		MissedEntry, MissedEntryOneMoreLap, MissedEntryNotEnough,
+	} {
+		t.Run(intent.Key(), func(t *testing.T) {
+			r, voice, s := prepararOrden(t)
+			s.State.Player.Strategy.Value = domain.Strategy{Verdict: domain.VerdictStop, FirstStopLap: 10, LastStopLap: 10}
+			s.State.Player.Fuel = domain.Fuel{LevelL: domain.Reliable(50.0), CapacityL: domain.Reliable(90.0)}
+			fotosOrden(t, r, s, 0, 10)
+			r.stop.heard(&Message{Intent: intent, stopLap: 5})
+			// Medio depósito no cambia.
+			s.State.Player.Fuel.LevelL = domain.Reliable(44.0)
+			fotosOrden(t, r, s, 10, 25)
+			// Dos litros y un litro se callan tras haber oído la orden.
+			s.State.Player.Fuel.LevelL = domain.Reliable(2.0)
+			fotosOrden(t, r, s, 25, 40)
+			s.State.Player.Fuel.LevelL = domain.Reliable(1.0)
+			fotosOrden(t, r, s, 40, 55)
+			want := []string{"fuel.low_half_tank"}
+			if got := keysOf(voice.intents); !slices.Equal(got, want) {
+				t.Fatalf("tras oír %s: avisos %v, quería %v", intent.Key(), got, want)
+			}
+		})
+	}
+	t.Run("radio real calla litros y mantiene medio deposito", func(t *testing.T) {
+		r, voice, s := prepararOrden(t)
+		s.State.Player.Fuel = domain.Fuel{LevelL: domain.Reliable(50.0), CapacityL: domain.Reliable(90.0)}
+		fotosOrden(t, r, s, 0, 30)
+		if got := keysOf(voice.intents); !slices.Equal(got, []string{"strategy.box_this_lap"}) {
+			t.Fatalf("avisos %v, quería [strategy.box_this_lap]", got)
+		}
+		// Medio depósito no cambia.
+		s.State.Player.Fuel.LevelL = domain.Reliable(44.0)
+		fotosOrden(t, r, s, 30, 45)
+		// Dos litros y un litro se callan tras haber oído la orden.
+		s.State.Player.Fuel.LevelL = domain.Reliable(2.0)
+		fotosOrden(t, r, s, 45, 60)
+		s.State.Player.Fuel.LevelL = domain.Reliable(1.0)
+		fotosOrden(t, r, s, 60, 75)
+		want := []string{"strategy.box_this_lap", "fuel.low_half_tank"}
+		if got := keysOf(voice.intents); !slices.Equal(got, want) {
+			t.Fatalf("avisos %v, quería %v", got, want)
+		}
+	})
+}
+
+func TestLitrosNoSilenciadosConAvisosSinOrden(t *testing.T) {
+	for _, intent := range []Intent{PitInFive, PitInThree, WindowOpens, WindowLast} {
+		t.Run(intent.Key(), func(t *testing.T) {
+			r, voice, s := prepararOrden(t)
+			s.State.Player.Strategy.Value = domain.Strategy{Verdict: domain.VerdictStop, FirstStopLap: 10, LastStopLap: 10}
+			s.State.Player.Fuel = domain.Fuel{LevelL: domain.Reliable(50.0), CapacityL: domain.Reliable(90.0)}
+			fotosOrden(t, r, s, 0, 10)
+			r.stop.heard(&Message{Intent: intent, stopLap: 5})
+			s.State.Player.Fuel.LevelL = domain.Reliable(2.0)
+			fotosOrden(t, r, s, 10, 25)
+			s.State.Player.Fuel.LevelL = domain.Reliable(1.0)
+			fotosOrden(t, r, s, 25, 40)
+			want := []string{"fuel.low_2l", "fuel.low_1l"}
+			if got := keysOf(voice.intents); !slices.Equal(got, want) {
+				t.Fatalf("tras oír %s: avisos %v, quería %v", intent.Key(), got, want)
+			}
+		})
+	}
+}
+
+func TestLitrosVuelvenTrasNoStopNeeded(t *testing.T) {
+	r, voice, s := prepararOrden(t)
+	s.State.Player.Fuel = domain.Fuel{LevelL: domain.Reliable(50.0), CapacityL: domain.Reliable(90.0)}
+	fotosOrden(t, r, s, 0, 30)
+	s.State.Player.Fuel.LevelL = domain.Reliable(2.0)
+	fotosOrden(t, r, s, 30, 45)
+	if got := keysOf(voice.intents); !slices.Equal(got, []string{"strategy.box_this_lap"}) {
+		t.Fatalf("debió callar fuel.low_2l tras la orden: %v", got)
+	}
+	s.State.Player.Strategy.Value = domain.Strategy{Verdict: domain.VerdictFinish}
+	fotosOrden(t, r, s, 45, 65)
+	s.State.Player.Fuel.LevelL = domain.Reliable(1.0)
+	fotosOrden(t, r, s, 65, 85)
+	want := []string{"strategy.box_this_lap", "strategy.no_stop_needed", "fuel.low_2l", "fuel.low_1l"}
+	if got := keysOf(voice.intents); !slices.Equal(got, want) {
+		t.Fatalf("avisos %v, quería %v", got, want)
+	}
+}
+
+func TestLitrosVuelvenTrasBoxesYReinicio(t *testing.T) {
+	t.Run("entrar en boxes", func(t *testing.T) {
+		r, voice, s := prepararOrden(t)
+		s.State.Player.Fuel = domain.Fuel{LevelL: domain.Reliable(50.0), CapacityL: domain.Reliable(90.0)}
+		fotosOrden(t, r, s, 0, 40) // espera a que BoxThisLap acabe de sonar (2,0 s + 1,5 s)
+		s.State.Player.Fuel.LevelL = domain.Reliable(2.0)
+		fotosOrden(t, r, s, 40, 50)
+		if got := keysOf(voice.intents); !slices.Equal(got, []string{"strategy.box_this_lap"}) {
+			t.Fatalf("debió callar fuel.low_2l antes de boxes: %v", got)
+		}
+		s.State.Cars[0].InPits.Value = true
+		fotosOrden(t, r, s, 50, 60)
+		s.State.Cars[0].InPits.Value = false
+		s.State.Player.Strategy.Value = domain.Strategy{Verdict: domain.VerdictFinish}
+		fotosOrden(t, r, s, 60, 75)
+		want := []string{"strategy.box_this_lap", "fuel.low_2l"}
+		if got := keysOf(voice.intents); !slices.Equal(got, want) {
+			t.Fatalf("avisos %v, quería %v", got, want)
+		}
+	})
+	t.Run("reinicio de stopWatch al retroceder vuelta", func(t *testing.T) {
+		r, voice, s := prepararOrden(t)
+		s.State.Player.Fuel = domain.Fuel{LevelL: domain.Reliable(50.0), CapacityL: domain.Reliable(90.0)}
+		fotosOrden(t, r, s, 0, 40) // espera a que BoxThisLap acabe de sonar (2,0 s + 1,5 s)
+		s.State.Player.Fuel.LevelL = domain.Reliable(2.0)
+		fotosOrden(t, r, s, 40, 50)
+		if got := keysOf(voice.intents); !slices.Equal(got, []string{"strategy.box_this_lap"}) {
+			t.Fatalf("debió callar fuel.low_2l antes del reinicio: %v", got)
+		}
+		s.State.Cars[0].Laps.Value = 3
+		s.State.Player.Strategy.Value = domain.Strategy{Verdict: domain.VerdictFinish}
+		fotosOrden(t, r, s, 50, 65)
+		want := []string{"strategy.box_this_lap", "fuel.low_2l"}
+		if got := keysOf(voice.intents); !slices.Equal(got, want) {
+			t.Fatalf("avisos %v, quería %v", got, want)
+		}
+	})
+}
+
+func TestLitrosVuelvenAlApagarEstrategia(t *testing.T) {
+	r, voice, s := prepararOrden(t)
+	s.State.Player.Fuel = domain.Fuel{LevelL: domain.Reliable(50.0), CapacityL: domain.Reliable(90.0)}
+	fotosOrden(t, r, s, 0, 30)
+	s.State.Player.Fuel.LevelL = domain.Reliable(2.0)
+	fotosOrden(t, r, s, 30, 45)
+	if got := keysOf(voice.intents); !slices.Equal(got, []string{"strategy.box_this_lap"}) {
+		t.Fatalf("debió callar fuel.low_2l tras la orden: %v", got)
+	}
+	configure(t, r, func(cfg *ipc.EngineerSettings2) {
+		cfg.Volume = 100
+		cfg.Strategy = false
+	})
+	r.voice = brief{voice}
+	fotosOrden(t, r, s, 45, 60)
+	want := []string{"strategy.box_this_lap", "fuel.low_2l"}
+	if got := keysOf(voice.intents); !slices.Equal(got, want) {
+		t.Fatalf("tras apagar estrategia debía sonar fuel.low_2l: %v", got)
+	}
+}
+
+func TestLitrosSuenanSiLaOrdenNoSeOyo(t *testing.T) {
+	t.Run("sin clip", func(t *testing.T) {
+		r, voice, s := prepararOrden(t)
+		r.voice = vozSinClip{brief: brief{voice}, sin: BoxThisLap}
+		s.State.Player.Fuel = domain.Fuel{LevelL: domain.Reliable(50.0), CapacityL: domain.Reliable(90.0)}
+		fotosOrden(t, r, s, 0, 30)
+		s.State.Player.Fuel.LevelL = domain.Reliable(2.0)
+		fotosOrden(t, r, s, 30, 45)
+		if got := keysOf(voice.intents); !slices.Equal(got, []string{"fuel.low_2l"}) {
+			t.Fatalf("sin clip de la orden debía sonar fuel.low_2l: %v", got)
+		}
+	})
+	t.Run("fallo de audio", func(t *testing.T) {
+		r, voice, s := prepararOrden(t)
+		r.voice = &vozConFallo{brief: brief{voice}, failures: 2}
+		s.State.Player.Fuel = domain.Fuel{LevelL: domain.Reliable(50.0), CapacityL: domain.Reliable(90.0)}
+		fotosOrden(t, r, s, 0, 35)
+		s.State.Player.Fuel.LevelL = domain.Reliable(2.0)
+		fotosOrden(t, r, s, 35, 50)
+		if got := keysOf(voice.intents); !slices.Equal(got, []string{"fuel.low_2l"}) {
+			t.Fatalf("con fallo de audio en la orden debía sonar fuel.low_2l: %v", got)
+		}
+	})
+	t.Run("cortada por un coche al lado", func(t *testing.T) {
+		r, voice, s := prepararOrden(t)
+		r.voice = sized{voice, 2 * time.Second}
+		s.State.Player.Fuel = domain.Fuel{LevelL: domain.Reliable(50.0), CapacityL: domain.Reliable(90.0)}
+		fotosOrden(t, r, s, 0, 25) // BoxThisLap empezó en 2,0 s y se corta antes de acabar (4,0 s)
+		if !slices.Equal(voice.intents, []Intent{BoxThisLap}) {
+			t.Fatalf("debió empezar BoxThisLap: %v", keysOf(voice.intents))
+		}
+		rival := moving().State.Cars[1]
+		s.State.Cars = append(s.State.Cars, rival)
+		s.State.Player.Strategy.Value = domain.Strategy{Verdict: domain.VerdictFinish}
+		fotosOrden(t, r, s, 25, 35)
+		s.State.Cars[1].Pose.Value.XM = -30
+		s.State.Player.Fuel.LevelL = domain.Reliable(2.0)
+		fotosOrden(t, r, s, 35, 90)
+		if !slices.Contains(voice.intents, FuelTwo) {
+			t.Fatalf("tras cortar la orden debía sonar fuel.low_2l: %v", keysOf(voice.intents))
+		}
+	})
+}
+
+func TestLitrosEnColaSeDescartanAlOirLaOrden(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		litres float64
+		intent Intent
+	}{
+		{"dos litros", 2.0, FuelTwo},
+		{"un litro", 1.0, FuelOne},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, voice, s := prepararOrden(t)
+			r.voice = sized{voice, 2 * time.Second}
+			var discarded []Intent
+			r.queue.drop = func(m Message, why TraceReason) {
+				if why == TraceOutdated {
+					discarded = append(discarded, m.Intent)
+				}
+			}
+			s.State.Player.Fuel = domain.Fuel{LevelL: domain.Reliable(50.0), CapacityL: domain.Reliable(90.0)}
+			fotosOrden(t, r, s, 0, 25) // BoxThisLap empieza en 2,0 s y acaba en 4,0 s
+			if !slices.Equal(voice.intents, []Intent{BoxThisLap}) {
+				t.Fatalf("debió empezar BoxThisLap: %v", keysOf(voice.intents))
+			}
+			// El aviso de litros entra en cola mientras la orden suena.
+			s.State.Player.Fuel.LevelL = domain.Reliable(tc.litres)
+			fotosOrden(t, r, s, 25, 40)
+			if !r.queue.has(tc.intent, r.stopSubject) {
+				t.Fatalf("%s debía estar en cola mientras suena la orden", tc.intent.Key())
+			}
+			// Mismo Tick en el que termina la orden, sin nueva foto (100 ms tras la última).
+			var out bytes.Buffer
+			check(t, r.Tick(4*time.Second, &out))
+			if slices.Contains(voice.intents, tc.intent) {
+				t.Fatalf("%s estaba en cola al oír la orden y no debía sonar: %v", tc.intent.Key(), keysOf(voice.intents))
+			}
+			if !slices.Contains(discarded, tc.intent) {
+				t.Fatalf("%s debía descartarse como outdated: %v", tc.intent.Key(), keysOf(discarded))
+			}
+		})
+	}
+	t.Run("medio deposito en cola si suena al oir la orden", func(t *testing.T) {
+		r, voice, s := prepararOrden(t)
+		r.voice = sized{voice, 2 * time.Second}
+		s.State.Player.Fuel = domain.Fuel{LevelL: domain.Reliable(50.0), CapacityL: domain.Reliable(90.0)}
+		fotosOrden(t, r, s, 0, 25)
+		s.State.Player.Fuel.LevelL = domain.Reliable(44.0)
+		fotosOrden(t, r, s, 25, 40)
+		var out bytes.Buffer
+		check(t, r.Tick(4*time.Second, &out))
+		if !slices.Contains(voice.intents, FuelHalf) {
+			t.Fatalf("medio depósito debía sonar tras oír la orden: %v", keysOf(voice.intents))
+		}
+	})
 }

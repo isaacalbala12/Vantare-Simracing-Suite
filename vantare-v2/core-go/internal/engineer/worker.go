@@ -399,7 +399,7 @@ func (r *Radio) current(m Message, snapshot *domain.Snapshot, sounding bool) boo
 	case m.Intent.beside():
 		return m.same(snapshot) && r.families.side == m.Intent
 	case m.Intent.fuel():
-		return m.same(snapshot) && r.families.fuelNow == m.Intent && !r.practice.silenceLitre(m.Intent) &&
+		return m.same(snapshot) && r.families.fuelNow == m.Intent && !r.practice.silenceLitre(m.Intent) && !r.stop.silenceLitre(m.Intent) &&
 			!(m.Intent == FuelHalf && r.practice.silenceHalf(snapshot, r.can, r.fuelPracticeOn()))
 	}
 	return r.holds(m, snapshot)
@@ -465,6 +465,9 @@ func (r *Radio) heardNow(m *Message, since time.Duration) {
 		// Ya marcado en started; evita caer en stop.heard.
 	case m.Intent.requiresClip():
 		r.stop.heard(m)
+		if r.stop.ordered {
+			r.queue.discard(TraceOutdated, func(q Message) bool { return r.stop.silenceLitre(q.Intent) })
+		}
 	default:
 		r.families.flags.heard(m.Intent)
 	}
@@ -828,7 +831,7 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 		messages = append(messages, r.practice.messages(snapshot, now, r.locale, r.can)...)
 	}
 	for _, message := range messages {
-		if r.practice.silenceLitre(message.Intent) ||
+		if r.practice.silenceLitre(message.Intent) || r.stop.silenceLitre(message.Intent) ||
 			message.Intent == FuelHalf && r.practice.silenceHalf(snapshot, r.can, r.fuelPracticeOn()) {
 			continue
 		}

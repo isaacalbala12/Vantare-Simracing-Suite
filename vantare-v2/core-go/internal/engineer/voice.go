@@ -68,7 +68,7 @@ var installedVoiceRoot = func() string {
 // clipName es el clip de una variante, relativo a la carpeta: es/<aviso>-<n>.wav.
 // Solo el español tiene voz grabada.
 func clipName(locale Locale, intent Intent, variant uint8) (string, bool) {
-	if locale != LocaleEs || variant < 1 || variant > Variants {
+	if locale != LocaleEs || variant < 1 || variant > intent.takes() {
 		return "", false
 	}
 	return filepath.Join(locale.Code(), intent.Key()+"-"+strconv.Itoa(int(variant))+".wav"), true

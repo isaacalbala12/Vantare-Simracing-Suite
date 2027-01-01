@@ -72,6 +72,10 @@ const (
 	BoxThisLap
 	BoxBox
 	NoStopNeeded
+	PitInFive
+	PitInThree
+	WindowOpens
+	WindowLast = WindowOpens + windowClipCount
 )
 
 type subject struct {
@@ -254,6 +258,9 @@ func (q *Queue) next(now time.Duration) (message Message, preempted, ok bool) {
 func preempts(next, sounding Intent) bool {
 	if next.spotter() {
 		return next.beside() && !sounding.spotter()
+	}
+	if sounding.windowAdvice() && next.flag() {
+		return true
 	}
 	if sounding.stopAdvice() {
 		return false

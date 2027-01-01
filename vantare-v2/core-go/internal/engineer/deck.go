@@ -14,11 +14,14 @@ type deck struct {
 
 // decks reparte las variantes: se agotan antes de repetir.
 type decks struct {
-	random *rand.Rand
-	of     [len(intents)]deck
+	random       *rand.Rand
+	windowRandom *rand.Rand
+	of           [len(intents)]deck
 }
 
-func newDecks(seed uint64) decks { return decks{random: rand.New(rand.NewPCG(seed, 0))} }
+func newDecks(seed uint64) decks {
+	return decks{random: rand.New(rand.NewPCG(seed, 0)), windowRandom: rand.New(rand.NewPCG(seed, 1))}
+}
 
 // first es la primera de la tanda que puede salir: ni fuera de skip ni la última,
 // y si se puede con otro texto. Un texto que ocupa más de la mitad de lo que
@@ -66,8 +69,12 @@ func (s *decks) peek(intent Intent, skip uint8) (uint8, bool) {
 	for i := range d.order {
 		d.order[i] = uint8(i + 1)
 	}
-	s.random.Shuffle(Variants, func(i, j int) { d.order[i], d.order[j] = d.order[j], d.order[i] })
-	d.n = Variants
+	random := s.random
+	if intent.windowAdvice() {
+		random = s.windowRandom
+	}
+	random.Shuffle(int(intent.takes()), func(i, j int) { d.order[i], d.order[j] = d.order[j], d.order[i] })
+	d.n = intent.takes()
 	if v, ok := d.first(intent, skip); ok {
 		return v, true
 	}

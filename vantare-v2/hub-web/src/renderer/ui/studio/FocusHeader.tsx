@@ -49,7 +49,6 @@ export function FocusHeader({
         </h1>
         {item && <p>{t.stageSize(item.size.width, item.size.height)}</p>}
         {item?.kind.startsWith("car-damage") && <AccNote text={acc.noDamage} />}
-        {item?.kind === "fuel-strategy" && <AccNote text={acc.noFuel} />}
       </div>
       <div className="v-focus-actions">
         <CanvasViewSwitch />

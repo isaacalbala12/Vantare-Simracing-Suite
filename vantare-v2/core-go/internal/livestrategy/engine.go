@@ -221,6 +221,9 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	if car.Class != nil {
 		use = domain.VirtualEnergy(car.Class.Name)
 	}
+	if photo.Origin.Source.Simulator == "acc" { // su clase es la copa, y no hay energía virtual
+		use = domain.EnergyUnused
+	}
 	hasEnergy := use == domain.EnergyUsed
 	f := &s.Player.Fuel
 	level, capacity, fuelOK := levels(f.LevelL, f.CapacityL)
@@ -241,8 +244,20 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	if neutral {
 		e.spent[0].on, e.spent[1].on = false, false
 	}
-	stored := e.stored
-	limit(&stored.Fuel, &stored.FuelTypical, e.spent[0].measure(at, level, fuelOK && !neutral, 0.05))
+	stored, perLap, game := e.stored, f.PerLapL, false
+	// El consumo que da ACC (fuelXLap) no es una vuelta propia: sin guardado,
+	// ocupa su sitio y se le trata igual.
+	if photo.Origin.Source.Simulator == "acc" && perLap.Level == domain.QualityReliable {
+		if game = stored.Fuel == 0; game {
+			stored.Fuel, stored.FuelTypical = perLap.Value, perLap.Value
+		}
+		perLap = domain.Quality[float64]{}
+	}
+	spentFuel := e.spent[0].measure(at, level, fuelOK && !neutral, 0.05)
+	if game { // si se queda corto, la carga no: manda lo que ya se gasta
+		stored.Fuel = max(stored.Fuel, spentFuel)
+	}
+	limit(&stored.Fuel, &stored.FuelTypical, spentFuel)
 	limit(&stored.Energy, &stored.EnergyTypical, e.spent[1].measure(at, energy, energyOK && !neutral, 0.005))
 	if e.rained = e.rained || e.wet || damp(&s.Session.Weather); e.rained {
 		stored = Stored{}
@@ -277,7 +292,7 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 		}
 	}
 	tanks := func(stored Stored) (fuel, ve tank) {
-		fuel = makeTank(level, capacity, e.fuel.used(), at, fuelSamples, f.PerLapL, stored.Fuel, stored.FuelTypical, e.config.Fuel)
+		fuel = makeTank(level, capacity, e.fuel.used(), at, fuelSamples, perLap, stored.Fuel, stored.FuelTypical, e.config.Fuel)
 		if hasEnergy {
 			ve = makeTank(energy, 1, e.energy.used(), at, energySamples, f.EnergyPerLap, stored.Energy, stored.EnergyTypical, e.config.Energy)
 		}

@@ -39,6 +39,4 @@ export const acc = {
   attentionDetail: "Se activa en Ajustes",
   // Lo que ACC no publica, dicho donde se echa en falta.
   noDamage: "ACC no da los daños del coche.",
-  noFuel: "En ACC solo salen el consumo por vuelta y las vueltas que quedan.",
-  noEngineer: "En ACC no.",
 } as const;

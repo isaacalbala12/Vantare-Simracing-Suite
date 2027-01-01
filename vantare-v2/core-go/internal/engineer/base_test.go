@@ -568,6 +568,11 @@ func TestAFightHoldsWhatIsNotImportant(t *testing.T) {
 	race(s, 0.7, 9)
 	s.State.Player.Fuel = domain.Fuel{LevelL: domain.Reliable(20.0), CapacityL: domain.Reliable(40.0)}
 	for i := range 3 {
+		// La primera foto, por encima de la mitad: el aviso es el cruce.
+		s.State.Player.Fuel.LevelL = domain.Reliable(20.0)
+		if i == 0 {
+			s.State.Player.Fuel.LevelL = domain.Reliable(21.0)
+		}
 		s.Sequence++
 		ingest(t, r, s, Applied{}, time.Duration(i)*ms, out)
 	}

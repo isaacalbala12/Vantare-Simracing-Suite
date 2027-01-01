@@ -90,6 +90,21 @@ func withoutVehicle(t testing.TB, state *domain.State) int {
 	return named
 }
 
+// withoutTank es la segunda diferencia declarada: Rust no publicaba el
+// depósito. En la captura real son 62 L de 120.
+func withoutTank(t testing.TB, state *domain.State) {
+	t.Helper()
+	if state.Player == nil {
+		return
+	}
+	f := &state.Player.Fuel
+	if f.LevelL.Level != domain.QualityUnavailable && f.LevelL.Value != 62 ||
+		f.CapacityL.Level != domain.QualityUnavailable && f.CapacityL.Value != 120 {
+		t.Fatalf("depósito %+v de %+v", f.LevelL, f.CapacityL)
+	}
+	f.LevelL, f.CapacityL = domain.Quality[float64]{}, domain.Quality[float64]{}
+}
+
 func isModel(name string) bool {
 	for _, known := range carModels {
 		if known == name {
@@ -118,6 +133,7 @@ func TestAdapterMatchesRust(t *testing.T) {
 		}
 		count++
 		named += withoutVehicle(t, &o.State)
+		withoutTank(t, &o.State)
 		snapshot := domain.Snapshot{Origin: o.Origin, State: o.State}
 		line = ipc.AppendSnapshot(line[:0], &snapshot, ipc.All())
 		total.Write(line)

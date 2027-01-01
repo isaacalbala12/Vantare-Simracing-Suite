@@ -794,19 +794,13 @@ it("says there is nothing yet before the first race", async () => {
   await screen.findByText(text.emptyTitle);
 });
 
-it("says in the fuel row what ACC lacks, only with ACC installed", async () => {
-  mount("encendido");
-  await ready(text.on);
-  expect(document.body.textContent).not.toContain("ACC");
-  cleanup();
+it("announces the same fuel warnings with ACC installed", async () => {
   vi.spyOn(accState, "useAcc").mockReturnValue({
     view: { state: "off", gameOpen: false },
   } as ReturnType<typeof accState.useAcc>);
   mount("encendido");
   await ready(text.on);
-  expect(
-    screen.getByText("Medio depósito, 2 litros y 1 litro. En ACC no."),
-  ).toBeTruthy();
+  expect(screen.getByText("Medio depósito, 2 litros y 1 litro")).toBeTruthy();
 });
 
 it("saves the radio noise from its own row, under the volume", async () => {

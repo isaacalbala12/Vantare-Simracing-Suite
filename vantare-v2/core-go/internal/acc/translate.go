@@ -62,7 +62,7 @@ type track struct {
 }
 
 type shmSignature struct {
-	track       string
+	track, car  string
 	index, kind int32
 }
 
@@ -150,7 +150,7 @@ func (t *translator) shm(kind int, b []byte, at time.Duration) (bool, error) {
 	}
 	old.bytes, old.at, old.ok = append(old.bytes[:0], b...), at, true
 	if g, s := &t.pages[pageGraphics], &t.pages[pageStatic]; g.ok && s.ok {
-		signature := shmSignature{wide(s.bytes, 134, 66), i32(g.bytes, 1320), i32(g.bytes, 8)}
+		signature := shmSignature{wide(s.bytes, 134, 66), wide(s.bytes, 68, 66), i32(g.bytes, 1320), i32(g.bytes, 8)}
 		if t.shmSeen != nil && *t.shmSeen != signature {
 			t.resetSession(at)
 		}
@@ -634,8 +634,13 @@ func (t *translator) observedPlayer(id domain.CarID, g []byte, gs bool, now time
 			SpeedMps:        value(nonNegative(f32(p, 28) / 3.6)),
 			EngineSpeedRadS: value(nonNegative(float64(i32(p, 20)) * (2 * math.Pi) / 60)),
 		}
+		// Litros. El manual de Kunos dice kg en physics.fuel y litros en fuelXLap,
+		// pero ACC da fuelEstimatedLaps = fuel / fuelXLap: es la misma unidad, y
+		// maxFuel = 120 en el BMW M4 GT3 es su depósito en litros. Un cero puede
+		// ser falta de dato: no se publica como depósito vacío.
+		player.Fuel.LevelL = value(positive(f32(p, 12)))
+		player.Fuel.CapacityL = value(positive(f32(t.pages[pageStatic].bytes, 416)))
 	}
-	// physics.fuel está en kg y maxFuel no fija unidad: no se suponen litros.
 	perLap, ok1 := positive(f32(g, 1284))
 	left, ok2 := positive(f32(g, 1412))
 	player.Fuel.PerLapL = domain.FromSource(perLap, ok1, gs)

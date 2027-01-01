@@ -46,6 +46,9 @@ type r13Race struct {
 	ve                     float64    // depósitos de energía por depósito de gasolina; 0, sin energía
 	config                 Config
 	stored                 Stored  // consumo guardado de otras sesiones
+	acc                    bool    // la fuente es ACC
+	game                   float64 // su fuelXLap, por el consumo real; 0, no lo da
+	mute                   bool    // sin nivel: no hay consejo
 	openLaps               float64 // Vantare no se abre hasta que queden estas vueltas
 	alone                  bool    // abierto Vantare, el piloto solo entra si se lo dicen
 	step                   float64 // s entre fotos
@@ -142,6 +145,9 @@ func r13Run(r r13Race) (s r13Score) {
 	class := &domain.Class{Name: "LMP2"}
 	if r.ve > 0 {
 		class.Name = "LMGT3"
+	}
+	if r.acc {
+		class.Name, o.Origin.Source.Simulator = "Pro", "acc"
 	}
 	if !r.noLength {
 		o.State.Session.TrackLengthM = domain.Reliable(5000.0)
@@ -411,6 +417,12 @@ func r13Run(r r13Race) (s r13Score) {
 			read, zero = 0, zero[1:]
 		}
 		player.Fuel = domain.Fuel{CapacityL: domain.Reliable(capacity), LevelL: domain.Reliable(read)}
+		if r.mute {
+			player.Fuel.LevelL = domain.Quality[float64]{}
+		}
+		if r.game > 0 {
+			player.Fuel.PerLapL = domain.Reliable(r.game * base)
+		}
 		if r.ve > 0 {
 			player.Fuel.Energy = domain.Reliable(energy)
 		}

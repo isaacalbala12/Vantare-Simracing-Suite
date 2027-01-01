@@ -123,6 +123,14 @@ func TestCoreMatchesRustGolden(t *testing.T) {
 		}
 		c.Latest(&photo)
 		state := &photo.State
+		// Tercera regla declarada: Rust no publicaba el depósito, 62 L de 120.
+		if p := state.Player; p != nil {
+			if p.Fuel.LevelL != (domain.Quality[float64]{}) && p.Fuel.LevelL.Value != 62 ||
+				p.Fuel.CapacityL != (domain.Quality[float64]{}) && p.Fuel.CapacityL.Value != 120 {
+				t.Fatalf("foto %d: depósito %+v de %+v", count, p.Fuel.LevelL, p.Fuel.CapacityL)
+			}
+			p.Fuel.LevelL, p.Fuel.CapacityL = domain.Quality[float64]{}, domain.Quality[float64]{}
+		}
 		for i := range state.Cars {
 			car := &state.Cars[i]
 			// Segunda regla declarada: Rust no nombraba el coche.

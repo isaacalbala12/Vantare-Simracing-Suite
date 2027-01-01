@@ -284,6 +284,9 @@ type families struct {
 	fuelNow Intent
 	level   float64
 	rising  bool
+	// «Medio depósito» es un cruce, no un nivel: halfSeen, visto por encima de
+	// la mitad rodando en pista; halfSaid, ya dicho de este depósito.
+	halfSeen, halfSaid bool
 	// side es la ocupación que se da por cierta y seenAt cuándo se vio entera.
 	side   Intent
 	seenAt time.Duration
@@ -304,6 +307,7 @@ func (f *families) started(m *Message) {
 	switch m.Intent {
 	case FuelOne, FuelTwo, FuelHalf:
 		f.fuel = m.Intent
+		f.halfSaid = f.halfSaid || m.Intent == FuelHalf
 	case EngageLimiter, DisengageLimiter:
 		i := m.Intent - EngageLimiter
 		f.limiter, f.limiterWarned[i], f.limiterWarnedAt[i] = m.Intent, true, m.CreatedAt
@@ -351,7 +355,7 @@ func (f *families) evaluate(snapshot *domain.Snapshot, applied *Applied, locale 
 	}
 	if fuel := f.fuelState(snapshot); f.fuel != fuel {
 		f.fuel = IntentNone
-		if fuel != IntentNone {
+		if fuel != IntentNone && !(fuel == FuelHalf && f.halfSaid) {
 			found = append(found, fuel)
 		}
 	}
@@ -408,7 +412,10 @@ func (f *families) sideState(snapshot *domain.Snapshot, now time.Duration) Inten
 }
 
 // fuelState es el combustible que se puede decir: en boxes ninguno, ni mientras
-// el depósito sube y hasta que vuelva a bajar.
+// el depósito sube y hasta que vuelva a bajar. El medio depósito, además, solo
+// si se ha visto bajar desde más de la mitad sin pasar por boxes ni perder el
+// dato: arrancar, volver de una pausa o salir de boxes ya por debajo no avisa.
+// Dos litros y un litro sí: es quedarse sin gasolina de verdad.
 func (f *families) fuelState(snapshot *domain.Snapshot) Intent {
 	if player := snapshot.State.Player; player != nil {
 		if level, ok := reliable(player.Fuel.LevelL); ok && finite(level) {
@@ -423,11 +430,36 @@ func (f *families) fuelState(snapshot *domain.Snapshot) Intent {
 			}
 		}
 	}
+	car := snapshot.State.PlayerCar()
+	pits := car != nil && car.InPits == domain.Reliable(true)
+	f.seeHalf(snapshot.State.Player, pits)
 	f.fuelNow = fuelIntent(snapshot)
-	if car := snapshot.State.PlayerCar(); f.rising || car != nil && car.InPits == domain.Reliable(true) {
+	if f.rising || pits || f.fuelNow == FuelHalf && !f.halfSeen {
 		f.fuelNow = IntentNone
 	}
 	return f.fuelNow
+}
+
+// halfSlack son los litros por encima de la mitad que distinguen un repostaje
+// del vaivén del combustible.
+const halfSlack = 0.5
+
+func (f *families) seeHalf(player *domain.Player, pits bool) {
+	var level, capacity float64
+	ok := false
+	if player != nil {
+		level, ok = reliable(player.Fuel.LevelL)
+		capacity, _ = reliable(player.Fuel.CapacityL)
+	}
+	if ok && finite(level, capacity) && capacity > 0 && level > capacity/2+halfSlack {
+		f.halfSaid = false
+	}
+	switch {
+	case pits || !ok || !finite(level):
+		f.halfSeen = false
+	case finite(capacity) && capacity > 0 && level > capacity/2:
+		f.halfSeen = true
+	}
 }
 
 func finite(values ...float64) bool {

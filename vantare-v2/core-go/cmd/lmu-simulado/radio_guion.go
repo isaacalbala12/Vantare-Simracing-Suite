@@ -130,6 +130,7 @@ type guion struct {
 	pista          string // trazado del Mapa; "" = el de 3 km
 	principal      bool   // la que se escucha; las demás son pruebas
 	estrategia     bool   // el núcleo corre livestrategy como el producto
+	guardado       bool   // arranca con consumo guardado de otro día (solo estrategia)
 	dura           float64
 	piloto         pilotoGuion
 	esperado       []esperado

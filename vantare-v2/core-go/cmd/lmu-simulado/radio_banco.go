@@ -227,7 +227,11 @@ func radioCorrer(g *guion, semilla uint64, dura duraciones) (*banco, error) {
 		return nil, err
 	}
 	if g.estrategia {
-		b.nucleo.Strategy = nuevaEstrategiaGuion()
+		e := nuevaEstrategiaGuion()
+		if g.guardado {
+			e.motor.SetStored(consumoGuardadoParada())
+		}
+		b.nucleo.Strategy = e
 	}
 	defer b.cerrar()
 	return b, g.correr(b, semilla)

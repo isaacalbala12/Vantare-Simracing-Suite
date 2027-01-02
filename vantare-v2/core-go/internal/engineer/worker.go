@@ -242,7 +242,7 @@ func (r *Radio) badClip(intent Intent, variant uint8, err error) {
 // deja en el aviso la que suena. Un fallo que no es del clip no se reintenta.
 func (r *Radio) play(m *Message, now time.Duration) (bool, error) {
 	for skip := uint8(0); ; {
-		played, err := r.voice.play(m.Locale, m.Intent, m.Variant, r.settings.Volume, r.settings.RadioNoise, now)
+		played, err := r.voice.play(m.Locale, m.Intent, m.Variant, r.settings.Volume, r.settings.RadioEffect, now)
 		if err == nil || errorKind(err) == "Other" {
 			return played, err
 		}

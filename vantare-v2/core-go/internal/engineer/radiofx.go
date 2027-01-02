@@ -9,10 +9,6 @@ import (
 // La voz se guarda limpia y la radio de boxes se le pone al reproducirla. Es el
 // mismo tratamiento que el prototipo en JavaScript con el que se eligió.
 
-// radioTone es cuánto suena a radio, de 0 a 100. Se eligió de oído el
-// 31-dic-2026 y se cambia solo aquí. El ruido, en cambio, lo pone el piloto.
-const radioTone = 35
-
 const (
 	radioOpen  = 0.04 // segundos de canal abierto antes de la voz: un aviso no puede esperar
 	radioClose = 0.22 // y después, hasta que se cierra
@@ -88,12 +84,13 @@ func (s *noiseSource) next() float64 {
 	return float64(t^t>>14)/2147483648 - 1
 }
 
-// radioVoice trata voz mono en [-1, 1]. noise va de 0 a 100; con 0 los huecos
-// quedan en silencio, pero sigue sonando a radio. Devuelve una señal más larga:
-// la apertura y el cierre del canal.
-func radioVoice(x []float32, sampleRate int, noise uint8) []float32 {
+// radioVoice trata voz mono en [-1, 1]. effect va de 0 a 100 y mueve a la vez
+// el tono de radio y el ruido: 0 es voz casi limpia y sin ruido; 100 es mucha
+// radio. Devuelve una señal más larga: la apertura y el cierre del canal.
+func radioVoice(x []float32, sampleRate int, effect uint8) []float32 {
 	rate := float64(sampleRate)
-	a, b := math.Pow(radioTone/100.0, 0.7), float64(min(noise, 100))/100
+	b := float64(min(effect, 100)) / 100
+	a := math.Pow(b, 0.7)
 	between := func(p, q float64) float64 { return p * math.Pow(q/p, a) }
 	low, high := between(60, 520), between(10500, 2700)
 	band := func(y []float32) {
@@ -203,7 +200,7 @@ func radioVoice(x []float32, sampleRate int, noise uint8) []float32 {
 
 // radioWav aplica la radio a un WAV ya validado por pcmDuration y devuelve otro,
 // más largo, con su duración. En estéreo, la radio es mono en los dos canales.
-func radioWav(wav []byte, noise uint8) ([]byte, time.Duration) {
+func radioWav(wav []byte, effect uint8) ([]byte, time.Duration) {
 	le := binary.LittleEndian
 	channels, rate := int(le.Uint16(wav[22:])), int(le.Uint32(wav[24:]))
 	block := channels * 2
@@ -215,7 +212,7 @@ func radioWav(wav []byte, noise uint8) ([]byte, time.Duration) {
 		}
 		mono[i] = float32(float64(sum) / float64(channels) / 32768)
 	}
-	processed := radioVoice(mono, rate, noise)
+	processed := radioVoice(mono, rate, effect)
 	out := make([]byte, 44+len(processed)*block)
 	copy(out, wav[:44])
 	le.PutUint32(out[4:], uint32(len(out)-8))

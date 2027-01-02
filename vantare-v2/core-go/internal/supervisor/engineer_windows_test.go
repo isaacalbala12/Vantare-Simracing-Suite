@@ -156,8 +156,8 @@ func TestInstalledEngineerGivesUpUntilAskedAgain(t *testing.T) {
 	}
 }
 
-// Un engineer-2.json de antes del ruido de radio sigue encendiéndolo.
-func TestTheEngineerSwitchReadsADocumentWithoutRadioNoise(t *testing.T) {
+// Un engineer-2.json de antes del efecto de radio sigue encendiéndolo.
+func TestTheEngineerSwitchReadsADocumentWithoutRadioEffect(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "engineer-2.json")
 	old := `{"version":2,"enabled":true,"locale":"es","families":{"fuel":true,"flags":true,"pitstops":true,"laps":true},` +
 		`"spotter":true,"strategy":true,"volume":70,"mute_key":"","restart":0}`

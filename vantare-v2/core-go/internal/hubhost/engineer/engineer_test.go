@@ -149,7 +149,7 @@ func TestSettingsStartFromTheOldDocumentAndNeverTouchIt(t *testing.T) {
 	f := setup(t)
 	f.write("engineer.json", oldV1)
 	v := f.get()
-	if v.Unreadable || v.Settings != (Prefs{Chatter: "normal", Locale: "en", Volume: 0, RadioNoise: 30, Spotter: true, Fuel: true, Pitstops: true}) {
+	if v.Unreadable || v.Settings != (Prefs{Chatter: "normal", Locale: "en", Volume: 0, RadioEffect: 10, Spotter: true, Fuel: true, Pitstops: true}) {
 		t.Fatalf("%+v", v)
 	}
 	if v.Phrases[0] != (Phrase{"spotter", "spotter.car_left", "Car left"}) || len(v.Phrases) != 4 {
@@ -472,25 +472,27 @@ func TestHistoryIsListedAndReadWithoutTheEngineer(t *testing.T) {
 	}
 }
 
-// El ruido de radio se lee como 30 de un engineer-2.json que no lo tiene, sin
-// darlo por roto; se guarda lo elegido y más de 100 se rechaza.
-func TestRadioNoiseIsSavedAndBounded(t *testing.T) {
+// El efecto de radio se lee como 10 de un engineer-2.json que no lo tiene o
+// que trae el antiguo radio_noise, sin darlo por roto; se guarda lo elegido y
+// más de 100 se rechaza.
+func TestRadioEffectIsSavedAndBounded(t *testing.T) {
 	f := setup(t)
-	f.write("engineer-2.json", `{"version":2,"enabled":true,"locale":"en","families":{"fuel":true,"flags":true,"pitstops":true,"laps":true},"spotter":true,"strategy":true,"volume":40,"mute_key":"","restart":0}`)
+	f.write("engineer-2.json", `{"version":2,"enabled":true,"locale":"en","families":{"fuel":true,"flags":true,"pitstops":true,"laps":true},"spotter":true,"strategy":true,"volume":40,"mute_key":"","restart":0,"radio_noise":30}`)
 	v := f.get()
-	if v.Unreadable || v.Settings.RadioNoise != 30 || v.Settings.Volume != 40 || !v.Settings.Enabled {
+	if v.Unreadable || v.Settings.RadioEffect != 10 || v.Settings.Volume != 40 || !v.Settings.Enabled {
 		t.Fatalf("%+v", v)
 	}
 	next := v.Settings
-	next.RadioNoise = 101
+	next.RadioEffect = 101
 	if _, err := f.save(next, v.Revision); !errors.Is(err, module.ErrRejected) {
 		t.Fatal(err)
 	}
-	next.RadioNoise = 0
+	next.RadioEffect = 0
 	if _, err := f.save(next, v.Revision); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(f.read("engineer-2.json"), `"radio_noise": 0`) || f.get().Settings.RadioNoise != 0 {
-		t.Fatal(f.read("engineer-2.json"))
+	saved := f.read("engineer-2.json")
+	if !strings.Contains(saved, `"radio_effect": 0`) || strings.Contains(saved, "radio_noise") || f.get().Settings.RadioEffect != 0 {
+		t.Fatal(saved)
 	}
 }

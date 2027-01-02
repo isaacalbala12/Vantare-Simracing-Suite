@@ -803,21 +803,22 @@ it("announces the same fuel warnings with ACC installed", async () => {
   expect(screen.getByText("Medio depósito, 2 litros y 1 litro")).toBeTruthy();
 });
 
-it("saves the radio noise from its own row, under the volume", async () => {
+it("saves the radio effect from its own row, under the volume", async () => {
   const host = mount("encendido");
   await ready(text.on);
   const sliders = screen.getAllByRole("slider");
   expect(sliders.map((slider) => slider.getAttribute("aria-label"))).toEqual([
     text.volume,
-    text.radioNoise,
+    text.radioEffect,
   ]);
-  const noise = screen.getByRole("slider", { name: text.radioNoise });
-  expect(noise.getAttribute("aria-valuenow")).toBe("30");
-  fireEvent.keyDown(noise, { key: "ArrowRight" });
+  expect(text.radioEffect).toBe("Efecto de radio");
+  const effect = screen.getByRole("slider", { name: text.radioEffect });
+  expect(effect.getAttribute("aria-valuenow")).toBe("10");
+  fireEvent.keyDown(effect, { key: "ArrowRight" });
   await waitFor(() =>
-    expect(host.saves()).toMatchObject([{ radioNoise: 31, volume: 70 }]),
+    expect(host.saves()).toMatchObject([{ radioEffect: 11, volume: 70 }]),
   );
-  await waitFor(() => expect(noise.getAttribute("aria-valuenow")).toBe("31"));
+  await waitFor(() => expect(effect.getAttribute("aria-valuenow")).toBe("11"));
 });
 
 const send = Client.prototype.request;
@@ -881,24 +882,24 @@ it("says so and goes back to what is really saved when saving fails", async () =
   });
 });
 
-it("keeps the volume and the radio noise changed while the other is being saved", async () => {
+it("keeps the volume and the radio effect changed while the other is being saved", async () => {
   const { saves } = mount("encendido");
   const next = heldSaves();
   await ready(text.on);
   const slider = (name: string) => screen.getByRole("slider", { name });
   fireEvent.keyDown(slider(text.volume), { key: "ArrowRight" });
   await waitFor(() => expect(saves()).toHaveLength(1));
-  fireEvent.keyDown(slider(text.radioNoise), { key: "ArrowRight" });
+  fireEvent.keyDown(slider(text.radioEffect), { key: "ArrowRight" });
   await waitFor(() =>
-    expect(slider(text.radioNoise).getAttribute("aria-valuenow")).toBe("31"),
+    expect(slider(text.radioEffect).getAttribute("aria-valuenow")).toBe("11"),
   );
   await next();
   await next();
   await waitFor(() =>
-    expect(saves().at(-1)).toMatchObject({ volume: 71, radioNoise: 31 }),
+    expect(saves().at(-1)).toMatchObject({ volume: 71, radioEffect: 11 }),
   );
   expect(slider(text.volume).getAttribute("aria-valuenow")).toBe("71");
-  expect(slider(text.radioNoise).getAttribute("aria-valuenow")).toBe("31");
+  expect(slider(text.radioEffect).getAttribute("aria-valuenow")).toBe("11");
 });
 
 it.each(["saved", "failed"])(

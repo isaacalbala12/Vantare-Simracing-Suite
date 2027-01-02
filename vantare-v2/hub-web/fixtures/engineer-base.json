@@ -5,7 +5,7 @@
     "enabled": true,
     "locale": "es",
     "volume": 70,
-    "radioNoise": 30,
+    "radioEffect": 10,
     "chatter": "normal",
     "muteKey": "f8",
     "spotter": true,

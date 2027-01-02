@@ -59,7 +59,7 @@ export const engineer = {
   voiceOnly: "Voz solo en español",
   writtenIn: "Idioma de los avisos",
   volume: "Volumen",
-  radioNoise: "Ruido de radio",
+  radioEffect: "Efecto de radio",
   muteKey: "Callarlo",
   muteKeyName: "Tecla para callarlo",
   muteKeyHelp: "Con una tecla, en pista",

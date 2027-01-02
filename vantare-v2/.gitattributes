@@ -24,3 +24,4 @@ native/retirement/legacy-evidence/**/*.txt -text
 
 # Voz del Ingeniero.
 *.wav binary
+*.flac binary

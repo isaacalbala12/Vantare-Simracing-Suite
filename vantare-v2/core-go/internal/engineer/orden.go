@@ -31,6 +31,7 @@ type stopWatch struct {
 	finish                bool
 	warned                bool // una vez por parada, aunque cambie la ventana
 	told                  bool // el piloto ha oído que tiene que parar
+	ordered               bool // el piloto ha oído la orden de parar (calla los litros)
 	first                 bool
 	second                bool
 	ready                 bool
@@ -247,26 +248,30 @@ func (w *stopWatch) due(intent Intent) bool {
 	return false
 }
 
+func (w *stopWatch) silenceLitre(intent Intent) bool {
+	return w.ordered && (intent == FuelOne || intent == FuelTwo)
+}
+
 func (w *stopWatch) heard(m *Message) {
 	if w.lap == 0 { // ya entró en boxes mientras sonaba
 		return
 	}
 	switch {
 	case m.Intent == MissedEntry:
-		w.missed.heardLap = m.stopLap
+		w.missed.heardLap, w.ordered = m.stopLap, true
 	case m.Intent == MissedEntryOneMoreLap || m.Intent == MissedEntryNotEnough:
-		w.missed.followUntil = 0
+		w.missed.followUntil, w.ordered = 0, true
 	case m.Intent == PitInFive || m.Intent == PitInThree:
 		w.told = true
 	case m.Intent >= WindowOpens && m.Intent < WindowLast:
 		w.window.openHeard = true
 	case m.Intent == NoStopNeeded:
-		w.told, w.warned, w.first, w.second = false, false, false, false
+		w.told, w.ordered, w.warned, w.first, w.second = false, false, false, false, false
 		w.earlyBoxHeard = 0
 	case m.Intent == BoxNowOrNext || m.Intent == BoxNextLap:
-		w.warned, w.told = true, true
+		w.warned, w.told, w.ordered = true, true, true
 	case m.Intent == BoxThisLap || m.Intent == BoxBox:
-		w.told = true
+		w.told, w.ordered = true, true
 		if m.Intent == BoxBox && m.stopLap > w.lap {
 			w.earlyBoxHeard = m.stopLap
 		}

@@ -177,9 +177,9 @@ func attenuate(wav []byte, volume uint8) {
 type speaker interface {
 	// clip dice cuánto tarda en decirse esa variante, con su radio.
 	clip(_ Locale, _ Intent, variant uint8) (time.Duration, error)
-	// play devuelve false si no hay carpeta: la voz está desactivada. noise es
-	// el ruido de radio que se le pone, de 0 a 100.
-	play(_ Locale, _ Intent, variant, volume, noise uint8, now time.Duration) (bool, error)
+	// play devuelve false si no hay carpeta: la voz está desactivada. effect es
+	// el efecto de radio (tono y ruido) que se le pone, de 0 a 100.
+	play(_ Locale, _ Intent, variant, volume, effect uint8, now time.Duration) (bool, error)
 	stop() error
 	// tick devuelve true al terminar el clip en curso.
 	tick(time.Duration) (bool, error)
@@ -225,7 +225,7 @@ func (v *cachedVoice) clip(locale Locale, intent Intent, variant uint8) (time.Du
 }
 
 // play true significa que WinMM aceptó el inicio, no que se haya oído.
-func (v *cachedVoice) play(locale Locale, intent Intent, variant, volume, noise uint8, now time.Duration) (bool, error) {
+func (v *cachedVoice) play(locale Locale, intent Intent, variant, volume, effect uint8, now time.Duration) (bool, error) {
 	if v.root == "" {
 		return false, nil
 	}
@@ -234,7 +234,7 @@ func (v *cachedVoice) play(locale Locale, intent Intent, variant, volume, noise 
 	if err != nil {
 		return false, err
 	}
-	wav, duration := radioWav(wav, noise)
+	wav, duration := radioWav(wav, effect)
 	if err := v.stop(); err != nil {
 		return false, err
 	}

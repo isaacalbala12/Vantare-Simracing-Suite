@@ -125,7 +125,7 @@ func (r *Radio) Preview(intent string, now time.Duration) ipc.PreviewResult {
 	if r.locale == LocaleEs {
 		variant, _ = r.pick(previewable[i], r.clipsConfigured)
 	}
-	played, err := r.voice.play(r.locale, previewable[i], variant, r.settings.Volume, r.settings.RadioNoise, now)
+	played, err := r.voice.play(r.locale, previewable[i], variant, r.settings.Volume, r.settings.RadioEffect, now)
 	switch {
 	case err != nil && errorKind(err) != "NotFound":
 		fmt.Fprintf(os.Stderr, "prueba de voz Engineer: %v\n", err)

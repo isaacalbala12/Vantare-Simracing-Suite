@@ -89,11 +89,11 @@ func (r *Radio) traceActive(kind TraceKind, why TraceReason) {
 }
 
 // RadioWAV pone a un clip el mismo efecto de radio que al reproducirlo.
-func RadioWAV(wav []byte, noise uint8) ([]byte, time.Duration, error) {
+func RadioWAV(wav []byte, effect uint8) ([]byte, time.Duration, error) {
 	if _, err := pcmDuration(wav); err != nil {
 		return nil, 0, err
 	}
-	out, duration := radioWav(wav, noise)
+	out, duration := radioWav(wav, effect)
 	return out, duration, nil
 }
 

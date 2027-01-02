@@ -43,16 +43,16 @@ type EngineerSettings2 struct {
 	Volume   uint8            `json:"volume" required:"true"` // 0 a 100; 0 = sin voz
 	MuteKey  string           `json:"mute_key" required:"true"`
 	Restart  uint64           `json:"restart" required:"true"` // lo sube «Volver a arrancarlo»
-	// RadioNoise va de 0 a 100. No es obligatorio: un archivo guardado antes de
-	// que existiera se lee entero y toma DefaultRadioNoise.
-	RadioNoise uint8 `json:"radio_noise"`
+	// RadioEffect va de 0 a 100. No es obligatorio: un archivo guardado antes de
+	// que existiera se lee entero y toma DefaultRadioEffect.
+	RadioEffect uint8 `json:"radio_effect"`
 	// Chatter es cuánto habla: "low" (Poco), "normal" o "high" (Mucho). Vacío es
 	// Normal y no se escribe: un archivo sin él queda como estaba.
 	Chatter string `json:"chatter,omitempty"`
 }
 
-// DefaultRadioNoise es el ruido de radio de quien no lo ha elegido.
-const DefaultRadioNoise = 30
+// DefaultRadioEffect es el efecto de radio de quien no lo ha elegido.
+const DefaultRadioEffect = 10
 
 func (v *EngineerSettings2) UnmarshalJSON(data []byte) error {
 	type wire EngineerSettings2
@@ -60,16 +60,23 @@ func (v *EngineerSettings2) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
-	var read wire
-	if err := strictJSON(data, &read); err != nil {
-		return err
-	}
 	var present map[string]json.RawMessage
 	if err := json.Unmarshal(data, &present); err != nil {
 		return err
 	}
-	if _, ok := present["radio_noise"]; !ok {
-		read.RadioNoise = DefaultRadioNoise
+	if _, hasOld := present["radio_noise"]; hasOld {
+		// Campo antiguo: se acepta y se ignora para pasar del 30 de fábrica al 10.
+		delete(present, "radio_noise")
+		if data, err = json.Marshal(present); err != nil {
+			return err
+		}
+	}
+	var read wire
+	if err := strictJSON(data, &read); err != nil {
+		return err
+	}
+	if _, ok := present["radio_effect"]; !ok {
+		read.RadioEffect = DefaultRadioEffect
 	}
 	*v = EngineerSettings2(read)
 	return nil
@@ -77,8 +84,8 @@ func (v *EngineerSettings2) UnmarshalJSON(data []byte) error {
 
 func (s EngineerSettings2) Validate() error {
 	// mute_key se copia al estado: sin tope, este no cabría en su límite.
-	if s.Version != 2 || s.Volume > 100 || s.RadioNoise > 100 || len(s.MuteKey) > 64 {
-		return protocol("versión, volumen, ruido o tecla de Engineer desconocidos")
+	if s.Version != 2 || s.Volume > 100 || s.RadioEffect > 100 || len(s.MuteKey) > 64 {
+		return protocol("versión, volumen, efecto de radio o tecla de Engineer desconocidos")
 	}
 	switch s.Chatter {
 	case "", "low", "normal", "high":
@@ -92,7 +99,7 @@ func (s EngineerSettings2) Validate() error {
 // no dice si alguien lo quiso así. Encenderlo solo lo hace el v2.
 func (s EngineerSettings) V2() EngineerSettings2 {
 	v := EngineerSettings2{Version: 2, Locale: s.Locale, Families: s.Families,
-		Spotter: true, Strategy: true, RadioNoise: DefaultRadioNoise}
+		Spotter: true, Strategy: true, RadioEffect: DefaultRadioEffect}
 	if s.Voice {
 		v.Volume = 100
 	}

@@ -66,8 +66,8 @@ pub struct EngineerPrefs {
     pub locale: EngineerLocale,
     /// 0 a 100; 0 es solo escrito.
     pub volume: u8,
-    /// Ruido de fondo de la radio, 0 a 100.
-    pub radio_noise: u8,
+    /// Efecto de radio, 0 a 100.
+    pub radio_effect: u8,
     pub chatter: EngineerChatter,
     /// Vacía es sin tecla.
     pub mute_key: String,

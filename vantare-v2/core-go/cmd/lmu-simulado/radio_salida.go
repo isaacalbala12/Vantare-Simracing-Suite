@@ -66,7 +66,7 @@ func cargarClips(dir string) (map[claveClip]clip, int, error) {
 			}
 			// RadioWAV exige lo mismo que el producto: lo que aquí no entra,
 			// tampoco sonaría en el juego.
-			wav, dura, err := engineer.RadioWAV(b, radioRuido)
+			wav, dura, err := engineer.RadioWAV(b, radioEfecto)
 			if err != nil {
 				return nil, 0, fmt.Errorf("%s: %w", ruta, err)
 			}

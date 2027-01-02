@@ -8,9 +8,9 @@ export type EngineerPrefs = { enabled: boolean, locale: EngineerLocale,
  */
 volume: number, 
 /**
- * Ruido de fondo de la radio, 0 a 100.
+ * Efecto de radio, 0 a 100.
  */
-radioNoise: number, chatter: EngineerChatter, 
+radioEffect: number, chatter: EngineerChatter, 
 /**
  * Vacía es sin tecla.
  */

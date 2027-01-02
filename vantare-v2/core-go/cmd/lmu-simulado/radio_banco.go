@@ -19,8 +19,8 @@ import (
 )
 
 const (
-	radioPaso  = 50 * time.Millisecond
-	radioRuido = 30
+	radioPaso   = 50 * time.Millisecond
+	radioEfecto = 10
 )
 
 // vozSimulada ocupa la radio lo que dura cada clip, con el tope de su TTL, como
@@ -121,7 +121,7 @@ func nuevoBanco(dir string, dura duraciones, posicion func(time.Duration) (int, 
 		return nil, err
 	}
 	ajustes := engineer.DefaultSettings()
-	ajustes.Enabled, ajustes.Volume, ajustes.RadioNoise, ajustes.Chatter = true, 100, radioRuido, charla
+	ajustes.Enabled, ajustes.Volume, ajustes.RadioEffect, ajustes.Chatter = true, 100, radioEfecto, charla
 	b.radio.Seed(semilla)
 	if _, err := b.radio.Configure(ajustes); err != nil {
 		return nil, err

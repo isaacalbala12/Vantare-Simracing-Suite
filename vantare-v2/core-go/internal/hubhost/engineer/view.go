@@ -18,8 +18,8 @@ type Prefs struct {
 	Enabled bool   `json:"enabled"`
 	Locale  string `json:"locale"`
 	Volume  uint8  `json:"volume"`
-	// RadioNoise va de 0 a 100.
-	RadioNoise uint8 `json:"radioNoise"`
+	// RadioEffect va de 0 a 100.
+	RadioEffect uint8 `json:"radioEffect"`
 	// Chatter es "low", "normal" o "high"; la pantalla no recibe el vacío.
 	Chatter  string `json:"chatter"`
 	MuteKey  string `json:"muteKey"`
@@ -32,14 +32,14 @@ type Prefs struct {
 
 func prefsOf(s ipc.EngineerSettings2) Prefs {
 	return Prefs{Chatter: cmp.Or(s.Chatter, "normal"),
-		Enabled: s.Enabled, Locale: s.Locale, Volume: s.Volume, RadioNoise: s.RadioNoise,
+		Enabled: s.Enabled, Locale: s.Locale, Volume: s.Volume, RadioEffect: s.RadioEffect,
 		MuteKey: s.MuteKey, Spotter: s.Spotter,
 		Flags: s.Families.Flags, Fuel: s.Families.Fuel, Pitstops: s.Families.Pitstops, Laps: s.Families.Laps}
 }
 
 func (p Prefs) apply(s ipc.EngineerSettings2) ipc.EngineerSettings2 {
 	s.Enabled, s.Locale, s.Volume, s.MuteKey, s.Spotter = p.Enabled, p.Locale, p.Volume, p.MuteKey, p.Spotter
-	s.RadioNoise = p.RadioNoise
+	s.RadioEffect = p.RadioEffect
 	// «normal» no se escribe en un archivo que no lo tenía: queda como estaba.
 	if s.Chatter != "" || p.Chatter != "normal" {
 		s.Chatter = p.Chatter

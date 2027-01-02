@@ -301,7 +301,7 @@ export function Alone({
 function Sound({ state, missing }: { state: State; missing: boolean }) {
   const { settings, keyState } = state.view;
   const [volume, setVolume] = useState<number>();
-  const [noise, setNoise] = useState<number>();
+  const [effect, setEffect] = useState<number>();
   const [problem, setProblem] = useState<string>();
   const [listening, setListening] = useState(false);
   const [chosen, setChosen] = useState(false);
@@ -366,17 +366,17 @@ function Sound({ state, missing }: { state: State; missing: boolean }) {
               }}
             />
           </Fila>
-          <Fila title={text.radioNoise}>
+          <Fila title={text.radioEffect}>
             <Slider
-              label={text.radioNoise}
+              label={text.radioEffect}
               hideLabel
               min={0}
               max={100}
-              value={noise ?? settings.radioNoise}
-              onChange={setNoise}
+              value={effect ?? settings.radioEffect}
+              onChange={setEffect}
               onValueCommitted={(value) => {
-                setNoise(undefined);
-                state.change({ radioNoise: value });
+                setEffect(undefined);
+                state.change({ radioEffect: value });
               }}
             />
           </Fila>

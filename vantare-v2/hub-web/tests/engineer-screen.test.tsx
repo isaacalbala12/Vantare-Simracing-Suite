@@ -80,7 +80,11 @@ it("says it is testing the voice without quoting a phrase", async () => {
   await ready(text.on);
   fireEvent.click(button(text.test));
   await ready(text.testingVoice);
-  expect(screen.queryByText(/Coche a la izquierda/)).toBeNull();
+  // «Lo último que dijo» sí cita avisos, y puede haber cargado ya.
+  await screen.findAllByText(/Coche a la izquierda/);
+  expect(document.querySelector(".h-eng-now")?.textContent).not.toContain(
+    "Coche a la izquierda",
+  );
 });
 
 it("tests the voice once, by itself, after being turned on", async () => {

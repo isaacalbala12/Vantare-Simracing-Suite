@@ -13,25 +13,25 @@ import (
 const repoVoice = "../../../native/resources/voz"
 
 // Un aviso o una variante nuevos sin su clip, una clave mal escrita o la voz sin
-// su licencia rompen aquí. Regrabar es cambiar el .wav.
+// su licencia rompen aquí. Regrabar es cambiar el .flac.
 func TestShippedVoiceCoversTheCatalogue(t *testing.T) {
 	packed := t.TempDir()
 	check(t, PackVoice(repoVoice, packed))
-	// La prueba de radio no es obligatoria para un paquete, pero este la lleva.
-	for variant := uint8(1); variant <= Variants; variant++ {
-		if _, _, err := resolveClip(packed, LocaleEs, RadioCheck, variant); err != nil {
-			t.Error("es.zip sin radio.check:", variant, err)
-		}
-	}
 	for i := range intents {
-		for variant := uint8(1); variant <= Variants; variant++ {
-			name, _ := clipName(LocaleEs, Intent(i), variant)
-			data, err := os.ReadFile(filepath.Join(repoVoice, name))
+		intent := Intent(i)
+		if intent.Key() == "" {
+			continue
+		}
+		for variant := uint8(1); variant <= intent.Takes(); variant++ {
+			name, _ := clipName(LocaleEs, intent, variant)
+			data, length, err := resolveClip(packed, LocaleEs, intent, variant)
 			if err != nil {
-				continue // lo obligatorio ya lo exige PackVoice
+				t.Fatalf("%s: %v", name, err)
 			}
-			if channels, rate := binary.LittleEndian.Uint16(data[22:]), binary.LittleEndian.Uint32(data[24:]); channels != 1 || rate != 24000 {
-				t.Errorf("%s: %d canales a %d Hz; se entrega mono a 24000", name, channels, rate)
+			measured, err := clipLength(packed, LocaleEs, intent, variant)
+			check(t, err)
+			if channels, rate := binary.LittleEndian.Uint16(data[22:]), binary.LittleEndian.Uint32(data[24:]); channels != 1 || rate != 24000 || measured != length {
+				t.Errorf("%s: %d canales a %d Hz; duración %v (cabecera %v)", name, channels, rate, length, measured)
 			}
 		}
 	}
@@ -55,7 +55,7 @@ func writeVoice(t *testing.T, root string, size int) {
 	for _, intent := range Intents {
 		for variant := uint8(1); variant <= Variants; variant++ {
 			name, _ := clipName(LocaleEs, intent, variant)
-			check(t, os.WriteFile(filepath.Join(root, name), wavBytes(size), 0o600))
+			check(t, os.WriteFile(filepath.Join(root, legacyClipName(name)), wavBytes(size), 0o600))
 		}
 	}
 }
@@ -118,5 +118,13 @@ func TestAskedClipFolderIsNotReplaced(t *testing.T) {
 	packs.Scan()
 	if packs.Complete["es"] || packs.Root(LocaleEs) != asked {
 		t.Fatal(packs.Complete, packs.Root(LocaleEs))
+	}
+}
+
+func TestShippedFLACInventory(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(repoVoice, "es", "*.flac"))
+	check(t, err)
+	if len(files) != 462 {
+		t.Fatalf("clips FLAC: %d, esperados 462", len(files))
 	}
 }

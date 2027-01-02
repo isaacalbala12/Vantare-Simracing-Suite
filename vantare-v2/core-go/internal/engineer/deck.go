@@ -87,8 +87,8 @@ func (s *decks) peek(intent Intent, skip uint8) (uint8, bool) {
 	case intent.fuelEnergy():
 		random = s.practiceRandom
 	}
-	random.Shuffle(int(intent.takes()), func(i, j int) { d.order[i], d.order[j] = d.order[j], d.order[i] })
-	d.n = intent.takes()
+	random.Shuffle(int(intent.Takes()), func(i, j int) { d.order[i], d.order[j] = d.order[j], d.order[i] })
+	d.n = intent.Takes()
 	if v, ok := d.first(intent, skip); ok {
 		return v, true
 	}

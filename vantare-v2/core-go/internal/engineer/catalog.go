@@ -118,7 +118,7 @@ var intents = [...]intentSpec{
 	SlowCar: {"flags.slow_car", 2, classSafety, 4 * time.Second,
 		[Variants]string{"Coche lento delante", "Coche lento delante", "Hay un coche lento delante", "Hay un coche lento delante", "Tienes un coche lento delante"}, [3]string{}},
 	StoppedCar: {"flags.stopped_car", 2, classSafety, 4 * time.Second,
-		[Variants]string{"Coche parado delante", "Coche parado delante", "Hay un coche parado en pista", "Hay un coche parado en pista", "Ojo que hay un coche parado"}, [3]string{}},
+		[Variants]string{"Coche parado delante.", "Coche parado delante.", "Coche parado delante.", "Hay un coche parado en pista.", "Hay un coche parado en pista."}, [3]string{}},
 	BoxNowOrNext: {"strategy.box_now_or_next", 3, classSafety, 5 * time.Second,
 		[Variants]string{"Puedes entrar en esta o en la siguiente.", "Puedes entrar en esta o en la siguiente.", "Puedes parar ya o como muy tarde la siguiente.", "Si quieres paramos ya y si no la siguiente.", "Paramos en esta o en la próxima."}, [3]string{}},
 	BoxNextLap: {"strategy.box_next_lap", 3, classSafety, 5 * time.Second,
@@ -395,7 +395,8 @@ func (i Intent) requiresClip() bool {
 	return i.stopAdvice() || i.windowAdvice() || i == PitExitNoRefuel || i.fuelEnergy()
 }
 
-func (i Intent) takes() uint8 {
+// Takes devuelve la cantidad de tomas por aviso grabado.
+func (i Intent) Takes() uint8 {
 	if i >= WindowOpens && i < WindowLast+windowClipCount {
 		return 2
 	}

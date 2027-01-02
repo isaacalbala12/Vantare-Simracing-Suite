@@ -31,7 +31,7 @@ import (
 )
 
 // shippedVoice es la voz que mete en el paquete build-candidate.ps1, armada con
-// el mismo empaquetador. version cambia una grabación por versión.
+// el mismo empaquetador. cada versión lleva metadatos de voz distintos.
 func shippedVoice(t *testing.T, version string) map[string][]byte {
 	t.Helper()
 	source, packed := t.TempDir(), t.TempDir()
@@ -39,12 +39,18 @@ func shippedVoice(t *testing.T, version string) map[string][]byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	clip := filepath.Join(source, "es", "flags.blue-1.wav")
+	clip := filepath.Join(source, "es", "flags.blue-1.flac")
 	data, err := os.ReadFile(clip)
 	if err != nil {
 		t.Fatal(err)
 	}
-	data[len(data)-1] ^= version[len(version)-1]
+	// Añade un bloque APPLICATION después de STREAMINFO y conserva las tramas.
+	const streamInfoEnd = 42
+	at := data[4] & 0x80
+	data[4] &^= 0x80
+	block := []byte{at | 2, 0, 0, byte(4 + len(version)), 'T', 'E', 'S', 'T'}
+	block = append(block, version...)
+	data = slices.Concat(data[:streamInfoEnd], block, data[streamInfoEnd:])
 	if err := os.WriteFile(clip, data, 0o600); err != nil {
 		t.Fatal(err)
 	}

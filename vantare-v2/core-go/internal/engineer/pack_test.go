@@ -25,7 +25,13 @@ func packed(t *testing.T, source string) string {
 func voiceSource(t *testing.T, size int) string {
 	t.Helper()
 	source := t.TempDir()
-	writeVoice(t, source, size)
+	check(t, os.MkdirAll(filepath.Join(source, "es"), 0o700))
+	for _, intent := range Intents {
+		for variant := uint8(1); variant <= intent.Takes(); variant++ {
+			name, _ := clipName(LocaleEs, intent, variant)
+			check(t, os.WriteFile(filepath.Join(source, name), flacBytes(size), 0o600))
+		}
+	}
 	check(t, os.WriteFile(filepath.Join(source, "NOTICE.txt"), []byte("aviso"), 0o600))
 	return source
 }
@@ -101,7 +107,7 @@ func TestBrokenPackIsNoVoice(t *testing.T) {
 		var members []member
 		for _, intent := range Intents {
 			for variant := 1; variant <= Variants; variant++ {
-				members = append(members, member{name: fmt.Sprintf("%s-%d.wav", intent.Key(), variant), data: wavBytes(320)})
+				members = append(members, member{name: fmt.Sprintf("%s-%d.flac", intent.Key(), variant), data: flacBytes(320)})
 			}
 		}
 		return members
@@ -112,7 +118,7 @@ func TestBrokenPackIsNoVoice(t *testing.T) {
 		change(&members[0])
 		return members
 	}
-	valid := func(name string) member { return member{name: name, data: wavBytes(320)} }
+	valid := func(name string) member { return member{name: name, data: flacBytes(320)} }
 	whole := filepath.Join(t.TempDir(), "es.zip")
 	rawZip(t, whole, "", good())
 	bytesOf, err := os.ReadFile(whole)
@@ -156,7 +162,7 @@ func TestBrokenPackIsNoVoice(t *testing.T) {
 	}
 	long := good()
 	for n := range 80 { // nombres de 60 000 letras: un directorio de casi 5 MiB
-		long = append(long, member{name: fmt.Sprintf("a%s-%d.wav", strings.Repeat("a", 60_000), n+1), data: []byte("x")})
+		long = append(long, member{name: fmt.Sprintf("a%s-%d.flac", strings.Repeat("a", 60_000), n+1), data: []byte("x")})
 	}
 	raw := func(data []byte) func(string) {
 		return func(p string) { check(t, os.WriteFile(p, data, 0o600)) }
@@ -171,18 +177,18 @@ func TestBrokenPackIsNoVoice(t *testing.T) {
 		"directorio de más de 4 MiB": func(p string) { rawZip(t, p, "", long) },
 		"falta un clip":              func(p string) { rawZip(t, p, "", good()[1:]) },
 		"formato malo": func(p string) {
-			rawZip(t, p, "", first(func(m *member) { m.data = []byte("esto no es un wav, ni de lejos, ni nada de nada") }))
+			rawZip(t, p, "", first(func(m *member) { m.data = []byte("esto no es un FLAC, ni de lejos, ni nada de nada") }))
 		},
-		"nombre con ..":       func(p string) { rawZip(t, p, "", with(valid("../a-1.wav"))) },
-		"ruta interior":       func(p string) { rawZip(t, p, "", with(valid("es/../a-1.wav"))) },
-		"barra invertida":     func(p string) { rawZip(t, p, "", with(valid(`..\a-1.wav`))) },
-		"ruta absoluta":       func(p string) { rawZip(t, p, "", with(valid("C:/a-1.wav"))) },
+		"nombre con ..":       func(p string) { rawZip(t, p, "", with(valid("../a-1.flac"))) },
+		"ruta interior":       func(p string) { rawZip(t, p, "", with(valid("es/../a-1.flac"))) },
+		"barra invertida":     func(p string) { rawZip(t, p, "", with(valid(`..\a-1.flac`))) },
+		"ruta absoluta":       func(p string) { rawZip(t, p, "", with(valid("C:/a-1.flac"))) },
 		"nombre ajeno":        func(p string) { rawZip(t, p, "", with(valid("guion.txt"))) },
 		"repetido":            func(p string) { rawZip(t, p, "", with(good()[0])) },
 		"comprimido":          func(p string) { rawZip(t, p, "", first(func(m *member) { m.method = zip.Deflate })) },
-		"tamaño absurdo":      func(p string) { rawZip(t, p, "", with(member{name: "a-1.wav", data: []byte("x"), declared: 1 << 40})) },
-		"clip de 5 MiB":       func(p string) { rawZip(t, p, "", with(member{name: "a-1.wav", data: make([]byte, 5<<20)})) },
-		"se sale del archivo": func(p string) { rawZip(t, p, "", with(member{name: "a-1.wav", data: []byte("x"), declared: 1 << 20})) },
+		"tamaño absurdo":      func(p string) { rawZip(t, p, "", with(member{name: "a-1.flac", data: []byte("x"), declared: 1 << 40})) },
+		"clip de 5 MiB":       func(p string) { rawZip(t, p, "", with(member{name: "a-1.flac", data: make([]byte, 5<<20)})) },
+		"se sale del archivo": func(p string) { rawZip(t, p, "", with(member{name: "a-1.flac", data: []byte("x"), declared: 1 << 20})) },
 	}
 	for name, write := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -260,7 +266,8 @@ func TestCorruptedSoundIsCaughtWhenPlayed(t *testing.T) {
 	entries, err := readPack(path, int64(len(data)))
 	check(t, err)
 	name, _ := clipName(LocaleEs, Blue, 1)
-	data[entries[filepath.Base(name)].offset+wavHeader] ^= 0xff
+	entry := entries[filepath.Base(name)]
+	data[entry.offset+entry.size-1] ^= 0xff
 	check(t, os.WriteFile(path, data, 0o600))
 	modifiedAt(t, path, time.Unix(1_000_000_000, 0))
 	if _, err := clipLength(root, LocaleEs, Blue, 1); err != nil {
@@ -272,7 +279,7 @@ func TestCorruptedSoundIsCaughtWhenPlayed(t *testing.T) {
 }
 
 func TestPackerRefusesAVoiceThatIsNotTheCatalogue(t *testing.T) {
-	blue := "es/flags.blue-1.wav"
+	blue := "es/flags.blue-1.flac"
 	write := func(data []byte, names ...string) func(string) {
 		return func(source string) {
 			for _, name := range names {
@@ -292,20 +299,20 @@ func TestPackerRefusesAVoiceThatIsNotTheCatalogue(t *testing.T) {
 	}
 	var misspelt []string
 	for v := range Variants {
-		misspelt = append(misspelt, fmt.Sprintf("es/radio.chek-%d.wav", v+1))
+		misspelt = append(misspelt, fmt.Sprintf("es/radio.chek-%d.flac", v+1))
 	}
 	for name, spoil := range map[string]func(string){
-		"archivo ajeno":       write([]byte("x"), "es/guion.txt"),
-		"clip suelto":         write(wavBytes(320), "muestra.wav"),
-		"nombre raro":         write(wavBytes(320), "es/Toma 1.wav"),
-		"sin licencia":        remove("NOTICE.txt"),
-		"falta un clip":       remove(blue),
-		"falta un aviso":      remove("es/flags.blue-*.wav"),
-		"un wav que no lo es": write([]byte("esto no es un wav, ni de lejos, ni nada de nada"), blue),
-		"otro idioma":         write(wavBytes(320), "es-ES/flags.blue-1.wav"),
-		"clave que no existe": write(wavBytes(320), misspelt...),
-		"toma de más":         write(wavBytes(320), "es/flags.blue-6.wav"),
-		"clip de 5 MiB":       write(wavBytes(5<<20), blue),
+		"archivo ajeno":        write([]byte("x"), "es/guion.txt"),
+		"clip suelto":          write(flacBytes(320), "muestra.flac"),
+		"nombre raro":          write(flacBytes(320), "es/Toma 1.flac"),
+		"sin licencia":         remove("NOTICE.txt"),
+		"falta un clip":        remove(blue),
+		"falta un aviso":       remove("es/flags.blue-*.flac"),
+		"un FLAC que no lo es": write([]byte("esto no es un FLAC, ni de lejos, ni nada de nada"), blue),
+		"otro idioma":          write(flacBytes(320), "es-ES/flags.blue-1.flac"),
+		"clave que no existe":  write(flacBytes(320), misspelt...),
+		"toma de más":          write(flacBytes(320), "es/flags.blue-6.flac"),
+		"clip de 5 MiB":        write(make([]byte, 5<<20), blue),
 	} {
 		source := voiceSource(t, 320)
 		spoil(source)
@@ -320,9 +327,9 @@ func TestPackerRefusesAVoiceThatIsNotTheCatalogue(t *testing.T) {
 // solo guarda dónde está cada uno.
 func TestThousandClips(t *testing.T) {
 	source := voiceSource(t, 70_000)
-	clip := wavBytes(70_000)
+	clip := flacBytes(70_000)
 	for n := len(Intents) * Variants; n < 1000; n++ {
-		check(t, os.WriteFile(filepath.Join(source, "es", fmt.Sprintf("extra.%d-1.wav", n)), clip, 0o600))
+		check(t, os.WriteFile(filepath.Join(source, "es", fmt.Sprintf("extra.%d-1.flac", n)), clip, 0o600))
 	}
 	// PackVoice solo admite el catálogo: el zip de mil se arma por debajo.
 	data, err := packLanguage(filepath.Join(source, "es"))
@@ -351,7 +358,7 @@ func TestThousandClips(t *testing.T) {
 	for name := range entries { // como si el catálogo tuviera los mil
 		c, err := openPacked(filepath.Join(root, "es.zip"), name, nil)
 		check(t, err)
-		header := make([]byte, wavHeader)
+		header := make([]byte, flacHeader)
 		_, err = c.Read(header)
 		check(t, err)
 		check(t, c.close())

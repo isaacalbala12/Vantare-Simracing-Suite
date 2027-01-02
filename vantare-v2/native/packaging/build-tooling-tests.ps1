@@ -64,10 +64,10 @@ foreach($relative in $members){
     if((Get-NativeHash (Join-Path $first "bin/voz/$relative")) -cne (Get-NativeHash (Join-Path $second "bin/voz/$relative"))){throw "Voz no reproducible: $relative"}
 }
 # Una voz incompleta o con una clave que no existe no se empaqueta.
-foreach($case in @(@('es/radio.chek-1.wav','add'),@('es/guion.txt','add'),@('es/flags.blue-4.wav','remove'))){
+foreach($case in @(@('es/radio.chek-1.flac','add'),@('es/guion.txt','add'),@('es/flags.blue-4.flac','remove'))){
     $bad=Join-Path $root ('voice-bad-'+[guid]::NewGuid().ToString('N'))
     Copy-Item -LiteralPath $voiceSource -Destination $bad -Recurse
-    if($case[1] -ceq 'add'){Copy-Item -LiteralPath (Join-Path $bad 'es/flags.blue-1.wav') -Destination (Join-Path $bad $case[0])}
+    if($case[1] -ceq 'add'){Copy-Item -LiteralPath (Join-Path $bad 'es/flags.blue-1.flac') -Destination (Join-Path $bad $case[0])}
     else{[IO.File]::Delete((Join-Path $bad $case[0]))}
     $rejected=$false;try{Copy-PayloadVoice ($bad+'-out') $bad}catch{$rejected=$true}
     if(-not $rejected){throw "Voz aceptó $($case[0])"}

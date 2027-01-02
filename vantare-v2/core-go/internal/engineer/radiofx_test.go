@@ -199,7 +199,7 @@ func TestPlayedClipCarriesTheRadio(t *testing.T) {
 	for intent, seconds := range map[Intent]float64{FuelOne: 2, CarLeft: 2.9} {
 		name, _ := clipName(LocaleEs, intent, 1)
 		check(t, os.MkdirAll(filepath.Join(root, "es"), 0o700))
-		check(t, os.WriteFile(filepath.Join(root, name), toneWav(16000, 1, seconds), 0o600))
+		check(t, os.WriteFile(filepath.Join(root, legacyClipName(name)), toneWav(16000, 1, seconds), 0o600))
 	}
 	voice, err := newVoice(root)
 	check(t, err)

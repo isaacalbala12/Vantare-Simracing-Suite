@@ -97,6 +97,16 @@ func RadioWAV(wav []byte, effect uint8) ([]byte, time.Duration, error) {
 	return out, duration, nil
 }
 
+// RadioClip carga una toma de la carpeta de voz y le aplica la radio del producto.
+func RadioClip(root string, intent Intent, variant, effect uint8) ([]byte, time.Duration, error) {
+	wav, _, err := resolveClip(root, LocaleEs, intent, variant)
+	if err != nil {
+		return nil, 0, err
+	}
+	out, duration := radioWav(wav, effect)
+	return out, duration, nil
+}
+
 // BrakingMap es el aprendizaje de frenadas de la radio, para medirlo sobre un
 // circuito sin montar una carrera.
 type BrakingMap struct{ s straight }

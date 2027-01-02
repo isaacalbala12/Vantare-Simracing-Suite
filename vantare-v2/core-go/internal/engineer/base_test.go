@@ -183,7 +183,7 @@ func TestClipFolderIsNotKokoro(t *testing.T) {
 	for _, intent := range Intents {
 		for variant := uint8(1); variant <= Variants; variant++ {
 			name, _ := clipName(LocaleEs, intent, variant)
-			check(t, os.WriteFile(filepath.Join(root, name), wavBytes(320), 0o600))
+			check(t, os.WriteFile(filepath.Join(root, legacyClipName(name)), wavBytes(320), 0o600))
 		}
 	}
 	packs := NewPacks(root)

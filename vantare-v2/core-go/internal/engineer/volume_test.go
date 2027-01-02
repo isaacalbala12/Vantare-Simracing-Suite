@@ -44,7 +44,7 @@ func TestVolumeScalesWhatPlaysFromMemory(t *testing.T) {
 	root := t.TempDir()
 	name, _ := clipName(LocaleEs, FuelOne, 1)
 	check(t, os.Mkdir(filepath.Join(root, "es"), 0o700))
-	clip := filepath.Join(root, name)
+	clip := filepath.Join(root, legacyClipName(name))
 	check(t, os.WriteFile(clip, loud(), 0o600))
 	voice, err := newVoice(root)
 	check(t, err)

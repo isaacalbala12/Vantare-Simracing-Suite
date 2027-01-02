@@ -339,7 +339,7 @@ func TestExtraCallsAreOptionalButWhole(t *testing.T) {
 	packed(t, source)
 	for v := uint8(1); v <= Variants; v++ {
 		name, _ := clipName(LocaleEs, ClearLeft, v)
-		check(t, os.WriteFile(filepath.Join(source, name), wavBytes(320), 0o600))
+		check(t, os.WriteFile(filepath.Join(source, name), flacBytes(320), 0o600))
 		err := PackVoice(source, t.TempDir())
 		if (err == nil) != (v == Variants) {
 			t.Error(fmt.Sprint(v, " tomas: ", err))

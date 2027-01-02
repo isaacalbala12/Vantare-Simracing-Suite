@@ -25,7 +25,7 @@ func BenchmarkCycle(b *testing.B) {
 				if err := os.MkdirAll(filepath.Join(clips, filepath.Dir(name)), 0o700); err != nil {
 					b.Fatal(err)
 				}
-				if err := os.WriteFile(filepath.Join(clips, name), wavBytes(320), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(clips, legacyClipName(name)), wavBytes(320), 0o600); err != nil {
 					b.Fatal(err)
 				}
 			}

@@ -1,7 +1,7 @@
 package main
 
 // lmu-simulado radio: escribe el audio entero de cada carrera con guion, su
-// registro y la página para oírla. Los clips no van en el repositorio.
+// registro y la página para oírla.
 
 import (
 	_ "embed"
@@ -42,7 +42,7 @@ type clip struct {
 }
 
 func nombreClip(i engineer.Intent, variante uint8) string {
-	return fmt.Sprintf("es/%s-%d.wav", i.Key(), variante)
+	return fmt.Sprintf("es/%s-%d.flac", i.Key(), variante)
 }
 
 // cargarClips lee la voz grabada, le pone la radio del producto y la lleva a la
@@ -55,20 +55,13 @@ func cargarClips(dir string) (map[claveClip]clip, int, error) {
 	todos := append(slices.Clone(base), clipsFase2()...)
 	grabadasBase := 0
 	for idx, intent := range todos {
-		for variante := uint8(1); variante <= engineer.Variants; variante++ {
-			ruta := filepath.Join(dir, filepath.FromSlash(nombreClip(intent, variante)))
-			b, err := os.ReadFile(ruta)
+		for variante := uint8(1); variante <= intent.Takes(); variante++ {
+			wav, dura, err := engineer.RadioClip(dir, intent, variante, radioEfecto)
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
 			if err != nil {
-				return nil, 0, err
-			}
-			// RadioWAV exige lo mismo que el producto: lo que aquí no entra,
-			// tampoco sonaría en el juego.
-			wav, dura, err := engineer.RadioWAV(b, radioEfecto)
-			if err != nil {
-				return nil, 0, fmt.Errorf("%s: %w", ruta, err)
+				return nil, 0, fmt.Errorf("%s: %w", nombreClip(intent, variante), err)
 			}
 			le := binary.LittleEndian
 			canales, hz := int(le.Uint16(wav[22:])), int(le.Uint32(wav[24:]))
@@ -93,6 +86,14 @@ func clipsFase2() []engineer.Intent {
 		}
 	}
 	return out
+}
+
+func contarTomas(avisos []engineer.Intent) int {
+	n := 0
+	for _, aviso := range avisos {
+		n += int(aviso.Takes())
+	}
+	return n
 }
 
 // remuestrear basta en lineal: la radio ya ha quitado los agudos.
@@ -210,7 +211,7 @@ var radioPagina string
 
 func radioSimulada(args []string, salida io.Writer) error {
 	f := flag.NewFlagSet("radio", flag.ContinueOnError)
-	clipsDir := f.String("clips", "", "carpeta de voz, con es/<aviso>-<n>.wav (obligatoria; lo que falte queda mudo)")
+	clipsDir := f.String("clips", "", "carpeta de voz, con es/<aviso>-<n>.flac o .wav (obligatoria; lo que falte queda mudo)")
 	destino := f.String("salida", "", "carpeta donde escribir (obligatoria)")
 	semilla := f.Uint64("semilla", 1, "repite la carrera")
 	f.StringVar(&radioPistas, "pistas", radioPistas, "carpeta de trazados del Mapa")
@@ -246,7 +247,7 @@ func radioSimulada(args []string, salida io.Writer) error {
 		}
 		r := registro(g, b, *semilla, grabadas)
 		if g.estrategia {
-			r.Voces = (len(engineer.Intents) + len(engineer.Extra) + len(clipsFase2())) * engineer.Variants
+			r.Voces = (len(engineer.Intents)+len(engineer.Extra))*engineer.Variants + contarTomas(clipsFase2())
 		}
 		muestras := mezclar(g.dura, b.dichos, clips)
 		pcm := make([]byte, 2*len(muestras))
@@ -289,7 +290,7 @@ func radioSimulada(args []string, salida io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(salida, "voces grabadas: %d de %d (fase 1 y extra: %d de %d)\npágina: %s\n",
-		len(clips), (len(engineer.Intents)+len(engineer.Extra)+len(clipsFase2()))*engineer.Variants,
+		len(clips), (len(engineer.Intents)+len(engineer.Extra))*engineer.Variants+contarTomas(clipsFase2()),
 		grabadasBase, (len(engineer.Intents)+len(engineer.Extra))*engineer.Variants, pagina)
 	// Con la voz grabada las duraciones cambian; quien comprueba es la prueba.
 	if mal > 0 {

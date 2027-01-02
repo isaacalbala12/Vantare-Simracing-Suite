@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -22,6 +23,8 @@ const (
 type clipError struct{ kind, message string }
 
 func (e clipError) Error() string { return e.message }
+
+func (e clipError) Is(err error) bool { return e.kind == "NotFound" && err == fs.ErrNotExist }
 
 func errorKind(err error) string {
 	var clip clipError
@@ -65,13 +68,17 @@ var installedVoiceRoot = func() string {
 	return filepath.Join(filepath.Dir(exe), "voz")
 }
 
-// clipName es el clip de una variante, relativo a la carpeta: es/<aviso>-<n>.wav.
+// clipName es el clip de una variante, relativo a la carpeta: es/<aviso>-<n>.flac.
 // Solo el español tiene voz grabada.
 func clipName(locale Locale, intent Intent, variant uint8) (string, bool) {
-	if locale != LocaleEs || variant < 1 || variant > intent.takes() {
+	if locale != LocaleEs || variant < 1 || variant > intent.Takes() {
 		return "", false
 	}
-	return filepath.Join(locale.Code(), intent.Key()+"-"+strconv.Itoa(int(variant))+".wav"), true
+	return filepath.Join(locale.Code(), intent.Key()+"-"+strconv.Itoa(int(variant))+".flac"), true
+}
+
+func legacyClipName(name string) string {
+	return strings.TrimSuffix(name, ".flac") + ".wav"
 }
 
 // resolveClip devuelve los bytes de un clip ya validados: son los que suenan.
@@ -95,6 +102,9 @@ func resolveClip(root string, locale Locale, intent Intent, variant uint8) ([]by
 	if clip.crc != nil && crc32.ChecksumIEEE(data) != *clip.crc {
 		return nil, 0, errPack
 	}
+	if clip.flac {
+		return flacToWAV(data)
+	}
 	duration, err := pcmDuration(data)
 	return data, duration, err
 }
@@ -114,9 +124,23 @@ func clipLength(root string, locale Locale, intent Intent, variant uint8) (time.
 }
 
 // measure lee la cabecera de un clip abierto y lo cierra. Un archivo corto es un
-// WAV malo; un fallo de lectura se devuelve tal cual.
+// clip inválido; un fallo de lectura se devuelve tal cual.
 func measure(clip voiceClip) (time.Duration, error) {
 	defer clip.close()
+	if clip.flac {
+		var header [flacHeader]byte
+		if _, err := io.ReadFull(clip, header[:]); err != nil {
+			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+				return 0, errBadFLAC
+			}
+			return 0, err
+		}
+		info, err := readFLACInfo(header[:])
+		if err != nil {
+			return 0, err
+		}
+		return info.duration(), nil
+	}
 	header := make([]byte, wavHeader)
 	switch _, err := io.ReadFull(clip, header); {
 	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):

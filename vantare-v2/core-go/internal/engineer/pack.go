@@ -29,7 +29,7 @@ const (
 )
 
 var (
-	packName = regexp.MustCompile(`^[a-z][a-z0-9_.]*-[1-9][0-9]*\.wav$`)
+	packName = regexp.MustCompile(`^[a-z][a-z0-9_.]*-[1-9][0-9]*\.flac$`)
 	errPack  = clipError{"InvalidData", "paquete de voz roto o no admitido"}
 )
 
@@ -207,7 +207,7 @@ func checkPacked(destination string, locale Locale) error {
 	}
 	known := map[string]int{}
 	for i := range intents {
-		for variant := uint8(1); variant <= Intent(i).takes(); variant++ {
+		for variant := uint8(1); variant <= Intent(i).Takes(); variant++ {
 			name, _ := clipName(locale, Intent(i), variant)
 			known[filepath.Base(name)] = i
 		}
@@ -229,7 +229,7 @@ func checkPacked(destination string, locale Locale) error {
 		takes[intent]++
 	}
 	for intent, count := range takes {
-		if expected := Intent(intent).takes(); count != int(expected) {
+		if expected := Intent(intent).Takes(); count != int(expected) {
 			return fmt.Errorf("voz: %s tiene %d tomas de %d", Intent(intent).Key(), count, expected)
 		}
 	}
@@ -253,9 +253,19 @@ func packLanguage(folder string) ([]byte, error) {
 		if !clip.Type().IsRegular() || !packName.MatchString(clip.Name()) {
 			return nil, fmt.Errorf("voz: archivo no permitido %s", clip.Name())
 		}
+		info, err := clip.Info()
+		if err != nil {
+			return nil, err
+		}
+		if info.Size() == 0 || info.Size() > maxClipBytes {
+			return nil, fmt.Errorf("voz: %s: %w", clip.Name(), errClipSize)
+		}
 		data, err := os.ReadFile(filepath.Join(folder, clip.Name()))
 		if err != nil {
 			return nil, err
+		}
+		if _, _, err := flacToWAV(data); err != nil {
+			return nil, fmt.Errorf("voz: %s: %w", clip.Name(), err)
 		}
 		member, err := archive.CreateRaw(&zip.FileHeader{Name: clip.Name(), Method: zip.Store, ModifiedDate: firstJanuary1980,
 			CRC32: crc32.ChecksumIEEE(data), CompressedSize64: uint64(len(data)), UncompressedSize64: uint64(len(data))})
@@ -276,6 +286,7 @@ func packLanguage(folder string) ([]byte, error) {
 type voiceClip struct {
 	io.Reader
 	size  int64
+	flac  bool
 	crc   *uint32 // solo en el zip
 	close func() error
 }
@@ -292,7 +303,14 @@ func openClip(root string, locale Locale, name string) (voiceClip, error) {
 	if _, err := dir.Lstat(locale.Code()); errors.Is(err, fs.ErrNotExist) {
 		return openPacked(filepath.Join(root, locale.Code()+".zip"), filepath.Base(name), missing)
 	}
-	info, err := dir.Stat(name)
+	wavName := legacyClipName(name)
+	info, err := dir.Stat(wavName)
+	flac := errors.Is(err, fs.ErrNotExist)
+	if flac {
+		info, err = dir.Stat(name)
+	} else {
+		name = wavName
+	}
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return voiceClip{}, missing
@@ -309,7 +327,7 @@ func openClip(root string, locale Locale, name string) (voiceClip, error) {
 	if err != nil {
 		return voiceClip{}, err
 	}
-	return voiceClip{Reader: file, size: info.Size(), close: file.Close}, nil
+	return voiceClip{Reader: file, size: info.Size(), flac: flac, close: file.Close}, nil
 }
 
 func openPacked(path, name string, missing error) (voiceClip, error) {
@@ -328,5 +346,5 @@ func openPacked(path, name string, missing error) (voiceClip, error) {
 	if err != nil {
 		return voiceClip{}, err
 	}
-	return voiceClip{io.NewSectionReader(file, entry.offset, entry.size), entry.size, &entry.crc, file.Close}, nil
+	return voiceClip{io.NewSectionReader(file, entry.offset, entry.size), entry.size, true, &entry.crc, file.Close}, nil
 }

@@ -258,7 +258,7 @@ func TestStatusReportWritesOnlyOnChange(t *testing.T) {
 	for _, intent := range Intents {
 		for variant := uint8(1); variant <= Variants; variant++ {
 			name, _ := clipName(LocaleEs, intent, variant)
-			check(t, os.WriteFile(filepath.Join(clips, name), wavBytes(320), 0o600))
+			check(t, os.WriteFile(filepath.Join(clips, legacyClipName(name)), wavBytes(320), 0o600))
 		}
 	}
 	local.scanAt = time.Time{}

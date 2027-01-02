@@ -169,7 +169,7 @@ func (r *Radio) can(intent Intent) bool {
 	}
 	if r.voiced[intent] == 0 {
 		r.voiced[intent] = 2
-		for v := uint8(1); v <= intent.takes(); v++ {
+		for v := uint8(1); v <= intent.Takes(); v++ {
 			if _, err := r.voice.clip(LocaleEs, intent, v); err == nil {
 				r.voiced[intent] = 1
 				break
@@ -195,7 +195,7 @@ func (r *Radio) prepare(m *Message) {
 			m.length = length
 		}
 		// Se miden todas una vez: esperando no se vuelve a tocar el disco.
-		for v := uint8(1); voiced && v <= m.Intent.takes(); v++ {
+		for v := uint8(1); voiced && v <= m.Intent.Takes(); v++ {
 			if length, err := r.voice.clip(LocaleEs, m.Intent, v); err == nil {
 				m.lengths[v-1] = length
 			}

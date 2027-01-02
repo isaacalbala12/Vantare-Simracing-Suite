@@ -280,3 +280,19 @@ func TestRadioULawYMezcla(t *testing.T) {
 		t.Error("el corte no cae donde debe")
 	}
 }
+
+func TestCargarClipsDelPaquete(t *testing.T) {
+	clips, base, err := cargarClips("../../../native/resources/voz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(clips) != 457 || base != 125 {
+		t.Fatalf("clips de carrera: %d; fase 1 y extra: %d", len(clips), base)
+	}
+	for _, key := range []claveClip{{engineer.StoppedCar, 5}, {engineer.BoxBox, 1}, {engineer.WindowLast, 2}} {
+		c := clips[key]
+		if len(c.muestras) == 0 || c.dura <= 0 {
+			t.Errorf("sin muestras para %s", nombreClip(key.aviso, key.variante))
+		}
+	}
+}
